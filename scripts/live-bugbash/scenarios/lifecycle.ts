@@ -54,8 +54,12 @@ async function startAll(context: ScenarioContext, current: Pair): Promise<void> 
   }
 }
 
+/** Stops the workers, then the card helper, which start --all starts and stop leaves running on purpose. */
 async function stopAll(context: ScenarioContext, current: Pair) {
-  return lifecycle(context, "stop-all", ["stop"], current.paths);
+  const stopped = await lifecycle(context, "stop-all", ["stop"], current.paths);
+  const helper = await lifecycle(context, "stop-card-helper", ["card-helper", "stop", "--all"], current.paths);
+  context.check.exitCode(helper, 0, "card-helper stop --all exits 0");
+  return stopped;
 }
 
 function statusLine(output: string, boardName: string): string {
@@ -73,8 +77,8 @@ async function startAllStopAll(context: ScenarioContext): Promise<string> {
     context.check.equal(await workerState(service.port), null, `the ${service.fixture} state endpoint is closed`);
   }
   const leftovers = runOwnedProcesses(context.run.root).filter((owned) => owned.reason === "command line");
-  context.check.equal(leftovers.length, 0, "no run-owned worker process remains");
-  return "start --all started both workers; stop drained both and left no process";
+  context.check.equal(leftovers.length, 0, "no run-owned worker or card helper process remains");
+  return "start --all started both workers; stop drained both, card-helper stop ended the helper, and no process remained";
 }
 
 async function startAllStopOne(context: ScenarioContext): Promise<string> {
@@ -180,10 +184,10 @@ async function missingWorkflow(context: ScenarioContext): Promise<string> {
   for (const command of ["status", "logs", "stop"]) {
     const outcome = await lifecycle(context, command, [command, "--workflow", missing], paths);
     context.check.failedExit(outcome, `${command} fails for a missing workflow`);
-    context.check.contains(outputOf(outcome), "setup_failed code=setup_invalid_arguments", `${command} reports setup_invalid_arguments`);
+    context.check.contains(outputOf(outcome), "setup_failed code=setup_worker_board_not_found", `${command} reports setup_worker_board_not_found`);
   }
   context.check.equal([...filesIn(paths.configDir), ...filesIn(paths.stateHome)].length, before, "no file is created in the config dir or state home");
-  return "status, logs, and stop rejected the missing workflow with setup_invalid_arguments and created nothing";
+  return "status, logs, and stop rejected the missing workflow with setup_worker_board_not_found and created nothing";
 }
 
 async function stalePid(context: ScenarioContext): Promise<string> {

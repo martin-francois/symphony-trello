@@ -21,7 +21,7 @@ tracker:
     - ArchivedBoard
     - Deleted
 workspace:
-  root: ./workspaces
+  root: ../workspaces
 repository:
   default_url: null
   default_path: null

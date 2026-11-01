@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import tools.jackson.databind.json.JsonMapper;
 
 /// A real, test-owned protocol process whose shutdown hook waits for a socket acknowledgement.
 public final class ShutdownAppServer {
@@ -60,7 +61,13 @@ public final class ShutdownAppServer {
                 if (line.contains("\"method\":\"initialize\"")) {
                     System.out.println("{\"id\":1,\"result\":{}}");
                 } else if (line.contains("\"method\":\"thread/start\"")) {
-                    System.out.println("{\"id\":2,\"result\":{\"thread\":{\"id\":\"thread\"}}}");
+                    var json = new JsonMapper();
+                    String permissions = json.readTree(line)
+                            .path("params")
+                            .path("permissions")
+                            .asString();
+                    System.out.println("{\"id\":2,\"result\":{\"activePermissionProfile\":{\"id\":"
+                            + json.writeValueAsString(permissions) + "},\"thread\":{\"id\":\"thread\"}}}");
                 } else if (line.contains("\"method\":\"turn/start\"")) {
                     System.out.println("{\"id\":3,\"result\":{\"turn\":{\"id\":\"turn\"}}}");
                     Files.writeString(directory.resolve("started"), "turn started");
