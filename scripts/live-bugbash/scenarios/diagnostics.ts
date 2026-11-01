@@ -163,16 +163,19 @@ async function secretFileLaunch(context: ScenarioContext, oversized: boolean): P
 }
 
 async function validationEdges(context: ScenarioContext): Promise<string> {
-  const paths = (await context.cli()).paths(context.scenario.id);
+  const symphony = await context.cli();
+  const paths = symphony.paths(context.scenario.id);
+  // Without the endpoint the run uses, start would report the endpoint mismatch first.
+  const endpoint = JSON.stringify(symphony.endpoint);
   const directory = context.run.dir("workflows", context.scenario.id);
   const port = await freePort();
   const cases: Array<[string, string]> = [
     ["invalid-yaml", "---\ntracker: [unclosed\n---\nPrompt\n"],
     ["list-front-matter", "---\n- just\n- a list\n---\nPrompt\n"],
-    ["unsupported-kind", `---\ntracker:\n  kind: jira\n  board_id: "bugbash0board"\nserver:\n  port: ${port}\n---\nPrompt\n`],
+    ["unsupported-kind", `---\ntracker:\n  kind: jira\n  endpoint: ${endpoint}\n  board_id: "bugbash0board"\nserver:\n  port: ${port}\n---\nPrompt\n`],
     [
       "negative-poll",
-      `---\ntracker:\n  kind: trello\n  api_key: $TRELLO_API_KEY\n  api_token: $TRELLO_API_TOKEN\n  board_id: "bugbash0board"\npolling:\n  interval_ms: -5\nserver:\n  port: ${port}\n---\nPrompt\n`,
+      `---\ntracker:\n  kind: trello\n  endpoint: ${endpoint}\n  api_key: $TRELLO_API_KEY\n  api_token: $TRELLO_API_TOKEN\n  board_id: "bugbash0board"\npolling:\n  interval_ms: -5\nserver:\n  port: ${port}\n---\nPrompt\n`,
     ],
   ];
   for (const [name, content] of cases) {

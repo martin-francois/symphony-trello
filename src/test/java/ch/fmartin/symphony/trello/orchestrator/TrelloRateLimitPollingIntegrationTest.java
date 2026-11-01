@@ -80,6 +80,7 @@ final class TrelloRateLimitPollingIntegrationTest {
         var orchestrator = new SymphonyOrchestrator(
                 new WorkflowLoader(),
                 new ConfigResolver(),
+                SymphonyOrchestratorTestSupport.connectedWorkflowResolver(),
                 new TrelloClient(new JsonMapper()),
                 mock(),
                 new PromptRenderer(),

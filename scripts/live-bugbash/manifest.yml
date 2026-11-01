@@ -375,11 +375,11 @@ scenarios:
     mode: service-fake-codex
     description: start --all starts every connected worker and stop drains them all.
     setup: Two connected boards in one run-scoped config dir, both patched to fake Codex.
-    action: Run start --all, read /api/v1/state for both, run stop, then status.
+    action: Run start --all, read /api/v1/state for both, run stop and card-helper stop --all, then status.
     assertions:
       - start --all exits 0 and both state endpoints answer
       - stop exits 0 and status reports both workflows stopped
-      - no run-owned worker process remains for these workflows
+      - card-helper stop --all exits 0 and no run-owned worker or card helper process remains
     cleanup: Final cleanup archives the boards.
     expected: covered
 
@@ -461,7 +461,7 @@ scenarios:
     setup: A run-scoped config dir and state home; a workflow path that does not exist.
     action: Run status, logs, and stop with --workflow <missing>.
     assertions:
-      - each command fails with setup_failed code=setup_invalid_arguments
+      - each command fails with setup_failed code=setup_worker_board_not_found
       - no file is created in the config dir or state home
     cleanup: None.
     expected: covered
