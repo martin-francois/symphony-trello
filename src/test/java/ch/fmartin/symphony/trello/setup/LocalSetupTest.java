@@ -1661,7 +1661,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                 .containsOnlyOnce("Workflow: " + workflow.toAbsolutePath().normalize());
         assertThat(result.stdout().stripTrailing())
                 .endsWith("symphony-trello logs --workflow '"
-                        + workflow.toAbsolutePath().normalize() + "'");
+                        + workflow.toAbsolutePath().normalize() + "' --config-dir '" + fixture.configDir() + "'");
         assertThat(trello.createdLists())
                 .containsExactly("Inbox", "Ready for Codex", "In Progress", "Blocked", "Human Review", "Done");
         assertThat(env).content(StandardCharsets.UTF_8).contains("TRELLO_API_KEY=key", "TRELLO_API_TOKEN=token");
@@ -1774,7 +1774,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                         "\n  symphony-trello logs\n");
         assertThat(result.stdout().stripTrailing())
                 .endsWith("symphony-trello logs --workflow '"
-                        + betaWorkflow.toAbsolutePath().normalize() + "'");
+                        + betaWorkflow.toAbsolutePath().normalize() + "' --config-dir '" + fixture.configDir() + "'");
         assertThat(fixture.manifestPath()).content(StandardCharsets.UTF_8).isEqualTo(manifestBefore);
         assertThat(trello.memberLookups()).isEmpty();
         assertThat(trello.workspaceLookups()).isEmpty();
@@ -5379,6 +5379,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
         Path manifest = config.resolve(ConnectedBoardManifest.FILE_NAME);
         writeOldBoardManifest(manifest, workflow);
         Path env = tempDir.resolve(".env");
+        Path stateHome = tempDir.resolve("explicit state");
 
         // when
         SetupRunResult result = runSetup(
@@ -5397,10 +5398,18 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                 env.toString(),
                 "--force",
                 "--no-start",
+                "--state-home",
+                stateHome.toString(),
                 "--no-github");
 
         // then
-        result.assertSuccess();
+        result.assertSuccess()
+                .stdoutContains(
+                        " start --env '" + env + "' --workflow '" + workflow + "' --config-dir '" + fixture.configDir()
+                                + "' --state-home '" + stateHome + "'",
+                        " status --config-dir '" + config + "' --state-home '" + stateHome + "'",
+                        " logs --workflow '" + workflow + "' --config-dir '" + fixture.configDir() + "' --state-home '"
+                                + stateHome + "'");
         assertThatManifest(manifest)
                 .hasBoardCount(1)
                 .hasBoard("Imported Queue")
@@ -5760,6 +5769,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
         // given
         Path workflow = tempDir.resolve("WORKFLOW.repair-occupied.md");
         Path env = tempDir.resolve(".env.repair-occupied");
+        Path stateHome = tempDir.resolve("repair state");
         Path manifest = tempDir.resolve("config").resolve(ConnectedBoardManifest.FILE_NAME);
         int occupiedPort = firstAvailableManagedPort();
         SetupRunResult firstResult = runSetup(
@@ -5798,7 +5808,8 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                     .isTrue();
 
             // when
-            SetupRunResult result = runSetup("repair-port", "--board", "Occupied Repair Queue");
+            SetupRunResult result =
+                    runSetup("repair-port", "--board", "Occupied Repair Queue", "--state-home", stateHome.toString());
 
             // then
             int updatedPort = new WorkflowConfigEditor().serverPort(workflow).orElseThrow();
@@ -5808,6 +5819,8 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                             "No port repair needed.",
                             "already configured for an available port",
                             "http://127.0.0.1:" + occupiedPort);
+            result.stdoutContains("start --env '" + env + "' --workflow '" + workflow + "' --config-dir '"
+                    + fixture.configDir() + "' --state-home '" + stateHome + "'");
             assertThat(updatedPort).isNotEqualTo(occupiedPort);
             assertThatWorkflow(workflow).hasServerPort(updatedPort).doesNotHaveServerPort(occupiedPort);
             assertThatManifest(manifest).hasBoardWithPort("Occupied Repair Queue", updatedPort);
