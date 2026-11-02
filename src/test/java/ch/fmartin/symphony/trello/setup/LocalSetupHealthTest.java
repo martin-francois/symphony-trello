@@ -124,7 +124,7 @@ final class LocalSetupHealthTest extends LocalSetupFixtureSupport {
                         },
                         (test, workflow, env) -> new String[] {
                             "WARN  \"Stopped Queue\" local server is not running",
-                            "Start: symphony-trello start --env " + env
+                            "Start: symphony-trello start --env '" + env + "'"
                         },
                         "setup-local repair-port",
                         "OK    \"Stopped Queue\" local server"));
@@ -458,7 +458,9 @@ final class LocalSetupHealthTest extends LocalSetupFixtureSupport {
                         json(fixture.workspaceRoot())));
 
         // when
-        SetupRunResult result = runSetup("check", "--board", "valid-key", "--endpoint", endpoint());
+        Path stateHome = tempDir.resolve("repair state");
+        SetupRunResult result = runSetup(
+                "check", "--board", "valid-key", "--endpoint", endpoint(), "--state-home", stateHome.toString());
 
         // then
         result.assertFailure(SETUP_FAILURE)
@@ -466,7 +468,8 @@ final class LocalSetupHealthTest extends LocalSetupFixtureSupport {
                 .stdoutContains(
                         "Connected-board manifest entry 1 field boardName must be a non-blank string.",
                         "WARN  \"Valid Board\" local server:",
-                        "Suggested fix: symphony-trello setup-local repair-port --board \"Valid Board\"")
+                        "Suggested fix: symphony-trello setup-local repair-port --board \"Valid Board\" --config-dir '"
+                                + configDir + "' --state-home '" + stateHome + "'")
                 .stdoutDoesNotContain("NullPointerException", "Troubleshooting report written");
     }
 

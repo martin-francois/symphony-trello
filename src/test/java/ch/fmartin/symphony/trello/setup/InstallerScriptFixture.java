@@ -1031,7 +1031,7 @@ final class InstallerScriptFixture {
                   }
                   setup_local_value_option() {
                     case "$1" in
-                      --key|--token|--board-name|--board|--workspace-id|--active|--terminal|--in-progress|--blocked|--workflow|--workspace-root|--config-dir|--manifest|--server-port|--max-agents|--codex-model|--codex-reasoning-effort|--env|--add-path|--endpoint)
+                      --key|--token|--board-name|--board|--workspace-id|--active|--terminal|--in-progress|--blocked|--workflow|--workspace-root|--config-dir|--state-home|--manifest|--server-port|--max-agents|--codex-model|--codex-reasoning-effort|--env|--add-path|--endpoint)
                         return 0
                         ;;
                       *)
@@ -1083,6 +1083,9 @@ final class InstallerScriptFixture {
                           if [[ -n "$workspace_root" ]] && ! has_option --workspace-root "${raw_cli_args[@]}"; then
                             defaults+=("--workspace-root" "$workspace_root")
                           fi
+                          if [[ -n "$state_home" ]] && ! has_option --state-home "${raw_cli_args[@]}"; then
+                            defaults+=("--state-home" "$state_home")
+                          fi
                         else
                           if [[ "$workspace_from_user_environment" == true ]]; then
                             if ! has_option --workspace-root "${raw_cli_args[@]}"; then
@@ -1091,6 +1094,15 @@ final class InstallerScriptFixture {
                           else
                             if ! has_option --workspace-root "${raw_cli_args[@]}"; then
                               defaults+=("--workspace-root" "$(/usr/bin/readlink -m "$explicit_config")/workspaces")
+                            fi
+                          fi
+                          if [[ "$state_from_user_environment" == true ]]; then
+                            if ! has_option --state-home "${raw_cli_args[@]}"; then
+                              defaults+=("--state-home" "$state_home")
+                            fi
+                          else
+                            if ! has_option --state-home "${raw_cli_args[@]}"; then
+                              defaults+=("--state-home" "$(dirname "$(/usr/bin/readlink -m "$explicit_config")")/state")
                             fi
                           fi
                         fi
@@ -1237,12 +1249,12 @@ final class InstallerScriptFixture {
 		                      fi
 		                      bash -c '
                         app_home="$1"
-                        workflow="$2"
-                        env_file="$3"
+                        workflow="$5"
+                        env_file="$2"
                         @FAKE_WORKER_TERM_HANDLER@
                         echo "jar-start pid=$$ cwd=$PWD args=-jar quarkus-run.jar $workflow dotenv=$env_file" >> "${SYMPHONY_FAKE_LOG:?}"
                         while true; do sleep 1; done
-                      ' symphony-worker "$app_home" "$workflow" "$env_file" "-Dsymphony.trello.managed.app_home=$app_home" "$app_home/target/quarkus-app/quarkus-run.jar" >"$log_file" 2>"$log_file.err" &
+                      ' symphony-worker "$app_home" "$env_file" "-Dsymphony.trello.managed.app_home=$app_home" "$app_home/target/quarkus-app/quarkus-run.jar" "$workflow" >"$log_file" 2>"$log_file.err" &
 	                      worker_pid="$!"
 	                      # The real start returns only after the worker passes its health check. Waiting for
 	                      # jar-start means a stop that follows can never reach the worker before its TERM trap.
@@ -1270,7 +1282,13 @@ final class InstallerScriptFixture {
 	                      exit 0
 	                      ;;
 	                    stop)
-	                      if [[ -f "$pid_file" ]]; then
+	                      candidate_pid_files=("$pid_file")
+                      if [[ -z "$workflow" ]]; then
+                        candidate_pid_files=("$state_home/"*.pid)
+                      fi
+                      for pid_file in "${candidate_pid_files[@]}"; do
+                      if [[ -f "$pid_file" ]]; then
+                        display_name="$(basename "$pid_file" .abcdef123456.pid)"
 	                        worker_pid="$(cat "$pid_file")"
 	                        # Same TERM grace and KILL fallback as LocalWorkerManager, so "Stopped" always
 	                        # means the worker is gone and no late TERM-handler output can land after it.
@@ -1291,7 +1309,8 @@ final class InstallerScriptFixture {
 	                        fi
 	                        rm -f "$pid_file"
 	                      fi
-	                      echo "Stopped $display_name"
+	                      done
+                      echo "Stopped $display_name"
 	                      exit 0
 	                      ;;
 	                    logs)
@@ -1315,6 +1334,7 @@ final class InstallerScriptFixture {
                 fi
 	                if [[ "${effective_cli_args[0]:-}" == "setup-local" ]]; then
                   config_dir="."
+                  state_home="."
                   cli_args=("${effective_cli_args[@]}")
                   for ((index = 1; index < ${#cli_args[@]}; index++)); do
                     if [[ "${cli_args[$index]}" == "--config-dir" && $((index + 1)) -lt ${#cli_args[@]} ]]; then
@@ -1322,6 +1342,11 @@ final class InstallerScriptFixture {
                       index=$((index + 1))
                     elif [[ "${cli_args[$index]}" == "--config-dir="* ]]; then
                       config_dir="${cli_args[$index]#--config-dir=}"
+                    elif [[ "${cli_args[$index]}" == "--state-home" && $((index + 1)) -lt ${#cli_args[@]} ]]; then
+                      state_home="${cli_args[$((index + 1))]}"
+                      index=$((index + 1))
+                    elif [[ "${cli_args[$index]}" == "--state-home="* ]]; then
+                      state_home="${cli_args[$index]#--state-home=}"
                     else
                       :
                     fi
@@ -1367,7 +1392,7 @@ final class InstallerScriptFixture {
                   printf -- '---\\ntracker:\\n  kind: trello\\n---\\n# %s\\n' "$board" > "$workflow"
                   printf '{"boards":[{"boardId":"board-1","boardName":"%s","workflowPath":"%s","envPath":"%s/.env"}]}\\n' "$board" "$workflow" "$config_dir" > "$config_dir/connected-boards.json"
 	                  echo "setup-local key=$key token=$token board=$board" >> "${SYMPHONY_FAKE_LOG:?}"
-	                  env -u SYMPHONY_TRELLO_INSTALLER_COMPLETION "${SYMPHONY_TRELLO_COMMAND:?}" start --env "$config_dir/.env" --workflow "$workflow"
+	                  env -u SYMPHONY_TRELLO_INSTALLER_COMPLETION "${SYMPHONY_TRELLO_COMMAND:?}" start --config-dir "$config_dir" --state-home "$state_home" --env "$config_dir/.env" --workflow "$workflow"
                   if [[ "${SYMPHONY_TRELLO_INSTALLER_COMPLETION:-}" != "defer" ]]; then
                     echo "You're good to go - your Trello board is now a queue for Codex work."
                   fi
@@ -1650,16 +1675,23 @@ final class InstallerScriptFixture {
 	                    $mainIndex = [Array]::IndexOf($args, "ch.fmartin.symphony.trello.setup.TrelloBoardSetupMain")
 	                    $cliArgs = $args[($mainIndex + 1)..($args.Count - 1)]
 	                    $command = $cliArgs[0]
-	                    $stateHome = "."
-	                    $workflow = "WORKFLOW.md"
-	                    for ($i = 1; $i -lt $cliArgs.Count; $i++) {
+                    $stateHome = if ($env:SYMPHONY_TRELLO_STATE_HOME) { $env:SYMPHONY_TRELLO_STATE_HOME } else { "." }
+                    $workflow = ""
+                    for ($i = 1; $i -lt $cliArgs.Count; $i++) {
 	                      switch ($cliArgs[$i]) {
 	                        "--state-home" { $i++; $stateHome = $cliArgs[$i] }
 	                        "--workflow" { $i++; $workflow = $cliArgs[$i] }
 	                      }
 	                    }
 	                    New-Item -ItemType Directory -Force -Path $stateHome | Out-Null
-	                    $displayName = Split-Path -Leaf $workflow
+                    if ($command -eq "start" -and $cliArgs -contains "--all") {
+                      $manifestPath = Join-Path $env:SYMPHONY_TRELLO_CONFIG_DIR "connected-boards.json"
+                      if (Test-Path -LiteralPath $manifestPath) {
+                        $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath $manifestPath | ConvertFrom-Json
+                        $workflow = $manifest.boards[0].workflowPath
+                      }
+                    }
+	                    $displayName = if ($workflow) { Split-Path -Leaf $workflow } else { "WORKFLOW.md" }
 	                    $stateName = "$displayName.abcdef123456"
 	                    $pidFile = Join-Path $stateHome "$stateName.pid"
 	                    $logFile = Join-Path $stateHome "$stateName.log"
@@ -1674,7 +1706,11 @@ final class InstallerScriptFixture {
 	                      exit 0
 	                    }
 	                    if ($command -eq "stop") {
-	                      Remove-Item -Force -ErrorAction SilentlyContinue $pidFile
+	                      if ($workflow) {
+                        Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+                      } else {
+                        Get-ChildItem -LiteralPath $stateHome -Filter "*.pid" -File | Remove-Item -Force
+                      }
 	                      Write-Output "Stopped $displayName"
 	                      exit 0
 	                    }

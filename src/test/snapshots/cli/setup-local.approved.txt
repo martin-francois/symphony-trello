@@ -59,6 +59,6 @@ To practice the card flow on a temporary Trello board first, run:
   symphony-trello tutorial
 
 Useful commands:
-  symphony-trello status
-  symphony-trello logs --workflow '<TEMP>/config/WORKFLOW.md'
+  symphony-trello status --config-dir '<TEMP>/config'
+  symphony-trello logs --workflow '<TEMP>/config/WORKFLOW.md' --config-dir '<TEMP>/config'
 --- stderr ---
