@@ -4,7 +4,7 @@ set -euo pipefail
 # Runs the terminal-output snapshot tests in a Linux Java 25 container, so contributors on other
 # platforms can verify the install.sh and pseudo-terminal baselines. Extra arguments go to Maven,
 # for example -Dsymphony.snapshots.update=true to rewrite baselines after reviewing a change.
-image="docker.io/library/maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686"
+image="docker.io/library/maven:3.10.2-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(cd -- "$script_dir/.." && pwd -P)"
 container_runtime="${SYMPHONY_TRELLO_CONTAINER_RUNTIME:-docker}"
