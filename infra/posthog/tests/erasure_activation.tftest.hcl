@@ -2,6 +2,7 @@
 mock_provider "posthog" {}
 
 variables {
+  organization_id = "00000000-0000-4000-8000-000000000001"
   repository      = "owner/repository"
   release_version = "1.0.0"
   release_date    = "2026-09-01"
@@ -40,7 +41,6 @@ run "enabled_service_without_credentials_is_refused" {
   }
   variables {
     name            = "Symphony credential rejection test"
-    organization_id = "@current"
     erasure_enabled = true
     erasure_secrets = null
   }
@@ -54,7 +54,6 @@ run "enabled_service_without_its_active_master_is_refused" {
   }
   variables {
     name            = "Symphony key rejection test"
-    organization_id = "@current"
     erasure_enabled = true
     erasure_secrets = {
       active_key  = "k2"
@@ -72,7 +71,6 @@ run "hog_source_matches_api_whitespace_normalization" {
   }
   variables {
     name            = "Symphony source normalization test"
-    organization_id = "@current"
     erasure_enabled = true
     erasure_secrets = {
       active_key  = "k1"

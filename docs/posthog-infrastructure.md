@@ -67,8 +67,9 @@ the CI job's `init` fails on a lock file whose hashes do not match.
    secret handoff an authenticated `gh` with write access to the destination repository.
 5. Inputs: copy `infra/posthog/terraform.tfvars.example` to `infra/posthog/terraform.tfvars`
    (ignored by Git) and set `repository` (your fork, `owner/name`), `release_version`, and
-   `release_date`. `organization_id` defaults to `@current`, the organization of the key's owner;
-   set the UUID when you belong to several.
+   `release_date`. Set `organization_id` to the UUID or slug of the organization that owns the projects.
+   For an existing deployment that used `@current`, select the same organization and review
+   `scripts/posthog-infra plan` before applying. A plan that replaces an existing project needs investigation.
 
 State lives outside the repository in `~/.local/state/symphony-trello/posthog/` (override with
 `SYMPHONY_TRELLO_POSTHOG_STATE_DIR`), mode 700, with OpenTofu's local lock file and `.backup`

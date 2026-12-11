@@ -4,7 +4,7 @@ repository      = "your-github-account/symphony-trello"
 release_version = "1.3.0"
 release_date    = "2026-10-01"
 
-# organization_id = "@current"   # or the UUID or slug of the organization that should own the projects
+organization_id = "your-organization-slug" # replace with your organization UUID or slug
 # project_names = {
 #   production = "Symphony for Trello"
 #   test       = "Symphony for Trello (test)"
