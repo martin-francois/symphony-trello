@@ -140,25 +140,5 @@ public final class TerminalSnapshots {
                     .resolve(scenario + ".received" + extensionWithDot)
                     .toFile();
         }
-
-        @Override
-        public String getApprovalName() {
-            return scenario;
-        }
-
-        @Override
-        public String getSourceFilePath() {
-            return baselineRoot + File.separator;
-        }
-
-        @Override
-        public ApprovalNamer addAdditionalInformation(String info) {
-            throw new UnsupportedOperationException("Snapshot scenarios carry their full name: " + scenario);
-        }
-
-        @Override
-        public String getAdditionalInformation() {
-            return "";
-        }
     }
 }
