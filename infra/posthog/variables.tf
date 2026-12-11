@@ -5,9 +5,8 @@ variable "posthog_host" {
 }
 
 variable "organization_id" {
-  description = "Organization that owns the projects: a UUID, a slug, or `@current` for the key owner's organization."
+  description = "UUID or slug of the PostHog organization that owns the projects."
   type        = string
-  default     = "@current"
 }
 
 variable "project_names" {
