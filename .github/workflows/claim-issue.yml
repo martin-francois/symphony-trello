@@ -1,0 +1,15 @@
+name: Claim issue
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  claim:
+    uses: martinfrancois/.github/.github/workflows/claim-issue.yml@423c307b43882072b0dcb6a3e091d483d9dca059 # v1.3.0
+    permissions:
+      issues: write
+      pull-requests: read
+    with:
+      claim-labels: help wanted
+      blocking-labels: blocked,not ready,needs triage,needs human review,idea,already implemented
+      available-issues-url: https://github.com/martin-francois/symphony-trello/issues?q=is%3Aissue%20is%3Aopen%20status%3ATodo%20label%3A%22help%20wanted%22%20no%3Aassignee

@@ -1,0 +1,11 @@
+name: Pull request issue signal
+on:
+  pull_request:
+    types: [opened, edited, reopened, closed]
+permissions: {}
+jobs:
+  signal:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 1
+    steps:
+      - run: "true"

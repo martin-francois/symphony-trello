@@ -553,7 +553,10 @@ when the PR should close it. Keep the PR focused on one user-visible change or o
 
 Contributions are volunteer work. The project doesn't pay for contributions and doesn't offer
 bounties for implemented issues or pull requests. [Thank You](#thank-you) covers the thank-you for
-merged pull requests. If you want to work on an issue, say so in a comment on it.
+merged pull requests. [Browse Todo issues open to contributors](https://github.com/martin-francois/symphony-trello/issues?q=is%3Aissue%20is%3Aopen%20status%3ATodo%20label%3A%22help%20wanted%22%20no%3Aassignee).
+Choose an issue from that list and comment `/take` on a line of its own. Wait for assignment
+before starting. After 14 days without activity the bot sends a reminder. A reply or pull
+request within the following seven days keeps the claim.
 
 CodeRabbit checks the description against the template, the AI Assistance section, the
 `I confirm I understand what the code does` box in the Review Checklist, and the Compatibility

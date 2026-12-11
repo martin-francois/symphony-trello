@@ -51,20 +51,20 @@ const SMALL_SIZE_LABELS = ["size XS", "size S"];
 const PICKUP_LABELS = ["help wanted", "good first issue"];
 // Labels whose issues the policy says must also have `not ready`. Counting them as gated keeps the
 // report from asking for `help wanted` on an issue whose fix is to add `not ready`.
-const NOT_READY_LABELS = ["not ready", "idea", "needs human review", "already implemented"];
+const NOT_READY_LABELS = ["needs triage", "not ready", "idea", "needs human review", "already implemented"];
 
 const RULES = [
   {
     id: "priority-count",
     severity: "failure",
     rule: `needs exactly one priority label (${PRIORITY_LABELS.join(", ")})`,
-    matches: (issue) => issue.count(PRIORITY_LABELS) !== 1,
+    matches: (issue) => !issue.has("needs triage") && issue.count(PRIORITY_LABELS) !== 1,
   },
   {
     id: "size-count",
     severity: "failure",
     rule: `needs exactly one size label (${SIZE_LABELS.join(", ")})`,
-    matches: (issue) => issue.count(SIZE_LABELS) !== 1,
+    matches: (issue) => !issue.has("needs triage") && issue.count(SIZE_LABELS) !== 1,
   },
   {
     id: "idea-not-ready",
@@ -87,16 +87,10 @@ const RULES = [
     matches: (issue) => issue.gated && issue.count(PICKUP_LABELS) > 0,
   },
   {
-    id: "assigned-help-wanted",
+    id: "good-first-without-invitation",
     severity: "failure",
-    rule: "`help wanted` on an assigned issue",
-    matches: (issue) => issue.assigned && issue.has("help wanted"),
-  },
-  {
-    id: "ready-help-wanted",
-    severity: "failure",
-    rule: "ready, unassigned issue without `help wanted`",
-    matches: (issue) => !issue.gated && !issue.assigned && !issue.has("help wanted"),
+    rule: "`good first issue` without `help wanted`",
+    matches: (issue) => !issue.gated && issue.has("good first issue") && !issue.has("help wanted"),
   },
   {
     id: "already-implemented-labels",
@@ -135,7 +129,7 @@ const RULES = [
     id: "good-first-issue-candidate",
     severity: "judgment",
     rule: "small ready issue without `good first issue`: decide whether it meets the 80% one-shot bar",
-    matches: (issue) => !issue.gated && issue.count(SMALL_SIZE_LABELS) > 0 && !issue.has("good first issue"),
+    matches: (issue) => !issue.gated && issue.has("help wanted") && issue.count(SMALL_SIZE_LABELS) > 0 && !issue.has("good first issue"),
   },
 ] as const satisfies readonly Rule[];
 
@@ -156,6 +150,13 @@ function labelled(issue: AuditIssue): LabelledIssue {
     openBlockers: issue.openBlockers,
     totalBlockers: issue.totalBlockers,
   };
+}
+
+export function issueStatus(issue: AuditIssue, closingPullRequest: boolean): string {
+  const state = labelled(issue);
+  if (state.gated || state.count(PRIORITY_LABELS) !== 1 || state.count(SIZE_LABELS) !== 1) return "Backlog";
+  if (state.assigned) return closingPullRequest ? "In review" : "In progress";
+  return closingPullRequest ? "Backlog" : "Todo";
 }
 
 export function auditIssues(issues: readonly AuditIssue[]): Finding[] {
@@ -196,6 +197,9 @@ export function renderReport(repository: string, issueCount: number, findings: r
 }
 
 interface IssueNode {
+  readonly id: string;
+  readonly status: {readonly name: string} | null;
+  readonly closedByPullRequestsReferences: {readonly nodes: readonly {readonly number: number}[]};
   readonly number: number;
   readonly title: string;
   readonly assignees: {readonly totalCount: number};
@@ -208,6 +212,9 @@ const OPEN_ISSUES_QUERY = `query($owner: String!, $name: String!, $endCursor: St
     issues(states: OPEN, first: 100, after: $endCursor) {
       pageInfo { hasNextPage endCursor }
       nodes {
+        id
+        status { name }
+        closedByPullRequestsReferences(first: 1) { nodes { number } }
         number
         title
         assignees(first: 1) { totalCount }
@@ -219,7 +226,13 @@ const OPEN_ISSUES_QUERY = `query($owner: String!, $name: String!, $endCursor: St
 }`;
 
 /** Parses the issue nodes that `gh api graphql --paginate --jq` prints one per line. */
-export function parseIssueNodes(output: string): AuditIssue[] {
+interface TrackedIssue extends AuditIssue {
+  readonly id: string;
+  readonly status: string | null;
+  readonly closingPullRequest: boolean;
+}
+
+export function parseIssueNodes(output: string): TrackedIssue[] {
   return output
     .split("\n")
     .filter((line) => line.trim().length > 0)
@@ -229,6 +242,9 @@ export function parseIssueNodes(output: string): AuditIssue[] {
         throw new Error(`issue #${node.number} has more labels than one query page returns`);
       }
       return {
+        id: node.id,
+        status: node.status?.name ?? null,
+        closingPullRequest: node.closedByPullRequestsReferences.nodes.length > 0,
         number: node.number,
         title: node.title,
         assigneeCount: node.assignees.totalCount,
@@ -248,7 +264,7 @@ function gh(args: readonly string[]): string {
   return result.stdout;
 }
 
-function fetchOpenIssues(repository: string): AuditIssue[] {
+function fetchOpenIssues(repository: string): TrackedIssue[] {
   const [owner, name, ...rest] = repository.split("/");
   if (!owner || !name || rest.length > 0) {
     throw new Error(`expected OWNER/REPO, got ${repository}`);
@@ -262,9 +278,33 @@ function fetchOpenIssues(repository: string): AuditIssue[] {
   ]));
 }
 
+function syncStatuses(repository: string, issues: readonly TrackedIssue[]): void {
+  const [owner, name] = repository.split("/");
+  const statusIds = JSON.parse(gh(["api", "graphql", "-f", `owner=${owner}`, "-f", `name=${name}`,
+    "-f", "query=query($owner:String!,$name:String!){repository(owner:$owner,name:$name){planningStatuses(first:50){nodes{id name}}}}",
+    "--jq", ".data.repository.planningStatuses.nodes | map({key:.name,value:.id}) | from_entries",
+  ])) as Record<string, string>;
+  for (const issue of issues) {
+    const wanted = issueStatus(issue, issue.closingPullRequest);
+    if (labelled(issue).gated) {
+      const offers = PICKUP_LABELS.filter((label) => issue.labels.includes(label));
+      if (offers.length > 0) gh(["issue", "edit", String(issue.number), "--repo", repository, "--remove-label", offers.join(",")]);
+    }
+    if (issue.status === wanted) continue;
+    const id = statusIds[wanted];
+    if (!id) throw new Error(`Missing issue status ${wanted} in ${repository}`);
+    // A triager can close an issue while the sweep works through earlier pages.
+    if (gh(["api", `repos/${repository}/issues/${issue.number}`, "--jq", ".state"]).trim() !== "open") continue;
+    gh(["api", "graphql", "-f", `issue=${issue.id}`, "-f", `status=${id}`,
+      "-f", "query=mutation($issue:ID!,$status:ID!){setIssueStatus(input:{issueId:$issue,statusId:$status}){issue{number}}}"]);
+    console.log(`#${issue.number}: ${wanted}`);
+  }
+}
+
 if (isEntryPoint(import.meta.url)) {
-  const usage = "usage: node scripts/audit-issue-labels.ts [OWNER/REPO]";
-  const [argument, ...extra] = process.argv.slice(2);
+  const usage = "usage: node scripts/audit-issue-labels.ts [--sync-status] [OWNER/REPO]";
+  const sync = process.argv[2] === "--sync-status";
+  const [argument, ...extra] = process.argv.slice(sync ? 3 : 2);
   if (argument === "--help" || argument === "-h") {
     console.log(usage);
     process.exit(0);
@@ -275,6 +315,10 @@ if (isEntryPoint(import.meta.url)) {
   }
   const repository = argument ?? gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim();
   const issues = fetchOpenIssues(repository);
+  if (sync) {
+    syncStatuses(repository, issues);
+    process.exit(0);
+  }
   const findings = auditIssues(issues);
   console.log(renderReport(repository, issues.length, findings));
   if (findings.some(({severity}) => severity === "failure")) {

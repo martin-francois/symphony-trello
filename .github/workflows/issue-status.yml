@@ -1,0 +1,37 @@
+name: Issue status
+on:
+  issues:
+    types: [opened, edited, labeled, unlabeled, assigned, unassigned, closed, reopened]
+  workflow_run:
+    workflows: [Claim issue, Claim reminders, Pull request issue signal]
+    types: [completed]
+  schedule:
+    - cron: "47 6 * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: issue-status
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/audit-issue-labels.ts
+            scripts/entry-point.ts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - run: node scripts/audit-issue-labels.ts --sync-status "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
