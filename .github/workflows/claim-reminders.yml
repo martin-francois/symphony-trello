@@ -1,0 +1,15 @@
+name: Claim reminders
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: claim-reminders
+  cancel-in-progress: false
+jobs:
+  remind:
+    uses: martinfrancois/.github/.github/workflows/claim-reminders.yml@423c307b43882072b0dcb6a3e091d483d9dca059 # v1.3.0
+    permissions:
+      issues: write
+      pull-requests: read

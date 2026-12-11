@@ -6,6 +6,27 @@ How to write issues through the issue forms, run issue triage sweeps, manage iss
 and apply triage labels. Spec-alignment auditing that may create issues lives in
 [Specification & ADR discipline](specification-and-adr-discipline.md).
 
+## Intake, readiness and claims
+
+Keep new outside reports in Backlog with `needs triage`. Check whether the project wants the
+change, whether the current code already addresses it, and whether another issue covers it.
+Start every triage comment with the reporter's `@login` and thank them for what they reported.
+When closing as Duplicate, link the canonical issue and explain the overlap. When closing as
+Not planned, explain the decision. If you need more information, ask specific questions and
+leave the report in Backlog until the reporter answers.
+
+On acceptance, record the size, priority and blockers, then remove `needs triage`. GitHub
+Actions moves ready, unassigned issues to Todo. Apply `help wanted` only if outside
+contributors can implement and verify the work with accessible inputs. Keep it off work
+requiring private files or maintainer accounts. Keep the label through assignment so that
+inactivity releases return eligible work to the contributor queue.
+
+Assign yourself when you start. Ready assignments enter In progress. A closing pull request
+moves an assigned issue to In review. When the last assignee leaves, ready work returns to
+Todo. A blocker or an unowned closing pull request keeps the issue in Backlog. When changing
+a native dependency link, run `node scripts/audit-issue-labels.ts --sync-status` to update
+immediately. The scheduled workflow also reconciles dependencies.
+
 ## Issue dependencies
 
 - When creating a GitHub issue or changing an issue's scope, check the other open issues for hard
@@ -50,8 +71,7 @@ and apply triage labels. Spec-alignment auditing that may create issues lives in
   remove native issue dependencies, and reserve `blocked` for unresolved external prerequisites or
   waiting conditions. For labels, apply the full Triage labels policy on every sweep, including type
   labels, exactly one priority label, exactly one size label, `breaking change`, `blocked` for
-  external waits, `needs human review`, `not ready`, `idea`, assigned-issue `help wanted` removal,
-  unassigned-ready `help wanted`, and `good first issue` when the 80% one-shot bar is met. A hard
+  external waits, `needs human review`, `not ready`, `idea`, explicit contributor eligibility, and `good first issue` when the 80% one-shot bar is met. A hard
   issue-to-issue prerequisite must have the matching native relationship. Non-ordering links such as
   related work, coordination, and follow-ups remain ordinary references and must not be converted
   into dependencies; keep a matching backlink on the other open issue so both sides remain
@@ -69,14 +89,9 @@ and apply triage labels. Spec-alignment auditing that may create issues lives in
 - During every sweep, inspect the raw bodies of both open and closed issues for an
   `agent-suggested-labels` marker. Process every matching issue regardless of state before completing
   the sweep, so closing an issue does not bypass pending label review.
-- During a sweep, treat contributor pickup comments as actionable only on open, unassigned issues
-  with `help wanted`. A pickup comment is a comment by a GitHub user asking to be assigned, asking
-  whether they can work on the issue, or saying they want to start or have started work on the issue.
-  If multiple users ask, use the earliest qualifying comment. Attempt to assign that user before
-  commenting. Only after assignment succeeds, remove `help wanted` per the assigned-issue label rule
-  and add a short comment thanking them, saying they are assigned, and saying they can start work. If
-  assignment fails because the authenticated account lacks permission or the repository rejects the
-  assignee, do not post the assignment comment; include the blocker in the sweep summary instead.
+- The claim workflow handles `/take` and explains plain-language requests. Before replying to
+  a pickup request, check the bot's reply and the assignee. Direct the contributor to the list
+  in CONTRIBUTING.md when the issue is unavailable.
 - During every sweep, check the comments by people on open and closed issues, the issue comments on
   pull requests, and Discussions. An issue or Discussion body counts as its first comment. A person
   is any account other than the maintainer account and bots (GitHub user type `Bot` or a login
@@ -128,21 +143,9 @@ and apply triage labels. Spec-alignment auditing that may create issues lives in
   that got a 👍 instead of a reply, every spam comment or body with its author, and every comment
   left for the maintainer. No automation checks the replies, reactions, or hidden comments; the
   maintainer's review of that summary and of the posted comments is the evidence.
-- At the end of every sweep, report open issues that were assigned at least 14 days ago and still
-  have no open pull request. Check linked pull requests and open repository pull requests that
-  reference the issue URL or number, including closing-keyword references. For each stale assigned
-  issue, include the issue title, issue URL, and current assignee logins. Exclude issues assigned
-  only to the user who requested the sweep; if that user cannot be identified from the prompt or
-  repository context, use the authenticated GitHub account as the best available approximation and
-  state that assumption in the summary. Determine assignment age from the assignment timeline when
-  available; if the timeline is unavailable, report only issues whose current assignment is otherwise
-  known to be at least 14 days old. On each stale assigned issue, post one friendly check-in that
-  thanks the assignee for taking the issue, asks whether they are still working on it, and offers to
-  free it up for someone else with no pressure, then report the issue as above and say whether a
-  check-in was posted. Skip the check-in when an earlier one is still unanswered, or when the
-  assignee answered that they are still working on it less than 14 days ago. When the assignee asks
-  to free the issue up, unassign them and re-evaluate `help wanted` per the assigned-issue label
-  rule.
+- The claim-reminders workflow reminds an outside assignee after 14 inactive days. Seven days
+  after an unanswered reminder, it unassigns them. Check its issue comments before contacting
+  contributors. If an assignee asks to give up their claim, unassign them immediately.
 
 ## Already-implemented check
 
@@ -190,14 +193,14 @@ and apply triage labels. Spec-alignment auditing that may create issues lives in
   record labels from incomplete state. After a successful read, do not stop after adding only the
   minimum template label, and do not create a new label when an existing label has the intended
   meaning. Explicitly evaluate type labels, priority, `blocked`, `breaking change`, `not ready`,
-  `help wanted`, and `good first issue` as applicable. Every open issue should have exactly one
+  `help wanted`, and `good first issue` as applicable. Every accepted open issue should have exactly one
   priority label: `priority high`, `priority medium`, or `priority low`. Raise an issue at least one
   priority level above where it would otherwise sit, even when it is not urgent, when it is easy to
   implement and users, contributors, or maintainers would notice the result, such as a bug users
   hit, a confusing error message, a CI gap that lets breakage through, or a docs gap that blocks
   setup; cosmetic churn, tiny refactors with no visible effect, and big issues that are not urgent
   keep their level, and because no check can judge this, the task or sweep summary lists each issue
-  raised this way. Every issue MUST have exactly one size label as defined below. Do not defer
+  raised this way. Every accepted issue MUST have exactly one size label as defined below. Do not defer
   `good first issue` to a later sweep: apply it immediately when the issue satisfies the 80%
   one-shot implementation bar. If the authenticated account cannot manage labels, finish creating
   or editing the issue and record the exact applicable existing label names in a single hidden
@@ -224,16 +227,16 @@ and apply triage labels. Spec-alignment auditing that may create issues lives in
   that need no judgment, and a clean run does not replace the type, priority level, size estimate,
   `breaking change`, `needs human review`, or `good first issue` evaluation above. Agents run it
   instead of a CI job ([ADR 0138](../adr/0138-audit-issue-labels-with-a-local-script.md)).
-- Failures are policy violations to fix: a priority or size label count other than one, `idea` or
+- Issues still awaiting triage need no estimate. Failures include a priority or size label count other than one on a triaged issue, `idea` or
   `needs human review` without `not ready`, `help wanted` or `good first issue` on an issue that is
   or must be `not ready`, `blocked`, blocked by an open native dependency, or a dependency dashboard,
-  `help wanted` on an assigned issue, a ready unassigned issue without `help wanted`, and an open
+  `good first issue` without `help wanted`, and an open
   `already implemented` issue without both `needs human review` and `not ready`.
 - Judgment items need a decision, not a label change by rule: confirm that each `blocked` issue
   waits on an external condition, and remove `blocked` from an issue whose native blockers have all
   closed unless an external condition still applies, saying which in the summary; verify each
   `already implemented` issue against the code and close it or comment what a maintainer must
-  confirm, and decide for each small (`size XS` or `size S`) ready issue without `good first issue`
+  confirm, and decide for each small (`size XS` or `size S`) issue with `help wanted` and without `good first issue`
   whether it meets the 80% one-shot bar. Report each decision in the task or sweep summary.
 - When a rule in this policy changes, update `RULES` in `scripts/audit-issue-labels.ts` and its
   tests in the same change. `scripts/audit-issue-labels.test.ts` covers every rule in required CI
@@ -242,7 +245,7 @@ and apply triage labels. Spec-alignment auditing that may create issues lives in
 
 ### Size labels
 
-- Every open or closed issue MUST have exactly one of `size XS`, `size S`, `size M`, `size L`, or
+- Every accepted issue, including a completed one, MUST have exactly one of `size XS`, `size S`, `size M`, `size L`, or
   `size XL`. The label estimates the complete repository change needed to satisfy the issue's current
   scope, including implementation, tests, documentation, configuration, and tracked generated
   output, except ADR lines, which count only as the ADR rule below says:
@@ -378,11 +381,8 @@ and apply triage labels. Spec-alignment auditing that may create issues lives in
   `good first issue`, because those labels tell contributors the issue is ready to pick up.
   Dependency dashboard issues must not have
   `help wanted` or `good first issue`, because they track automated dependency update state rather
-  than contributor-implementable work. Every open, unassigned issue that is not a dependency
-  dashboard issue, has no unresolved native issue dependency, and has neither `not ready` nor
-  `blocked` should have at least `help wanted`, so contributor-pickup status is explicit. When any
-  user is assigned to an issue, remove `help wanted` because the issue is claimed; if all assignees
-  are later removed, re-evaluate whether `help wanted` should return. Add `good first issue` when the
+  than contributor-implementable work. Only `help wanted` allows a claim. Todo also includes ready
+  work that a maintainer must do. Add `good first issue` when the
   issue meets the 80% one-shot bar: a coding agent
   could be given only
   "implement this issue <url>"

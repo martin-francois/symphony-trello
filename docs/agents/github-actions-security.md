@@ -140,6 +140,10 @@ The script test keeps the table complete; update a row when its workflow changes
 | `ci.yml` | `pull_request`, push `main` | PR head, no token | `maven`, PR-scoped; none in `posthog-infra` | none, `contents: read` | OK |
 | `codeql.yml` | `pull_request`, push `main`, schedule | PR head, no token | `maven`, PR-scoped | `security-events: write`, read-only in fork runs | OK |
 | `coderabbit-config-guard.yml` | `pull_request_target` | `github.sha`, sparse: its script, no token | none | `pull-requests: read` | OK, metadata only |
+| `claim-issue.yml` | issue comment | none | none | `issues: write`, `pull-requests: read` | Pinned shared workflow reads issue metadata. |
+| `claim-reminders.yml` | schedule, dispatch | none | none | `issues: write`, `pull-requests: read` | Pinned shared workflow checks inactivity. |
+| `issue-status.yml` | issues, workflow run, schedule, dispatch | default branch, sparse scripts, no token | none | `issues: write`, `pull-requests: read` | Reads issue state. Sparse checkout excludes package metadata. |
+| `pr-issue-signal.yml` | pull request | none | none | none | Signals the default-branch job without running pull request code. |
 | `commitlint.yml` | `pull_request` | PR head, no token | none | none, read | OK |
 | `compatibility-labeler.yml` | `pull_request_target`, `issues` | `github.sha`, sparse: its script, no token | none | `issues`, `pull-requests: write` | OK, metadata only |
 | `continuous-fuzzing-watchdog.yml` | push `main`, `workflow_run` of `Continuous Fuzzing`, dispatch | default branch, no token | none | `actions: write` | OK; `workflow_run` is gated to dispatch runs on `main` and checks out `main` |

@@ -10,6 +10,7 @@ import {
   type Finding,
   parseIssueNodes,
   renderReport,
+  issueStatus,
   type RuleId,
 } from "./audit-issue-labels.ts";
 import {createFakeCommandEnvironment} from "./test-support/fake-command-environment.ts";
@@ -105,12 +106,12 @@ const CASES: readonly {readonly name: string; readonly issue: AuditIssue; readon
   {
     name: "`help wanted` on an assigned issue",
     issue: issue({assigneeCount: 1}),
-    expected: ["assigned-help-wanted"],
+    expected: [],
   },
   {
     name: "a ready, unassigned issue without `help wanted`",
     issue: issue({labels: ["priority medium", "size M"]}),
-    expected: ["ready-help-wanted"],
+    expected: [],
   },
   {
     name: "`blocked` after every native blocker closed",
@@ -197,6 +198,7 @@ test("parses paginated issue nodes and treats a missing dependency summary as no
   // given
   const output = [
     JSON.stringify({
+      id: "I7", status: {name: "Backlog"}, closedByPullRequestsReferences: {nodes: []},
       number: 7,
       title: "SYNTH001 first page",
       assignees: {totalCount: 2},
@@ -204,6 +206,7 @@ test("parses paginated issue nodes and treats a missing dependency summary as no
       issueDependenciesSummary: {blockedBy: 1, totalBlockedBy: 3},
     }),
     JSON.stringify({
+      id: "I8", status: null, closedByPullRequestsReferences: {nodes: []},
       number: 8,
       title: "SYNTH001 second page",
       assignees: {totalCount: 0},
@@ -218,8 +221,8 @@ test("parses paginated issue nodes and treats a missing dependency summary as no
 
   // then
   assert.deepEqual(issues, [
-    {number: 7, title: "SYNTH001 first page", assigneeCount: 2, labels: ["priority high"], openBlockers: 1, totalBlockers: 3},
-    {number: 8, title: "SYNTH001 second page", assigneeCount: 0, labels: [], openBlockers: 0, totalBlockers: 0},
+    {id: "I7", status: "Backlog", closingPullRequest: false, number: 7, title: "SYNTH001 first page", assigneeCount: 2, labels: ["priority high"], openBlockers: 1, totalBlockers: 3},
+    {id: "I8", status: null, closingPullRequest: false, number: 8, title: "SYNTH001 second page", assigneeCount: 0, labels: [], openBlockers: 0, totalBlockers: 0},
   ]);
 });
 
@@ -272,6 +275,14 @@ set -euo pipefail
 printf '%s\\n' "$*" >>"$FAKE_COMMAND_LOG"
 if [ "$1" = repo ]; then
   printf '%s\\n' "${REPOSITORY}"
+elif [[ "$2" == repos/*/issues/43 ]]; then
+  echo closed
+elif [[ "$2" == repos/*/issues/* ]]; then
+  echo open
+elif [[ "$*" == *planningStatuses* ]]; then
+  echo '{"Todo":"todo-id","Backlog":"backlog-id"}'
+elif [[ "$*" == *setIssueStatus* || "$1" == issue ]]; then
+  exit 0
 else
   cat "$ISSUES_FILE"
 fi
@@ -289,6 +300,7 @@ fi
 function node(number: number, labels: readonly string[]) {
   return {
     number,
+    id: `I${number}`, status: null, closedByPullRequestsReferences: {nodes: []},
     title: `SYNTH001 issue ${number}`,
     assignees: {totalCount: 0},
     labels: {totalCount: labels.length, nodes: labels.map((name) => ({name}))},
@@ -311,13 +323,37 @@ test("the command exits 0 when only judgment items remain", () => {
 
 test("the command exits 1 on a failure and reads the repository from gh when none is given", () => {
   // given
-  const nodes = [node(22, ["priority low", "size M"])];
+  const nodes = [node(22, ["priority low", "size M", "good first issue"])];
 
   // when
   const {result, log} = runCli(nodes, []);
 
   // then
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stdout, /ready, unassigned issue without `help wanted`: 1\n {4}#22 SYNTH001 issue 22/);
+  assert.match(result.stdout, /`good first issue` without `help wanted`: 1\n {4}#22 SYNTH001 issue 22/);
   assert.match(log, /^repo view --json nameWithOwner/m);
+});
+
+
+test("status follows triage, dependencies, assignment and closing pull requests", () => {
+  assert.equal(issueStatus(issue({labels: UNPICKABLE_LABELS}), false), "Todo");
+  assert.equal(issueStatus(issue({labels: [...READY_LABELS, "needs triage"]}), false), "Backlog");
+  assert.equal(issueStatus(issue({openBlockers: 1}), false), "Backlog");
+  assert.equal(issueStatus(issue({assigneeCount: 1}), false), "In progress");
+  assert.equal(issueStatus(issue({assigneeCount: 1}), true), "In review");
+  assert.equal(issueStatus(issue(), true), "Backlog");
+});
+
+
+test("sync updates ready status without adding or removing contributor eligibility", () => {
+  const {result, log} = runCli([
+    node(41, UNPICKABLE_LABELS), node(42, READY_LABELS), node(43, READY_LABELS),
+    node(44, [...READY_LABELS, "priority high"]),
+  ], ["--sync-status", REPOSITORY]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(log, /issue=I41 -f status=todo-id/);
+  assert.match(log, /issue=I42 -f status=todo-id/);
+  assert.doesNotMatch(log, /issue=I43 /);
+  assert.match(log, /issue=I44 -f status=backlog-id/);
+  assert.doesNotMatch(log, /^issue edit/m);
 });
