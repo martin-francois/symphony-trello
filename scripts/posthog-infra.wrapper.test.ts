@@ -27,8 +27,8 @@ test("each state directory gets its own bound backend and a mismatch stops state
   const stateB = join(root, "b");
 
   // when
-  const initA = run(stateA, keyFile, ["init"]);
-  const initB = run(stateB, keyFile, ["init"]);
+  const initA = run(stateA, keyFile, ["init"], {TF_CLI_ARGS_init: "-lockfile=readonly"});
+  const initB = run(stateB, keyFile, ["init"], {TF_CLI_ARGS_init: "-lockfile=readonly"});
   const boundA = run(stateA, keyFile, ["state-path"]).stdout.trim();
   const boundB = run(stateB, keyFile, ["state-path"]).stdout.trim();
   const listA = run(stateA, keyFile, ["tofu", "show"]);
