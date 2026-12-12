@@ -21,7 +21,6 @@ import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.domain.BlockerRef;
 import ch.fmartin.symphony.trello.domain.Card;
 import ch.fmartin.symphony.trello.testsupport.MutableClock;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -45,6 +44,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import tools.jackson.databind.json.JsonMapper;
 
 final class SymphonyOrchestratorUsageLimitPauseTest {
     @TempDir
@@ -1363,7 +1363,7 @@ final class SymphonyOrchestratorUsageLimitPauseTest {
                                     "turn-1",
                                     "rate limits",
                                     Map.of(),
-                                    new ObjectMapper().createObjectNode().put("primary", "ok")));
+                                    new JsonMapper().createObjectNode().put("primary", "ok")));
                     request.listener()
                             .onEvent(new AgentEvent(
                                     "account/rateLimits/updated",
@@ -1374,7 +1374,7 @@ final class SymphonyOrchestratorUsageLimitPauseTest {
                                     "turn-1",
                                     "malformed rate limits",
                                     Map.of(),
-                                    new ObjectMapper().getNodeFactory().nullNode()));
+                                    new JsonMapper().getNodeFactory().nullNode()));
                     return AgentRunResult.ok();
                 })
                 .when(runner)
@@ -1424,7 +1424,7 @@ final class SymphonyOrchestratorUsageLimitPauseTest {
                 .onEventAndReportAccepted(rateLimitEvent(
                         request.get(),
                         COMMENT_TIME,
-                        new ObjectMapper().createObjectNode().put("account", "current")));
+                        new JsonMapper().createObjectNode().put("account", "current")));
         RuntimeSnapshot whileRunning = orchestrator.snapshot();
         orchestrator.stop();
         boolean staleAccepted = request.get()
@@ -1432,7 +1432,7 @@ final class SymphonyOrchestratorUsageLimitPauseTest {
                 .onEventAndReportAccepted(rateLimitEvent(
                         request.get(),
                         COMMENT_TIME.plusSeconds(1),
-                        new ObjectMapper().createObjectNode().put("account", "stale")));
+                        new JsonMapper().createObjectNode().put("account", "stale")));
         RuntimeSnapshot afterStop = orchestrator.snapshot();
 
         // then
@@ -1611,11 +1611,11 @@ final class SymphonyOrchestratorUsageLimitPauseTest {
                 .onEvent(rateLimitEvent(
                         commandARequest,
                         COMMENT_TIME,
-                        new ObjectMapper().createObjectNode().put("account", "A")));
+                        new JsonMapper().createObjectNode().put("account", "A")));
         AgentRunner.AgentRunRequest commandBRequest = dispatchCommandB(workflow, scenario);
         commandBRequest
                 .listener()
-                .onEvent(rateLimitEvent(commandBRequest, COMMENT_TIME.plusSeconds(1), new ObjectMapper().nullNode()));
+                .onEvent(rateLimitEvent(commandBRequest, COMMENT_TIME.plusSeconds(1), new JsonMapper().nullNode()));
         RuntimeSnapshot snapshot = scenario.orchestrator().snapshot();
         scenario.releaseWorkers().countDown();
         scenario.orchestrator().stop();
@@ -1639,13 +1639,13 @@ final class SymphonyOrchestratorUsageLimitPauseTest {
                 .onEvent(rateLimitEvent(
                         commandBRequest,
                         COMMENT_TIME,
-                        new ObjectMapper().createObjectNode().put("account", "B")));
+                        new JsonMapper().createObjectNode().put("account", "B")));
         commandARequest
                 .listener()
                 .onEvent(rateLimitEvent(
                         commandARequest,
                         COMMENT_TIME.plusSeconds(1),
-                        new ObjectMapper().createObjectNode().put("account", "A")));
+                        new JsonMapper().createObjectNode().put("account", "A")));
         RuntimeSnapshot snapshot = scenario.orchestrator().snapshot();
         scenario.releaseWorkers().countDown();
         scenario.orchestrator().stop();
@@ -1748,7 +1748,7 @@ final class SymphonyOrchestratorUsageLimitPauseTest {
             AgentRunner.AgentRunRequest request = invocation.getArgument(0);
             request.listener()
                     .onEvent(rateLimitEvent(
-                            request, now, new ObjectMapper().createObjectNode().put("account", "A")));
+                            request, now, new JsonMapper().createObjectNode().put("account", "A")));
             return AgentRunResult.codexUsageLimit(
                     "turn_failed: Command A is exhausted.", Optional.of(now.plusSeconds(60)));
         });

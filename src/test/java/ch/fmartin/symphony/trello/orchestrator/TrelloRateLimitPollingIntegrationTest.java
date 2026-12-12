@@ -14,7 +14,6 @@ import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
 import ch.fmartin.symphony.trello.workspace.HookRunner;
 import ch.fmartin.symphony.trello.workspace.WorkspaceManager;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -23,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Runs the real Trello client against a fake Trello server that answers `429`, so the path from
 /// the HTTP response to the next tick's schedule is covered without stubbing the pressure.
@@ -83,7 +83,7 @@ final class TrelloRateLimitPollingIntegrationTest {
         var orchestrator = new SymphonyOrchestrator(
                 new WorkflowLoader(),
                 new ConfigResolver(),
-                new TrelloClient(new ObjectMapper()),
+                new TrelloClient(new JsonMapper()),
                 mock(),
                 new PromptRenderer(),
                 workspaces);

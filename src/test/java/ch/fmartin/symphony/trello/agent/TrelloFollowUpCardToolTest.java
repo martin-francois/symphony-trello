@@ -12,10 +12,6 @@ import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
 import ch.fmartin.symphony.trello.tracker.CardLookupResult;
 import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -42,6 +38,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /// Drives `trello_create_follow_up_card` through the handoff tool handler against a stateful fake
 /// Trello board, so each test checks the board state the tool leaves behind.
@@ -60,7 +62,7 @@ final class TrelloFollowUpCardToolTest {
     private static final String MANAGED_FOOTER_PREFIX =
             "_Written by Symphony · Follow-up of [the source card](" + SOURCE_URL + ") · ";
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = new JsonMapper();
     private final FakeTrelloBoard board = new FakeTrelloBoard(BOARD_ID);
     private FakeTrelloServer server;
     private TrelloHandoffToolHandler handler;
@@ -321,7 +323,9 @@ final class TrelloFollowUpCardToolTest {
         // then
         assertFailure(result, "trello_comments_disabled");
         assertThat(board.requests()).isEmpty();
-        assertThat(handler.toolSpecs(config).findValuesAsText("name")).doesNotContain(TrelloFollowUpCardTool.NAME);
+        assertThat(handler.toolSpecs(config))
+                .extracting(tool -> tool.path("name").asString())
+                .doesNotContain(TrelloFollowUpCardTool.NAME);
     }
 
     @Test
@@ -391,11 +395,15 @@ final class TrelloFollowUpCardToolTest {
         ArrayNode toolsWithoutLinks = handler.toolSpecs(withoutLinks);
 
         // then
-        assertThat(disabledTools.findValuesAsText("name")).doesNotContain(TrelloFollowUpCardTool.NAME);
-        assertThat(toolsWithoutLinks.findValuesAsText("name")).doesNotContain(TrelloFollowUpCardTool.NAME);
+        assertThat(disabledTools)
+                .extracting(tool -> tool.path("name").asString())
+                .doesNotContain(TrelloFollowUpCardTool.NAME);
+        assertThat(toolsWithoutLinks)
+                .extracting(tool -> tool.path("name").asString())
+                .doesNotContain(TrelloFollowUpCardTool.NAME);
         JsonNode schema = assertThat(enabledTools)
                 .filteredOn(tool ->
-                        TrelloFollowUpCardTool.NAME.equals(tool.path("name").asText()))
+                        TrelloFollowUpCardTool.NAME.equals(tool.path("name").asString()))
                 .singleElement()
                 .actual()
                 .path("inputSchema");
@@ -958,7 +966,7 @@ final class TrelloFollowUpCardToolTest {
     }
 
     private static List<Arguments> invalidArguments() {
-        var mapper = new ObjectMapper();
+        var mapper = new JsonMapper();
         ObjectNode multiLineTitle = baseArguments(mapper, "Title\nsecond line");
         ObjectNode noCriteria = baseArguments(mapper, FOLLOW_UP_TITLE);
         noCriteria.putArray("acceptance_criteria");
@@ -1037,13 +1045,13 @@ final class TrelloFollowUpCardToolTest {
     private Map<String, String> payload(ObjectNode result) {
         try {
             JsonNode node = json.readTree(
-                    result.path("contentItems").get(0).path("text").asText());
+                    result.path("contentItems").get(0).path("text").asString());
             Map<String, String> payload = new LinkedHashMap<>();
             node.properties()
                     .forEach(entry ->
-                            payload.put(entry.getKey(), entry.getValue().asText()));
+                            payload.put(entry.getKey(), entry.getValue().asString()));
             return payload;
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

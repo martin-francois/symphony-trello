@@ -10,7 +10,6 @@ import ch.fmartin.symphony.trello.setup.TrelloBoardSetup.TrelloCredentials;
 import ch.fmartin.symphony.trello.setup.TrelloCredentialResolver.CredentialSelection;
 import ch.fmartin.symphony.trello.telemetry.BoardOperation;
 import ch.fmartin.symphony.trello.telemetry.TelemetryService;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.CharMatcher;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -33,6 +32,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import tools.jackson.databind.json.JsonMapper;
 
 public final class LocalSetup {
     private static final CharMatcher UNSAFE_COMMAND_SELECTOR_CHARACTER =
@@ -104,7 +104,7 @@ public final class LocalSetup {
     }
 
     public static int run(String[] args, InputStream in, PrintStream out, PrintStream err) {
-        var json = new ObjectMapper();
+        var json = new JsonMapper();
         return run(args, in, out, err, () -> new CodexModelDefaultsResolver(json).resolveSelectionDefaults());
     }
 
@@ -114,7 +114,7 @@ public final class LocalSetup {
             PrintStream out,
             PrintStream err,
             Supplier<CodexModelSelectionDefaults> codexModelSelectionDefaults) {
-        var json = new ObjectMapper();
+        var json = new JsonMapper();
         return new SetupLocalCommandFactory()
                 .execute(
                         args,

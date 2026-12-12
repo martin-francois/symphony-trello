@@ -6,14 +6,14 @@ import static ch.fmartin.symphony.trello.setup.InstallerScriptFixture.run;
 
 import ch.fmartin.symphony.trello.setup.InstallerScriptFixture.ProcessResult;
 import ch.fmartin.symphony.trello.testsupport.JavaLauncherEnvironment;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Runs the installer in an owned native Windows console. Scheduled tasks and Java setup remain synthetic.
 final class WindowsConsoleProofFixture {
@@ -98,7 +98,7 @@ final class WindowsConsoleProofFixture {
         environment.put("SYMPHONY_CONSOLE_TEST_BOUNDARIES", boundaries.toString());
         environment.put("SYMPHONY_CONSOLE_TEST_TRANSCRIPT", transcript.toString());
         ProcessResult result = run(process, "", HELPER_TIMEOUT_SECONDS);
-        var mapper = new ObjectMapper();
+        var mapper = new JsonMapper();
         JsonNode evidence =
                 Files.isRegularFile(proof) ? mapper.readTree(Files.readString(proof)) : mapper.createObjectNode();
         return new Result(

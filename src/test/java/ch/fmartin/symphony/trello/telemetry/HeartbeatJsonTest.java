@@ -3,17 +3,18 @@ package ch.fmartin.symphony.trello.telemetry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.List;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 final class HeartbeatJsonTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
     private static final String DISTINCT_ID = "74a69e87-089d-4fd1-8ac2-df8aab052cb1";
     private static final String EVENT_UUID = "95127c85-1c9e-460c-b652-0a3a7899cbde";
     private static final String TIMESTAMP = "2026-09-22T09:15:00Z";
@@ -70,10 +71,10 @@ final class HeartbeatJsonTest {
                           }
                         }""");
         JsonNode parsed = JSON.readTree(json);
-        assertThat(parsed.fieldNames())
+        assertThat(parsed.propertyNames().iterator())
                 .toIterable()
                 .containsExactly(envelopeNames().toArray(String[]::new));
-        assertThat(parsed.get("properties").fieldNames())
+        assertThat(parsed.get("properties").propertyNames().iterator())
                 .toIterable()
                 .containsExactly(propertyNames().toArray(String[]::new));
     }
@@ -130,9 +131,9 @@ final class HeartbeatJsonTest {
         JsonNode parsed = JSON.readTree(HeartbeatJson.serialize(event));
 
         // then
-        assertThat(parsed.get("properties").get("os_family").asText()).isEqualTo(family);
-        assertThat(parsed.get("properties").get("os_release").asText()).isEqualTo(release);
-        assertThat(parsed.get("properties").get("runtime_arch").asText()).isEqualTo(arch);
+        assertThat(parsed.get("properties").get("os_family").asString()).isEqualTo(family);
+        assertThat(parsed.get("properties").get("os_release").asString()).isEqualTo(release);
+        assertThat(parsed.get("properties").get("runtime_arch").asString()).isEqualTo(arch);
         assertThat(parsed.get("properties").get("$geoip_disable").asBoolean())
                 .as("$geoip_disable is always true")
                 .isTrue();

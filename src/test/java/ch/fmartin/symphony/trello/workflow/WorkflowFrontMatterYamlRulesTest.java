@@ -526,6 +526,20 @@ final class WorkflowFrontMatterYamlRulesTest {
                 .isEqualTo(PARSE_ERROR);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"%r", "%YAML 1.2", "%TAG ! !", "\uFEFF%r\n# comment"})
+    void directivesRequireAFollowingDocument(String directive) {
+        // given
+        byte[] markdown = workflow(directive + "\n");
+
+        // when
+        WorkflowException failure =
+                catchThrowableOfType(WorkflowException.class, () -> loader.parse(WORKFLOW, markdown));
+
+        // then
+        assertThat(failure).extracting(WorkflowException::code).isEqualTo(PARSE_ERROR);
+    }
+
     private static String listCopies(String anchored, int copies) {
         return anchored + "copies: [" + "*l, ".repeat(copies) + "]\n";
     }

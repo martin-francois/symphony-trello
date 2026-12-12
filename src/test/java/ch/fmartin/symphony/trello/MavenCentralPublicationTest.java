@@ -5,10 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.InstanceOfAssertFactories.map;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -25,9 +21,13 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 final class MavenCentralPublicationTest {
-    private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
+    private static final ObjectMapper YAML = new YAMLMapper();
     private static final TypeReference<Map<String, String>> STRING_MAP = new TypeReference<>() {};
     private static final Path RELEASE_WORKFLOW = Path.of(".github/workflows/release-please.yml");
     private static final Path POM = Path.of("pom.xml");
@@ -61,11 +61,11 @@ final class MavenCentralPublicationTest {
                 .as("the GitHub Release job never runs the Maven Central steps")
                 .extracting(MavenCentralPublicationTest::stepName)
                 .doesNotContain(STAGE_STEP, DEPLOY_STEP);
-        assertThat(publicationJob.get("needs").asText()).isEqualTo(RELEASE_JOB);
-        assertThat(publicationJob.get("if").asText())
+        assertThat(publicationJob.get("needs").asString()).isEqualTo(RELEASE_JOB);
+        assertThat(publicationJob.get("if").asString())
                 .isEqualTo("${{ needs." + RELEASE_JOB + ".outputs.upload_assets == 'true'"
                         + " && vars.MAVEN_CENTRAL_STAGE != '' }}");
-        assertThat(publicationJob.get("environment").asText()).isEqualTo(PUBLICATION_ENVIRONMENT);
+        assertThat(publicationJob.get("environment").asString()).isEqualTo(PUBLICATION_ENVIRONMENT);
         assertThat(strings(publicationJob.get("permissions"))).containsOnly(entry("contents", "read"));
         assertThat(publicationJob.get("steps"))
                 .extracting(MavenCentralPublicationTest::stepName)
@@ -164,7 +164,7 @@ final class MavenCentralPublicationTest {
     }
 
     private static String stepName(JsonNode step) {
-        return step.path("name").asText();
+        return step.path("name").asString();
     }
 
     private static Map<String, String> strings(JsonNode mapping) {

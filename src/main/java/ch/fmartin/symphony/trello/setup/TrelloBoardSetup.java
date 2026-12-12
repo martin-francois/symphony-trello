@@ -14,9 +14,7 @@ import ch.fmartin.symphony.trello.config.WorkflowConfigIngestion;
 import ch.fmartin.symphony.trello.config.WorkflowIntegerSetting;
 import ch.fmartin.symphony.trello.repository.CodexReviewPrompt;
 import ch.fmartin.symphony.trello.repository.RepositorySourcePrompt;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import ch.fmartin.symphony.trello.workflow.WorkflowFrontMatterYaml;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -35,6 +33,8 @@ import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 public final class TrelloBoardSetup {
     public static final URI DEFAULT_ENDPOINT = URI.create(TrelloCredentialEndpoint.TRELLO_API);
@@ -93,10 +93,8 @@ public final class TrelloBoardSetup {
             "Allowed Host Paths And Sandbox" section. Do not copy absolute host paths, per-card workspace
             locations, account names, or deployment-specific paths into Trello comments or the workpad; use
             labels such as "the requested path" and "the per-card workspace" instead.""";
-    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     private final ObjectMapper json;
-    private final ObjectMapper yaml;
     private final TrelloSetupApi trello;
     private final Supplier<CodexModelSelectionDefaults> codexModelSelectionDefaults;
     private final Optional<CodexModelSelectionDefaults> codexModelSelectionDefaultsForDryRun;
@@ -140,7 +138,6 @@ public final class TrelloBoardSetup {
             Optional<String> codexReasoningEffortOverride,
             IntPredicate portInUse) {
         this.json = json;
-        this.yaml = new ObjectMapper(new YAMLFactory());
         this.trello = new TrelloSetupApi(json);
         this.codexModelSelectionDefaults =
                 Objects.requireNonNull(codexModelSelectionDefaults, CODEX_MODEL_DEFAULTS_LABEL);
@@ -822,13 +819,13 @@ public final class TrelloBoardSetup {
         try {
             String text = Files.readString(workflowPath);
             return readYamlFrontMatter(text);
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             throw SetupFailureCauses.setupFailure(
                     "setup_workflow_scan_failed", "Could not read workflow file: " + workflowPath, e);
         }
     }
 
-    private Optional<Map<String, Object>> readYamlFrontMatter(String text) throws IOException {
+    private static Optional<Map<String, Object>> readYamlFrontMatter(String text) {
         if (!text.startsWith("---")) {
             return Optional.empty();
         }
@@ -840,7 +837,7 @@ public final class TrelloBoardSetup {
         if (end < 0) {
             return Optional.empty();
         }
-        return Optional.of(yaml.readValue(text.substring(firstLineEnd + 1, end), MAP_TYPE));
+        return Optional.ofNullable(WorkflowFrontMatterYaml.readMap(text.substring(firstLineEnd + 1, end)));
     }
 
     private static boolean hasRealTrelloBoardId(Map<String, Object> frontMatter) {

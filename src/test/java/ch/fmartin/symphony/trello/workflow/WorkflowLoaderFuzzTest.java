@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,31 @@ final class WorkflowLoaderFuzzTest {
         if (result.definition() != null) {
             WorkflowConfigInvariants.assertResolutionProperties(result.definition());
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\u0085", "\u2028", "\u2029"})
+    void unicodeBreaksDoNotEndYamlComments(String separator) {
+        // given
+        byte[] markdown = bytes(
+                """
+                ---
+                a: b # comment%1$sa: c
+                ... # comment%1$s\t---
+                ---
+                Body
+                """
+                        .formatted(separator));
+
+        // when
+        LoadResult result = parse(loader, markdown);
+
+        // then
+        assertThat(result.definition())
+                .isNotNull()
+                .extracting(WorkflowDefinition::config)
+                .isEqualTo(Map.of("a", "b"));
+        assertWorkflowLoaderProperties(loader, markdown, result);
     }
 
     // Maven maps the standalone seeds by class and method name, so renames must keep the copy intact.

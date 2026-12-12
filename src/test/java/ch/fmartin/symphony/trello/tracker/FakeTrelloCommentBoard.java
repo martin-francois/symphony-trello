@@ -7,8 +7,6 @@ import static ch.fmartin.symphony.trello.testsupport.FakeTrelloServer.listsJson;
 import static ch.fmartin.symphony.trello.testsupport.FakeTrelloServer.trelloList;
 
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import jakarta.ws.rs.core.Response.Status;
 import java.io.IOException;
@@ -20,6 +18,8 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Stateful fake of the Trello endpoints the candidate poll uses. Unlike canned responses, comment
 /// writes change what later reads return and move the card's comment badge and `dateLastActivity`,
@@ -43,7 +43,7 @@ final class FakeTrelloCommentBoard implements AutoCloseable {
     private static final Pattern CARD = Pattern.compile("/1/cards/([^/]+)");
     private static final Pattern COMMENT_TEXT = Pattern.compile("/1/actions/([^/]+)/text");
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = new JsonMapper();
     private final FakeTrelloServer server = new FakeTrelloServer();
     // Keep insertion order so the board lists cards in the order a test adds them.
     private final Map<String, FakeCard> cards = new LinkedHashMap<>();
@@ -109,8 +109,7 @@ final class FakeTrelloCommentBoard implements AutoCloseable {
         }
     }
 
-    private @Nullable String route(String method, String path, Map<String, String> query)
-            throws JsonProcessingException {
+    private @Nullable String route(String method, String path, Map<String, String> query) {
         if ("GET".equals(method) && path.equals("/1/boards/" + BOARD_INPUT)) {
             return boardJson(BOARD_ID, "Board", false);
         }

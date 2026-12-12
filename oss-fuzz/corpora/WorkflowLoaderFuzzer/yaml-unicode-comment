@@ -1,0 +1,7 @@
+---
+# comment a: b
+a: b # commenta: c
+x: y # comment ---
+z: value
+---
+Body

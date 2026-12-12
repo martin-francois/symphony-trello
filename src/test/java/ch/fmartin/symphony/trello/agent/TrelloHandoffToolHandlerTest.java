@@ -26,10 +26,6 @@ import ch.fmartin.symphony.trello.tracker.CardLookupResult;
 import ch.fmartin.symphony.trello.tracker.SymphonyCommentFooter;
 import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -59,6 +55,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 final class TrelloHandoffToolHandlerTest {
     private static final String BLOCKER_ACTION_ID = "action-blocker";
@@ -79,7 +80,7 @@ final class TrelloHandoffToolHandlerTest {
     private static final JsonNode FAILURE_NODE = JsonNodeFactory.instance.booleanNode(false);
     private static final Duration CONCURRENT_VALIDATION_TIMEOUT = Duration.ofSeconds(30);
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = new JsonMapper();
     private final AtomicReference<String> commentText = new AtomicReference<>();
     private final AtomicReference<String> updatedCommentText = new AtomicReference<>();
     private final List<String> deletedActionIds = new CopyOnWriteArrayList<>();
@@ -226,7 +227,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(tools)
-                .extracting(tool -> tool.path("name").asText())
+                .extracting(tool -> tool.path("name").asString())
                 .containsExactly(
                         TrelloHandoffToolHandler.ADD_COMMENT,
                         TrelloHandoffToolHandler.UPSERT_WORKPAD,
@@ -254,7 +255,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(tools)
-                .extracting(tool -> tool.path("name").asText())
+                .extracting(tool -> tool.path("name").asString())
                 .containsExactly(
                         TrelloHandoffToolHandler.ADD_COMMENT,
                         TrelloHandoffToolHandler.UPSERT_WORKPAD,
@@ -310,7 +311,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("checklist_item_created", "card-1", "checklist-created", "item-created");
         assertThat(createdChecklistName.get()).isEqualTo("Release tasks");
         assertThat(createdChecklistItemName.get()).isEqualTo("Publish release");
@@ -342,7 +343,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("checklist_item_updated", "card-1", "checklist-existing", "item-existing");
         assertThat(updatedChecklistItemState.get()).isEqualTo("complete");
         assertThat(createdChecklistName.get()).isNull();
@@ -358,7 +359,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("trello_checklists_disabled");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("trello_checklists_disabled");
         assertThat(checklistRequests).isEmpty();
         assertThat(createdChecklistName.get()).isNull();
     }
@@ -378,7 +379,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains(expectedCode)
                 .doesNotContain("invalid_tool_arguments");
         verifyNoInteractions(client);
@@ -457,7 +458,7 @@ final class TrelloHandoffToolHandlerTest {
         // then
         assertThat(List.of(invalidEnum, unknownProperty))
                 .extracting(result ->
-                        result.path("contentItems").get(0).path("text").asText())
+                        result.path("contentItems").get(0).path("text").asString())
                 .allSatisfy(text ->
                         assertThat(text).contains("invalid_tool_arguments").doesNotContain(rawValue));
     }
@@ -569,7 +570,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("url_attachment_added", "card-1", "attachment-1");
         assertThat(attachmentUrl.get()).isEqualTo("https://github.com/example/project/pull/12");
         assertThat(attachmentName.get()).isEqualTo("Pull request");
@@ -595,7 +596,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_unknown_payload")
                 .doesNotContain("url_attachment_added");
         assertThat(attachmentUrl.get()).isEqualTo("https://github.com/example/project/pull/12");
@@ -619,7 +620,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_url_attachments_disabled");
         assertThat(attachmentUrl.get()).isNull();
     }
@@ -676,7 +677,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("workpad_created");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("workpad_created");
         assertThat(commentText.get()).startsWith(TrelloHandoffToolHandler.WORKPAD_MARKER);
         assertThat(updatedCommentText.get()).isNull();
     }
@@ -736,7 +737,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_comments_disabled")
                 .doesNotContain("trello_blocker_recheck_refresh_failed");
         assertNoManagedCommentMutation();
@@ -753,7 +754,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_blocker_recheck_card_missing");
         assertNoManagedCommentMutation();
     }
@@ -769,7 +770,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_blocker_recheck_refresh_failed");
         assertNoManagedCommentMutation();
     }
@@ -815,7 +816,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_not_needed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_not_needed");
         assertThat(commentText.get()).isNull();
     }
 
@@ -839,7 +840,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_not_needed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_not_needed");
         assertThat(commentText.get()).isNull();
     }
 
@@ -860,7 +861,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("resumed_work_confirmed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("resumed_work_confirmed");
         assertThat(updatedCommentText.get())
                 .contains("No longer blocked; working on Implement #20.")
                 .contains("https://trello.com/c/SYNTH101#comment-" + BLOCKER_ACTION_ID)
@@ -880,7 +881,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_blocker_recheck_not_started");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
@@ -900,7 +901,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("trello_blocker_recheck_stale");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("trello_blocker_recheck_stale");
         assertThat(updatedCommentText.get()).isNull();
         assertThat(commentText.get()).isNull();
     }
@@ -917,7 +918,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_not_needed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_not_needed");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
     }
@@ -955,7 +956,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_not_needed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_not_needed");
         assertThat(commentText.get()).isNull();
     }
 
@@ -971,7 +972,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_not_needed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_not_needed");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
     }
@@ -993,10 +994,10 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode secondRetry = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(firstRetry.path("contentItems").get(0).path("text").asText())
+        assertThat(firstRetry.path("contentItems").get(0).path("text").asString())
                 .as(scenario)
                 .contains("blocker_recheck_already_started");
-        assertThat(secondRetry.path("contentItems").get(0).path("text").asText())
+        assertThat(secondRetry.path("contentItems").get(0).path("text").asString())
                 .contains("blocker_recheck_already_started");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
@@ -1051,9 +1052,9 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode resumed = updateBlockerRecheckStatus(handler, "resumed");
 
         // then
-        assertThat(checking.path("contentItems").get(0).path("text").asText())
+        assertThat(checking.path("contentItems").get(0).path("text").asString())
                 .contains("resumed_work_already_confirmed");
-        assertThat(resumed.path("contentItems").get(0).path("text").asText())
+        assertThat(resumed.path("contentItems").get(0).path("text").asString())
                 .contains("resumed_work_already_confirmed");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
@@ -1116,7 +1117,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_blocker_recheck_comment_window_incomplete");
         assertThat(commentText.get()).isNull();
     }
@@ -1132,7 +1133,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_blocker_recheck_missing_source_id");
         assertThat(commentText.get()).isNull();
     }
@@ -1150,7 +1151,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_blocker_recheck_missing_action_id");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
@@ -1170,7 +1171,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("\"action_id\":\"action-blocker-recheck-older\"", "\"duplicate_statuses_found\":\"1\"");
         assertThat(updatedCommentText.get()).contains(TrelloHandoffToolHandler.DUPLICATE_BLOCKER_RECHECK_NOTE_PREFIX);
         assertThat(commentText.get()).isNull();
@@ -1189,7 +1190,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("\"duplicate_statuses_found\":\"1\"", "skipped_destructive_operations_disabled");
         assertThat(updatedCommentText.get())
                 .contains(TrelloHandoffToolHandler.DUPLICATE_BLOCKER_RECHECK_NOTE_PREFIX)
@@ -1211,7 +1212,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "resumed", configWithDestructiveOperations());
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("\"duplicate_statuses_removed\":\"1\"", "\"duplicate_statuses_cleanup_status\":\"removed\"");
         assertThat(deletedActionIds).containsExactly("action-blocker-recheck-older");
         assertThat(managedCommentCallOrder)
@@ -1255,7 +1256,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("\"duplicate_statuses_delete_failed\":\"1\"", "delete_failed");
         assertThat(deletedActionIds).isEmpty();
     }
@@ -1274,7 +1275,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking", configWithDestructiveOperations());
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_not_needed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_not_needed");
         assertThat(updatedCommentText.get()).isNull();
         assertThat(deletedActionIds).isEmpty();
     }
@@ -1291,7 +1292,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_not_needed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_not_needed");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
     }
@@ -1308,7 +1309,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_not_needed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_not_needed");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
         assertThat(deletedActionIds).isEmpty();
@@ -1327,7 +1328,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_not_needed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_not_needed");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
         assertThat(deletedActionIds).isEmpty();
@@ -1351,7 +1352,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_not_needed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_not_needed");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
     }
@@ -1368,7 +1369,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_started");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_started");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isEqualTo(managedRecheckText(CHECKING_STATUS, BLOCKER_ACTION_ID));
     }
@@ -1473,7 +1474,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("workpad_updated", "\"duplicate_workpads_cleanup_status\":\"not_needed\"");
         assertThat(updatedCommentText.get()).isEqualTo("## Codex Workpad\n\nUpdated plan" + FOOTER);
         assertThat(commentText.get()).isNull();
@@ -1523,7 +1524,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_managed_section_forbidden");
         assertThat(cardFetchCount).hasValue(0);
         assertThat(updatedCommentText.get()).isNull();
@@ -1542,7 +1543,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_managed_section_forbidden");
         assertThat(cardFetchCount).hasValue(0);
         assertThat(commentText.get()).isNull();
@@ -1592,7 +1593,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_managed_section_forbidden");
         assertThat(cardFetchCount).hasValue(0);
         assertThat(updatedCommentText.get()).isNull();
@@ -1612,7 +1613,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_managed_section_malformed");
         assertThat(cardFetchCount).hasValue(0);
         assertThat(commentText.get()).isNull();
@@ -1635,7 +1636,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_managed_section_forbidden");
         assertThat(cardFetchCount).hasValue(0);
         assertThat(commentText.get()).isNull();
@@ -1654,7 +1655,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_managed_section_malformed");
         assertThat(cardFetchCount).hasValue(0);
         assertThat(commentText.get()).isNull();
@@ -1681,7 +1682,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(agentResult.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(agentResult.path("contentItems").get(0).path("text").asText())
+        assertThat(agentResult.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_managed_section_malformed");
         assertThat(orchestratorResult)
                 .as("a malformed older workpad prevents orchestrator cleanup")
@@ -1714,7 +1715,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(agentResult.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(agentResult.path("contentItems").get(0).path("text").asText())
+        assertThat(agentResult.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_managed_section_ambiguous");
         assertThat(orchestratorResult)
                 .as("ambiguous managed sections prevent orchestrator cleanup")
@@ -1772,7 +1773,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(firstResult.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(firstResult.path("contentItems").get(0).path("text").asText())
+        assertThat(firstResult.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_managed_section_cleanup_failed");
         assertThat(rolledBackPrimary).isEqualTo("## Codex Workpad\n\nNewest plan");
         assertThat(managedCommentCallOrder)
@@ -1813,7 +1814,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_managed_section_non_primary");
         assertThat(updatedCommentText.get()).isNull();
         assertThat(deletedActionIds).isEmpty();
@@ -1853,7 +1854,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains(
                         "action-workpad",
                         "\"duplicate_workpads_found\":\"1\"",
@@ -1923,7 +1924,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains(
                         "action-workpad",
                         "\"duplicate_workpads_found\":\"1\"",
@@ -1974,7 +1975,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains(
                         "workpad_updated",
                         "\"duplicate_workpads_found\":\"1\"",
@@ -1996,7 +1997,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains(
                         "action-workpad",
                         "\"duplicate_workpads_found\":\"2\"",
@@ -2042,7 +2043,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains(
                         "\"duplicate_workpads_found\":\"2\"",
                         "\"duplicate_workpads_removed\":\"1\"",
@@ -2067,7 +2068,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .as(scenario)
                 .contains("trello_workpad_missing_action_id");
         assertThat(deletedActionIds).isEmpty();
@@ -2156,7 +2157,8 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("trello_workpad_refresh_failed");
+        assertThat(result.path("contentItems").get(0).path("text").asString())
+                .contains("trello_workpad_refresh_failed");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
     }
@@ -2177,7 +2179,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_comment_window_incomplete");
         assertThat(commentText.get()).isNull();
         assertThat(updatedCommentText.get()).isNull();
@@ -2263,7 +2265,7 @@ final class TrelloHandoffToolHandlerTest {
                 .as("the usage section update succeeds before blocker confirmation")
                 .isTrue();
         assertThat(blockerUpdated.path("success")).isEqualTo(SUCCESS_NODE);
-        assertThat(blockerUpdated.path("contentItems").get(0).path("text").asText())
+        assertThat(blockerUpdated.path("contentItems").get(0).path("text").asString())
                 .contains("resumed_work_confirmed");
         assertThat(writes).extracting(Card.Comment::id).containsExactly("action-workpad", BLOCKER_RECHECK_ACTION_ID);
         assertThat(writes.getFirst().text())
@@ -2478,7 +2480,7 @@ final class TrelloHandoffToolHandlerTest {
         assertThat(removed).isEqualTo(malformedWorkpad);
         assertThat(upserted).isEqualTo(malformedWorkpad);
         assertThat(agentUpsert.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(agentUpsert.path("contentItems").get(0).path("text").asText())
+        assertThat(agentUpsert.path("contentItems").get(0).path("text").asString())
                 .contains("trello_workpad_managed_section_malformed");
         assertThat(pauseUpdated)
                 .as("a malformed managed section prevents the pause mutation")
@@ -2691,7 +2693,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("invalid_workpad_text");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("invalid_workpad_text");
         assertThat(cardFetchCount).hasValue(0);
         assertNoManagedCommentMutation();
     }
@@ -2706,7 +2708,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("invalid_comment_text");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("invalid_comment_text");
         assertNoManagedCommentMutation();
     }
 
@@ -2722,7 +2724,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = upsertWorkpad(handler);
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("workpad_created");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("workpad_created");
         assertThat(commentText.get()).isEqualTo("## Codex Workpad\n\nUpdated plan" + FOOTER);
         assertThat(updatedCommentText.get()).isNull();
         assertThat(deletedActionIds).isEmpty();
@@ -2796,7 +2798,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("blocker_recheck_started");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("blocker_recheck_started");
         assertThat(commentText.get()).isEqualTo(managedRecheckText(CHECKING_STATUS, BLOCKER_ACTION_ID));
         assertThat(updatedCommentText.get())
                 .as("the qualifying blocker comment is never edited")
@@ -2816,7 +2818,7 @@ final class TrelloHandoffToolHandlerTest {
         JsonNode result = updateBlockerRecheckStatus(handler, "checking");
 
         // then
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .as(scenario)
                 .contains("blocker_recheck_not_needed");
         assertNoManagedCommentMutation();
@@ -2877,7 +2879,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_move_not_allowed", "matches multiple open Trello lists", "list_id");
         assertThat(movedToListId.get()).isNull();
     }
@@ -2931,7 +2933,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("trello_move_not_allowed", "matches multiple open Trello lists", "exact list_id");
         assertThat(movedToListId.get()).isNull();
     }
@@ -2951,7 +2953,7 @@ final class TrelloHandoffToolHandlerTest {
 
         // then
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText()).contains("trello_move_not_allowed");
+        assertThat(result.path("contentItems").get(0).path("text").asString()).contains("trello_move_not_allowed");
         assertThat(movedToListId.get()).isNull();
     }
 
@@ -3207,7 +3209,7 @@ final class TrelloHandoffToolHandlerTest {
     }
 
     private JsonNode failureBody(JsonNode result) throws Exception {
-        return json.readTree(result.path("contentItems").get(0).path("text").asText());
+        return json.readTree(result.path("contentItems").get(0).path("text").asString());
     }
 
     private record ConcurrentCall(String tool, String arguments, ObjectNode expectedFailure) {}
@@ -3228,7 +3230,7 @@ final class TrelloHandoffToolHandlerTest {
 
     private void assertUnsafeUrlAttachmentRejected(ObjectNode result) {
         assertThat(result.path("success")).isEqualTo(FAILURE_NODE);
-        assertThat(result.path("contentItems").get(0).path("text").asText())
+        assertThat(result.path("contentItems").get(0).path("text").asString())
                 .contains("invalid_url_attachment")
                 .doesNotContain("token")
                 .doesNotContain("secret");

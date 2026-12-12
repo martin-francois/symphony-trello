@@ -12,9 +12,6 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import ch.fmartin.symphony.trello.config.TypedWorkflowConfig;
 import ch.fmartin.symphony.trello.config.WorkflowConfigIngestion;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.sun.management.ThreadMXBean;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
@@ -26,11 +23,14 @@ import org.junit.jupiter.api.function.ThrowingSupplier;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /// Front matter costs about what Jackson's own YAML reader costs, however its anchors nest, and
 /// hostile front matter fails as a normal parse error in every caller instead of exhausting memory.
 final class WorkflowFrontMatterYamlCostTest {
-    private static final ObjectMapper JACKSON_YAML = new ObjectMapper(new YAMLFactory());
+    private static final ObjectMapper JACKSON_YAML = new YAMLMapper();
     private static final TypeReference<LinkedHashMap<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private static final ThreadMXBean THREADS = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
     // A reader whose memory grows with anchor depth times scalar count allocates several times what
@@ -45,7 +45,7 @@ final class WorkflowFrontMatterYamlCostTest {
     // One copy of this scalar fits the character limit; 10,000 copies are 2 billion characters.
     private static final int LONG_SCALAR_LENGTH = 200_000;
     private static final int DEEP_NESTING_LEVELS = 20_000;
-    // Jackson's default nesting limit; the anchored node stays below it and its copy passes it.
+    // The workflow nesting limit from SPEC.md section 5.2; the anchored node stays below it and its copy passes it.
     private static final int JACKSON_MAX_NESTING_DEPTH = 1_000;
     private static final int ANCHORED_NODE_DEPTH = JACKSON_MAX_NESTING_DEPTH - 5;
     // The root map is level 1, so a copy under this many sequences reaches exactly the limit.

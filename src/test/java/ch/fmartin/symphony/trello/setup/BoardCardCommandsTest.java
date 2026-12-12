@@ -10,8 +10,6 @@ import ch.fmartin.symphony.trello.testsupport.FakeTrelloBoard;
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
 import ch.fmartin.symphony.trello.testsupport.TestEnv;
 import ch.fmartin.symphony.trello.tracker.SymphonyCommentFooter;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.BooleanNode;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -27,6 +25,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.BooleanNode;
 
 final class BoardCardCommandsTest {
     private static final String BOARD_ID = "board-1";
@@ -194,24 +194,24 @@ final class BoardCardCommandsTest {
 
         // then
         result.assertSuccess();
-        var card = new ObjectMapper().readTree(result.stdout()).path("card");
-        assertThat(card.path("id").asText()).isEqualTo("card0001");
-        assertThat(card.path("url").asText()).isEqualTo("https://trello.com/c/SYNTH101");
-        assertThat(card.path("description").asText()).isEqualTo("The redirect drops the query string.");
-        assertThat(card.path("list").path("name").asText()).isEqualTo("Inbox");
+        var card = new JsonMapper().readTree(result.stdout()).path("card");
+        assertThat(card.path("id").asString()).isEqualTo("card0001");
+        assertThat(card.path("url").asString()).isEqualTo("https://trello.com/c/SYNTH101");
+        assertThat(card.path("description").asString()).isEqualTo("The redirect drops the query string.");
+        assertThat(card.path("list").path("name").asString()).isEqualTo("Inbox");
         assertThat(card.path("archived"))
                 .as("an open card reports archived as the JSON boolean false")
                 .isEqualTo(BooleanNode.FALSE);
-        assertThat(card.path("checklists").path(0).path("name").asText()).isEqualTo("Acceptance");
+        assertThat(card.path("checklists").path(0).path("name").asString()).isEqualTo("Acceptance");
         assertThat(card.path("checklists")
                         .path(0)
                         .path("items")
                         .path(0)
                         .path("text")
-                        .asText())
+                        .asString())
                 .isEqualTo("Keeps the query string");
-        assertThat(card.path("attachments").path(0).path("url").asText()).isEqualTo("https://example.com/bug");
-        assertThat(card.path("comments").path(0).path("text").asText()).isEqualTo("Seen on staging.");
+        assertThat(card.path("attachments").path(0).path("url").asString()).isEqualTo("https://example.com/bug");
+        assertThat(card.path("comments").path(0).path("text").asString()).isEqualTo("Seen on staging.");
     }
 
     @Test
@@ -260,11 +260,11 @@ final class BoardCardCommandsTest {
         assertThat(created.name()).isEqualTo("Add a dark mode");
         assertThat(created.listId()).isEqualTo("list-review");
         assertThat(created.description()).isEqualTo("\\#2076: needs it");
-        var json = new ObjectMapper().readTree(result.stdout());
-        assertThat(json.path("status").asText()).isEqualTo("card_created");
-        assertThat(json.path("card").path("id").asText()).isEqualTo(created.id());
-        assertThat(json.path("card").path("url").asText()).isEqualTo("https://trello.com/c/%s", created.shortLink());
-        assertThat(json.path("list").path("name").asText()).isEqualTo("Human Review");
+        var json = new JsonMapper().readTree(result.stdout());
+        assertThat(json.path("status").asString()).isEqualTo("card_created");
+        assertThat(json.path("card").path("id").asString()).isEqualTo(created.id());
+        assertThat(json.path("card").path("url").asString()).isEqualTo("https://trello.com/c/%s", created.shortLink());
+        assertThat(json.path("list").path("name").asString()).isEqualTo("Human Review");
     }
 
     @Test
@@ -438,9 +438,9 @@ final class BoardCardCommandsTest {
 
         // then
         result.assertSuccess();
-        var json = new ObjectMapper().readTree(result.stdout());
-        assertThat(json.path("status").asText()).isEqualTo("comment_added");
-        assertThat(json.path("card").path("short_link").asText()).isEqualTo("SYNTH101");
+        var json = new JsonMapper().readTree(result.stdout());
+        assertThat(json.path("status").asString()).isEqualTo("comment_added");
+        assertThat(json.path("card").path("short_link").asString()).isEqualTo("SYNTH101");
         assertThat(json.path("list").isNull()).as("a comment names no list").isTrue();
     }
 
@@ -491,7 +491,7 @@ final class BoardCardCommandsTest {
         // then
         result.assertSuccess();
         assertThat(card.archived()).as("the fake board archived the card").isTrue();
-        assertThat(new ObjectMapper().readTree(result.stdout()).path("status").asText())
+        assertThat(new JsonMapper().readTree(result.stdout()).path("status").asString())
                 .isEqualTo("card_archived");
     }
 
@@ -819,7 +819,7 @@ final class BoardCardCommandsTest {
     }
 
     private static String jsonString(String value) throws Exception {
-        return new ObjectMapper().writeValueAsString(value);
+        return new JsonMapper().writeValueAsString(value);
     }
 
     private static void assertFailure(CliRunResult result, String code) {
@@ -841,8 +841,7 @@ final class BoardCardCommandsTest {
         command.addAll(List.of(args).subList(1, args.length));
         Map<String, String> environment = Map.of();
         var setup = new TrelloBoardSetup(
-                new ObjectMapper(),
-                () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
+                new JsonMapper(), () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
         var workerManager = new LocalWorkerManager(environment);
         var stdout = new ByteArrayOutputStream();
         var stderr = new ByteArrayOutputStream();

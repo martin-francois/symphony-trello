@@ -1,12 +1,12 @@
 package ch.fmartin.symphony.trello.api;
 
 import ch.fmartin.symphony.trello.orchestrator.RuntimeSnapshot;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
-import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.annotation.JsonNaming;
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
 record StateSnapshotResponse(

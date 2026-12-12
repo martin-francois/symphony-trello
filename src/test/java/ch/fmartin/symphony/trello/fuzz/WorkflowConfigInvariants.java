@@ -14,8 +14,6 @@ import ch.fmartin.symphony.trello.workflow.CodexSandboxPolicy;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import ch.fmartin.symphony.trello.workflow.WorkflowException;
 import ch.fmartin.symphony.trello.workflow.WorkflowFrontMatterYaml;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
@@ -33,6 +31,9 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Resolves a loaded workflow into typed configuration the way the service does before dispatch, and
 /// checks properties of the result. Shared by the standalone `WorkflowLoaderFuzzer` and the JUnit
@@ -83,7 +84,7 @@ public final class WorkflowConfigInvariants {
         }
     };
     private static final Pattern ERROR_CODE = Pattern.compile("[a-z]+(_[a-z]+)*");
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
 
     private WorkflowConfigInvariants() {}
 
@@ -216,7 +217,7 @@ public final class WorkflowConfigInvariants {
             return;
         }
         boolean fullAccess = CodexSandboxPolicy.DANGER_FULL_ACCESS.equals(
-                policy.path(CodexSandboxPolicy.TYPE).asText());
+                policy.path(CodexSandboxPolicy.TYPE).asString());
         if (codex.forceDangerFullAccess()) {
             check(fullAccess, "forced full access sends a dangerFullAccess policy");
             return;
@@ -225,7 +226,7 @@ public final class WorkflowConfigInvariants {
             return;
         }
         Set<String> writableRoots = new HashSet<>();
-        policy.path(CodexSandboxPolicy.WRITABLE_ROOTS).forEach(root -> writableRoots.add(root.asText()));
+        policy.path(CodexSandboxPolicy.WRITABLE_ROOTS).forEach(root -> writableRoots.add(root.asString()));
         for (Path root : codex.additionalWritableRoots()) {
             check(writableRoots.contains(root.toString()), "the sandbox policy grants every additional root");
         }

@@ -18,7 +18,6 @@ import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
 import ch.fmartin.symphony.trello.workspace.HookRunner;
 import ch.fmartin.symphony.trello.workspace.WorkspaceManager;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -30,6 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.json.JsonMapper;
 
 final class UsageLimitPauseIntegrationTest {
     private static final String FIRST_CARD = "TRELLO-first";
@@ -76,7 +76,7 @@ final class UsageLimitPauseIntegrationTest {
         Card second = TestCards.cardWithLabels("card-2", SECOND_CARD, "Ready for Codex", List.of("p2"));
         var tracker = new LocalTracker(List.of(first, second));
         tracker.setPreparedCard(inProgress(first));
-        var json = new ObjectMapper();
+        var json = new JsonMapper();
         var workspaces = new WorkspaceManager(new HookRunner());
         var codex = new CodexAppServerClient(json, new TrelloHandoffToolHandler(json, new TrelloClient(json)));
         var runner = new LocalAgentRunner(workspaces, new HookRunner(), codex, tracker, new PromptRenderer());

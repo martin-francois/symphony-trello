@@ -2,9 +2,6 @@ package ch.fmartin.symphony.trello;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,9 +14,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 final class AdrConformanceTest {
-    private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
+    private static final ObjectMapper YAML = new YAMLMapper();
     private static final TypeReference<LinkedHashMap<String, Object>> YAML_METADATA = new TypeReference<>() {};
     private static final Pattern ADR_DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
     private static final Pattern ADR_FILE = Pattern.compile("^(\\d{4})-.+\\.md$");
@@ -116,7 +117,7 @@ final class AdrConformanceTest {
         Map<String, Object> metadata;
         try {
             metadata = YAML.readValue(String.join("\n", lines.subList(1, end)), YAML_METADATA);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             violations.add("%s: invalid ADR YAML metadata: %s".formatted(file, e.getMessage()));
             return;
         }

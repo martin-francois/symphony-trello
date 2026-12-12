@@ -8,8 +8,6 @@ import static org.mockito.Mockito.when;
 
 import ch.fmartin.symphony.trello.orchestrator.RuntimeSnapshot;
 import ch.fmartin.symphony.trello.orchestrator.SymphonyOrchestrator;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.common.mapper.TypeRef;
@@ -22,6 +20,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 @Execution(ExecutionMode.SAME_THREAD)
 @QuarkusTest

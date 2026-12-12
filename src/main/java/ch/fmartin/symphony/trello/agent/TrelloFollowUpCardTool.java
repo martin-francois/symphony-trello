@@ -11,7 +11,6 @@ import ch.fmartin.symphony.trello.tracker.TrelloCardText;
 import ch.fmartin.symphony.trello.tracker.TrelloCardWrites;
 import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.tracker.TrelloMarkdown;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,6 +25,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
 
 /// Creates one actionable Trello card for out-of-scope work that Codex found while working on the
 /// current card, then links both cards and records their relationship.
@@ -457,7 +457,8 @@ final class TrelloFollowUpCardTool {
         static Request parse(JsonNode arguments) {
             checkArgument(arguments.isObject(), "arguments must be an object");
             arguments
-                    .fieldNames()
+                    .propertyNames()
+                    .iterator()
                     .forEachRemaining(name -> checkArgument(
                             ARGUMENT_NAMES.contains(name),
                             "Unsupported argument %s; Symphony chooses the board, list, labels, and cards",
@@ -481,9 +482,9 @@ final class TrelloFollowUpCardTool {
                     MAX_ACCEPTANCE_CRITERIA);
             List<String> criteria = new ArrayList<>();
             for (JsonNode item : node) {
-                checkArgument(item.isTextual(), "acceptance_criteria items must be strings");
-                criteria.add(
-                        validLine(item.textValue(), "acceptance_criteria item", MAX_ACCEPTANCE_CRITERION_CODE_POINTS));
+                checkArgument(item.isString(), "acceptance_criteria items must be strings");
+                criteria.add(validLine(
+                        item.stringValue(null), "acceptance_criteria item", MAX_ACCEPTANCE_CRITERION_CODE_POINTS));
             }
             return List.copyOf(criteria);
         }
@@ -493,16 +494,16 @@ final class TrelloFollowUpCardTool {
             if (node.isMissingNode() || node.isNull()) {
                 return FollowUpRelationship.RELATED;
             }
-            checkArgument(node.isTextual(), "relationship must be a string");
-            return FollowUpRelationship.fromValue(node.textValue())
+            checkArgument(node.isString(), "relationship must be a string");
+            return FollowUpRelationship.fromValue(node.stringValue(null))
                     .orElseThrow(() -> new IllegalArgumentException(
                             "relationship must be one of " + String.join(", ", FollowUpRelationship.toolValues())));
         }
 
         private static String requiredText(JsonNode arguments, String key) {
             JsonNode node = arguments.path(key);
-            checkArgument(node.isTextual() && !node.textValue().isBlank(), "Missing required argument: %s", key);
-            return node.textValue();
+            checkArgument(node.isString() && !node.stringValue(null).isBlank(), "Missing required argument: %s", key);
+            return node.stringValue(null);
         }
 
         private static String requiredLine(JsonNode arguments, String key, int maxCodePoints) {

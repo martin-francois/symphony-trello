@@ -1516,6 +1516,15 @@ loader rejects merge keys (`<<: *name`) and a key that appears twice in the same
 key in the error; write the merged keys out instead. Empty front matter, or front matter with only
 comments, means no settings. `SPEC.md` section 5.2 lists the exact rules.
 
+When upgrading to the Quarkus 4 build, use ordinary newlines between YAML entries. The new
+reader treats Unicode next-line (U+0085), line (U+2028) and paragraph (U+2029) separators as text.
+Write an empty mapping key explicitly as `""`. Give anchors a value and quote a literal dash in a
+flow sequence, for example `["-"]`. Settings such as `enabled: yes` and `timeout_ms: 1_000` keep their previous types.
+
+Remove a standalone YAML directive such as `%YAML 1.2` if no document follows it. The previous
+reader treated directives alone as an empty map. A directive followed by `--- # settings` and a
+mapping still works.
+
 Front matter must contain a single YAML document. An inner `--- # comment` starts another document;
 older releases silently ignored its settings. Remove inner document markers and combine those
 settings into one map before upgrading. A final `...` is allowed when only whitespace or comments

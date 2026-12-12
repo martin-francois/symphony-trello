@@ -13,11 +13,6 @@ import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.tracker.TrelloException;
 import ch.fmartin.symphony.trello.tracker.TrelloMarkdown;
 import ch.fmartin.symphony.trello.tracker.TrelloWritePermission;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.base.Splitter;
 import com.google.common.collect.Maps;
 import com.networknt.schema.Schema;
@@ -44,6 +39,11 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.jboss.logging.Logger;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 @ApplicationScoped
 public class TrelloHandoffToolHandler {
@@ -269,7 +269,7 @@ public class TrelloHandoffToolHandler {
     }
 
     ObjectNode handle(EffectiveConfig config, Card card, JsonNode params, HandoffMoveObserver observer) {
-        String tool = params.path("tool").asText("");
+        String tool = params.path("tool").asString("");
         ToolDefinition definition = TOOLS.get(tool);
         if (definition == null) {
             return failure("unsupported_tool", "Unsupported Trello handoff tool: " + tool);
@@ -304,13 +304,14 @@ public class TrelloHandoffToolHandler {
     }
 
     private ObjectNode addComment(EffectiveConfig config, Card card, JsonNode arguments) {
-        cardWrites.addComment(config, card.id(), arguments.path("text").textValue());
+        cardWrites.addComment(config, card.id(), arguments.path("text").stringValue(null));
         return success(Map.of("status", "comment_added", "card_id", card.id()));
     }
 
     private ObjectNode upsertChecklistItem(EffectiveConfig config, Card card, JsonNode arguments) {
-        String checklistName = arguments.path("checklist_name").textValue().strip();
-        String itemName = arguments.path("item_name").textValue().strip();
+        String checklistName =
+                arguments.path("checklist_name").stringValue(null).strip();
+        String itemName = arguments.path("item_name").stringValue(null).strip();
         if (unsafeToolLine(checklistName) || unsafeToolLine(itemName)) {
             return failure("invalid_checklist_item", "Checklist names and item names must be one non-control line.");
         }
@@ -335,7 +336,7 @@ public class TrelloHandoffToolHandler {
     }
 
     private ObjectNode updateBlockerRecheckStatus(EffectiveConfig config, Card card, JsonNode arguments) {
-        String requestedStatus = arguments.path("status").textValue();
+        String requestedStatus = arguments.path("status").stringValue(null);
 
         CardLookupResult lookup = trello.fetchCardStateForWorkpad(config, card.id());
         if (lookup instanceof CardLookupResult.Missing) {
@@ -779,13 +780,13 @@ public class TrelloHandoffToolHandler {
     }
 
     private ObjectNode addUrlAttachment(EffectiveConfig config, Card card, JsonNode arguments) {
-        String url = arguments.path("url").textValue().strip();
+        String url = arguments.path("url").stringValue(null).strip();
         if (!validAttachmentUrl(url)) {
             return failure(
                     "invalid_url_attachment",
                     "Provide an http or https URL without credentials, query string, or fragment.");
         }
-        String name = arguments.path("name").textValue();
+        String name = arguments.path("name").stringValue(null);
         if (name != null) {
             name = name.strip();
         }
@@ -799,7 +800,7 @@ public class TrelloHandoffToolHandler {
     }
 
     private ObjectNode upsertWorkpad(EffectiveConfig config, Card card, JsonNode arguments) {
-        String proposedText = arguments.path("text").textValue();
+        String proposedText = arguments.path("text").stringValue(null);
         if (FollowUpsWorkpadSection.SECTION.containsManagedSectionMarker(proposedText)) {
             return failure(
                     "trello_workpad_managed_section_forbidden",
@@ -1223,8 +1224,8 @@ public class TrelloHandoffToolHandler {
             EffectiveConfig config, Card card, JsonNode arguments, HandoffMoveObserver observer) {
         TrelloClient.BoardList target = cardWrites.allowedMoveTarget(
                 config,
-                arguments.path("list_id").textValue(),
-                arguments.path("list_name").textValue());
+                arguments.path("list_id").stringValue(null),
+                arguments.path("list_name").stringValue(null));
         boolean handoff = TrelloClient.isTerminalList(config, target) || !TrelloClient.isActiveList(config, target);
         if (handoff && !observer.beforeMove(config.tracker().resolvedBoardId(), target.id())) {
             return failure("stale_handoff_owner", "cannot move current card: expected a current worker and turn");
@@ -1385,7 +1386,7 @@ public class TrelloHandoffToolHandler {
     private record ToolDefinition(
             ObjectNode spec, Schema argumentSchema, List<TrelloWritePermission> permissions, ToolCall call) {
         String name() {
-            return spec.path(TOOL_NAME).textValue();
+            return spec.path(TOOL_NAME).stringValue(null);
         }
 
         /// Returns the first violation, or null. Library messages name the argument location, an
@@ -1399,9 +1400,9 @@ public class TrelloHandoffToolHandler {
                 return errors.getFirst().toString();
             }
             for (JsonNode required : spec.path(INPUT_SCHEMA).path(REQUIRED_ARGUMENTS)) {
-                JsonNode value = arguments.path(required.textValue());
-                if (value.isTextual() && blank(value.textValue())) {
-                    return new NodePath(ARGUMENT_PATH_TYPE).append(required.textValue())
+                JsonNode value = arguments.path(required.stringValue(null));
+                if (value.isString() && blank(value.stringValue(null))) {
+                    return new NodePath(ARGUMENT_PATH_TYPE).append(required.stringValue(null))
                             + ": must not be only whitespace";
                 }
             }

@@ -1,18 +1,6 @@
 package ch.fmartin.symphony.trello.workflow;
 
 import ch.fmartin.symphony.trello.SingleLineText;
-import com.fasterxml.jackson.core.JsonParseException;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.JsonStreamContext;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.core.ObjectCodec;
-import com.fasterxml.jackson.core.io.IOContext;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import com.fasterxml.jackson.dataformat.yaml.YAMLParser;
-import java.io.IOException;
 import java.io.Reader;
 import java.io.Serial;
 import java.io.StringReader;
@@ -25,24 +13,39 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.error.Mark;
-import org.yaml.snakeyaml.events.AliasEvent;
-import org.yaml.snakeyaml.events.CollectionEndEvent;
-import org.yaml.snakeyaml.events.CollectionStartEvent;
-import org.yaml.snakeyaml.events.DocumentEndEvent;
-import org.yaml.snakeyaml.events.Event;
-import org.yaml.snakeyaml.events.NodeEvent;
-import org.yaml.snakeyaml.events.ScalarEvent;
+import org.snakeyaml.engine.v2.api.LoadSettings;
+import org.snakeyaml.engine.v2.common.Anchor;
+import org.snakeyaml.engine.v2.events.AliasEvent;
+import org.snakeyaml.engine.v2.events.CollectionEndEvent;
+import org.snakeyaml.engine.v2.events.CollectionStartEvent;
+import org.snakeyaml.engine.v2.events.DocumentEndEvent;
+import org.snakeyaml.engine.v2.events.Event;
+import org.snakeyaml.engine.v2.events.NodeEvent;
+import org.snakeyaml.engine.v2.events.ScalarEvent;
+import org.snakeyaml.engine.v2.exceptions.Mark;
+import org.snakeyaml.engine.v2.nodes.Tag;
 import org.yaml.snakeyaml.nodes.NodeId;
-import org.yaml.snakeyaml.nodes.Tag;
+import org.yaml.snakeyaml.resolver.Resolver;
+import tools.jackson.core.JsonToken;
+import tools.jackson.core.ObjectReadContext;
+import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.core.TokenStreamContext;
+import tools.jackson.core.exc.StreamReadException;
+import tools.jackson.core.io.IOContext;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.core.util.BufferRecycler;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLFactory;
+import tools.jackson.dataformat.yaml.YAMLParser;
+import tools.jackson.dataformat.yaml.YAMLReadFeature;
 
 /// Reads `WORKFLOW.md` front matter into the map that the workflow loader, the startup port check,
-/// and setup share. Scalars decode exactly as Jackson's YAML reader decodes them; on top of that the
-/// reader applies the YAML rules of `SPEC.md` section 5.2: aliases resolve to their anchored value,
+/// and setup share. The reader preserves the scalar types of existing workflows. It
+/// applies the YAML rules of `SPEC.md` section 5.2. Aliases resolve to their anchored value,
 /// merge keys, repeated keys and multiple documents fail, and front matter without content is an empty map. ADR 0147
 /// explains why the rules sit on Jackson's event hook instead of another YAML library.
 public final class WorkflowFrontMatterYaml {
@@ -58,22 +61,21 @@ public final class WorkflowFrontMatterYaml {
     public static final int MAX_ALIAS_COPIED_CHARACTERS = 1_000_000;
 
     private static final TypeReference<LinkedHashMap<String, Object>> MAP_TYPE = new TypeReference<>() {};
-    private static final ObjectMapper MAPPER =
-            new ObjectMapper(new Factory()).enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    private static final ObjectMapper MAPPER = new ObjectMapper(new Factory());
 
     private WorkflowFrontMatterYaml() {}
 
     /// Returns the front matter as a map, or `null` when the YAML is the single value `null`.
     /// Throws [RuleViolation] when the YAML breaks one of the section 5.2 rules, and another
-    /// [JsonProcessingException] when it is not valid YAML or not a map.
-    public static @Nullable LinkedHashMap<String, Object> readMap(String frontMatter) throws JsonProcessingException {
+    /// [tools.jackson.core.JacksonException] when it is not valid YAML or not a map.
+    public static @Nullable LinkedHashMap<String, Object> readMap(String frontMatter) {
         return MAPPER.readValue(frontMatter, MAP_TYPE);
     }
 
     /// Front matter that breaks a section 5.2 rule.
-    /// [JsonProcessingException#getOriginalMessage()] is one line that names the offending key,
+    /// [tools.jackson.core.JacksonException#getOriginalMessage()] is one line that names the offending key,
     /// alias or document line and says how to fix it, without any value from the front matter.
-    public static final class RuleViolation extends JsonParseException {
+    public static final class RuleViolation extends StreamReadException {
         @Serial
         private static final long serialVersionUID = 1L;
 
@@ -83,29 +85,39 @@ public final class WorkflowFrontMatterYaml {
     }
 
     /// Creates [FrontMatterParser] for the string entry point that [#readMap(String)] uses, retaining
-    /// the source for the document-tail check. [YAMLParser.Feature#EMPTY_DOCUMENT_AS_EMPTY_OBJECT]
-    /// turns empty and comment-only front matter into an empty map. It enables the feature on top of
-    /// the defaults, because `YAMLFactory.builder()` starts without them and would then read `key:` as
-    /// `""` instead of null.
+    /// the source for the document-tail check. [YAMLReadFeature#EMPTY_DOCUMENT_AS_EMPTY_OBJECT]
+    /// turns empty and comment-only front matter into an empty map.
     private static final class Factory extends YAMLFactory {
         @Serial
         private static final long serialVersionUID = 1L;
 
         Factory() {
-            enable(YAMLParser.Feature.EMPTY_DOCUMENT_AS_EMPTY_OBJECT);
+            super(new YAMLFactory()
+                    .rebuild()
+                    .streamReadConstraints(StreamReadConstraints.builder()
+                            .maxNestingDepth(1_000)
+                            .build())
+                    .enable(YAMLReadFeature.EMPTY_DOCUMENT_AS_EMPTY_OBJECT));
         }
 
         @Override
-        public YAMLParser createParser(String content) {
+        public YAMLParser createParser(ObjectReadContext context, String content) {
             var reader = new StringReader(content);
-            IOContext ctxt = _createContext(_createContentReference(reader), false);
+            IOContext io = _createContext(_createContentReference(reader), true);
             return new FrontMatterParser(
-                    ctxt, _parserFeatures, _yamlParserFeatures, _loaderOptions, _objectCodec, reader, content);
+                    context,
+                    io,
+                    _getBufferRecycler(),
+                    context.getStreamReadFeatures(_streamReadFeatures),
+                    context.getFormatReadFeatures(_formatReadFeatures),
+                    _loadSettings,
+                    reader,
+                    content);
         }
     }
 
     /// Replaces each alias with the events of its anchored node before Jackson turns events into
-    /// tokens, and checks every mapping key Jackson reads. [YAMLParser#getEvent()] is the hook Jackson
+    /// tokens, and checks every mapping key Jackson reads. [YAMLParser#nextEvent()] is the hook Jackson
     /// provides for exactly this kind of event rewriting.
     private static final class FrontMatterParser extends YAMLParser {
         // The events of anchored nodes in document order, with each alias inside them kept as a
@@ -134,32 +146,74 @@ public final class WorkflowFrontMatterYaml {
         // Collections Jackson has been handed and not yet closed, copies included.
         private int deliveredDepth;
         private long aliasCopiedCharacters;
-        private static final Pattern YAML_LINE_BREAK = Pattern.compile("\r\n|[\r\n\u0085\u2028\u2029]");
-        private static final Pattern BLANK_OR_COMMENT = Pattern.compile("[ \t]*(?:#.*)?");
+        private static final Pattern YAML_LINE_BREAK = Pattern.compile("\r\n|[\r\n]");
+        private static final Pattern BLANK_OR_COMMENT = Pattern.compile("[ \t]*(?:#.*)?", Pattern.DOTALL);
+        private static final Pattern LEADING_TAB = Pattern.compile("(?:^|[\r\n])\t");
+        private static final Resolver SCALARS = new Resolver();
         private final String source;
 
         FrontMatterParser(
+                ObjectReadContext context,
                 IOContext ctxt,
+                BufferRecycler buffers,
                 int parserFeatures,
                 int formatFeatures,
-                LoaderOptions loaderOptions,
-                @Nullable ObjectCodec codec,
+                @Nullable LoadSettings settings,
                 Reader reader,
                 String source) {
-            super(ctxt, parserFeatures, formatFeatures, loaderOptions, codec, reader);
+            super(context, ctxt, buffers, parserFeatures, formatFeatures, settings, reader);
             this.source = source;
+            if (LEADING_TAB.matcher(source).find()) {
+                throw new StreamReadException(this, "A line in workflow front matter starts with a tab");
+            }
+        }
+
+        // Jackson 3 only recognizes JSON scalars. Keep YAML 1.1 workflow settings such as on, ~ and
+        // 1_000 typed as before. Quoted values and explicit tags still go through Jackson.
+        @Override
+        protected JsonToken _decodeScalar(ScalarEvent scalar) {
+            boolean implicit = scalar.getImplicit().canOmitTagInPlainScalar()
+                    || scalar.getTag().filter("!"::equals).isPresent();
+            if (scalar.getValue().isEmpty() || !implicit) {
+                return super._decodeScalar(scalar);
+            }
+            String value = scalar.getValue();
+            String tag = SCALARS.resolve(NodeId.scalar, value, true).getValue();
+            if (Tag.FLOAT.getValue().equals(tag)
+                    || Tag.INT.getValue().equals(tag)
+                    || Tag.BOOL.getValue().equals(tag)
+                    || Tag.NULL.getValue().equals(tag)) {
+                return super._decodeScalar(new ScalarEvent(
+                        scalar.getAnchor(),
+                        Optional.of(tag),
+                        scalar.getImplicit(),
+                        value,
+                        scalar.getScalarStyle(),
+                        scalar.getStartMark(),
+                        scalar.getEndMark()));
+            }
+            return super._decodeScalar(scalar);
         }
 
         @Override
-        protected @Nullable Event getEvent() throws IOException {
+        protected @Nullable Boolean _matchYAMLBoolean(String value, int length) {
+            return switch (value) {
+                case "yes", "Yes", "YES", "on", "On", "ON" -> true;
+                case "no", "No", "NO", "off", "Off", "OFF" -> false;
+                default -> super._matchYAMLBoolean(value, length);
+            };
+        }
+
+        @Override
+        protected @Nullable Event nextEvent() {
             Event copied = nextCopiedEvent();
             if (copied != null) {
                 return delivered(copied);
             }
             copyingAlias = null;
-            Event event = super.getEvent();
+            Event event = super.nextEvent();
             if (event instanceof DocumentEndEvent end) {
-                rejectTrailingContent(end.getEndMark());
+                rejectTrailingContent(end.getEndMark().orElseThrow());
             }
             if (event instanceof AliasEvent alias) {
                 Anchored anchored = resolve(alias);
@@ -168,7 +222,7 @@ public final class WorkflowFrontMatterYaml {
                 }
                 copyingAlias = alias;
                 replays.push(new Replay(anchored));
-                return getEvent();
+                return nextEvent();
             }
             if (event != null) {
                 read(event);
@@ -207,7 +261,9 @@ public final class WorkflowFrontMatterYaml {
                     throw violation(
                             "aliases nest the front matter deeper than %d levels (alias *%s, front matter line %d); "
                                     + "use the alias at a shallower level or write the value instead",
-                            maxDepth, SingleLineText.escaped(alias.getAnchor()), line(alias.getStartMark()));
+                            maxDepth,
+                            SingleLineText.escaped(alias.getAlias().getValue()),
+                            line(alias.getStartMark().orElseThrow()));
                 }
             } else if (event instanceof CollectionEndEvent) {
                 deliveredDepth--;
@@ -216,13 +272,13 @@ public final class WorkflowFrontMatterYaml {
         }
 
         @Override
-        public @Nullable JsonToken nextToken() throws IOException {
+        public @Nullable JsonToken nextToken() {
             JsonToken token = super.nextToken();
             if (token == JsonToken.START_OBJECT) {
                 openMappings.push(new OpenMapping());
             } else if (token == JsonToken.END_OBJECT) {
                 openMappings.pop();
-            } else if (token == JsonToken.FIELD_NAME) {
+            } else if (token == JsonToken.PROPERTY_NAME) {
                 checkKey();
             }
             return token;
@@ -250,9 +306,9 @@ public final class WorkflowFrontMatterYaml {
         }
 
         private Anchored resolve(AliasEvent alias) throws RuleViolation {
-            String anchor = alias.getAnchor();
+            String anchor = alias.getAlias().getValue();
             String name = SingleLineText.escaped(anchor);
-            int line = line(alias.getStartMark());
+            int line = line(alias.getStartMark().orElseThrow());
             Anchored anchored = anchors.get(anchor);
             if (anchored == null && latestDeclarations.containsKey(anchor)) {
                 throw violation(
@@ -290,7 +346,9 @@ public final class WorkflowFrontMatterYaml {
             int start = recorded.size();
             long nodesBefore = recordedNodes;
             long charactersBefore = recordedCharacters;
-            String anchor = event instanceof NodeEvent node ? node.getAnchor() : null;
+            String anchor = event instanceof NodeEvent node
+                    ? node.getAnchor().map(Anchor::getValue).orElse(null)
+                    : null;
             if (anchor != null) {
                 declarations++;
                 latestDeclarations.put(anchor, declarations);
@@ -354,11 +412,14 @@ public final class WorkflowFrontMatterYaml {
 
         // A key that an alias supplies is named by the alias, so the message shows no anchored value,
         // and its line is the line of the alias. Key text is escaped so the message stays one line.
-        private void checkKey() throws IOException {
+        private void checkKey() {
             String key = currentName();
             AliasEvent alias = copyingAlias;
-            String label = SingleLineText.escaped(alias == null ? key : "*" + alias.getAnchor());
-            int line = alias == null ? currentTokenLocation().getLineNr() : line(alias.getStartMark());
+            String label = SingleLineText.escaped(
+                    alias == null ? key : "*" + alias.getAlias().getValue());
+            int line = alias == null
+                    ? currentTokenLocation().getLineNr()
+                    : line(alias.getStartMark().orElseThrow());
             OpenMapping mapping = openMappings.peek();
             if (mapping != null) {
                 mapping.currentKeyLabel = label;
@@ -386,13 +447,9 @@ public final class WorkflowFrontMatterYaml {
             if (!(_lastEvent instanceof ScalarEvent scalar)) {
                 return false;
             }
-            String explicitTag = scalar.getTag();
-            String tag = explicitTag == null
-                    ? _yamlResolver
-                            .resolve(NodeId.scalar, key, scalar.getImplicit().canOmitTagInPlainScalar())
-                            .getValue()
-                    : explicitTag;
-            return Tag.MERGE.getValue().equals(tag);
+            return scalar.getTag()
+                    .map(Tag.MERGE.getValue()::equals)
+                    .orElseGet(() -> "<<".equals(key) && scalar.getImplicit().canOmitTagInPlainScalar());
         }
 
         private RuleViolation violation(String problem, Object... arguments) {
@@ -408,7 +465,7 @@ public final class WorkflowFrontMatterYaml {
         private String displayPath() {
             List<String> segments = new ArrayList<>();
             Iterator<OpenMapping> mappings = openMappings.iterator();
-            for (JsonStreamContext current = getParsingContext();
+            for (TokenStreamContext current = streamReadContext();
                     current != null && !current.inRoot();
                     current = current.getParent()) {
                 segments.addFirst(

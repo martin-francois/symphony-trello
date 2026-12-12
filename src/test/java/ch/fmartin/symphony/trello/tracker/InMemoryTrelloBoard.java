@@ -1,10 +1,5 @@
 package ch.fmartin.symphony.trello.tracker;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.base.Splitter;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -20,6 +15,12 @@ import java.util.Map;
 import java.util.Optional;
 import javax.net.ssl.SSLSession;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 /// One Trello board held in memory and served to a [TrelloClient] through its package-private transport
 /// seam. It answers the requests the Trello handoff tools send and records every write request, including
@@ -40,7 +41,7 @@ public final class InMemoryTrelloBoard {
     private static final String EMPTY_OBJECT = "{}";
     private static final String TRELLO_DEFAULT_ACTIONS_LIMIT = "50";
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = new JsonMapper();
     private final String boardId;
     private final List<TrelloClient.BoardList> lists = new ArrayList<>();
     private final Map<String, CardState> cards = new HashMap<>();
@@ -394,7 +395,7 @@ public final class InMemoryTrelloBoard {
     private HttpResponse<String> ok(HttpRequest request, Object body) {
         try {
             return new Response(request, OK, json.writeValueAsString(body));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("in-memory Trello response could not be serialized", e);
         }
     }

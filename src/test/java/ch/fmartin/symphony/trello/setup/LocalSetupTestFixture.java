@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
 import ch.fmartin.symphony.trello.testsupport.SetupRunResult;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -25,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
+import tools.jackson.databind.json.JsonMapper;
 
 final class LocalSetupTestFixture implements AutoCloseable {
     private static final int FIRST_FIXTURE_PORT = 20_000;
@@ -65,7 +65,7 @@ final class LocalSetupTestFixture implements AutoCloseable {
                 .when(workerManager)
                 .stop(any(), any(), any());
         setup = new LocalSetup(
-                new TrelloBoardSetup(new ObjectMapper()),
+                new TrelloBoardSetup(new JsonMapper()),
                 commands,
                 Map.of(
                         "SYMPHONY_TRELLO_CONFIG_DIR",

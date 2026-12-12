@@ -9,8 +9,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import ch.fmartin.symphony.trello.setup.ExternalFileLockHolder;
 import ch.fmartin.symphony.trello.telemetry.TelemetryStateStore.StateRead;
 import ch.fmartin.symphony.trello.telemetry.TelemetryStateStore.Update;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -39,9 +37,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 final class TelemetryStateStoreTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
     private static final int WRITERS = 8;
     private static final int INCREMENTS_PER_WRITER = 25;
     private static final Duration SHORT_LOCK_WAIT = Duration.ofMillis(300);

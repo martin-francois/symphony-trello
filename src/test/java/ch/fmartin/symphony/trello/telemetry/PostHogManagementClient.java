@@ -1,8 +1,5 @@
 package ch.fmartin.symphony.trello.telemetry;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.MissingNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -22,6 +19,11 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import org.jboss.logging.Logger;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.MissingNode;
 
 /// Test-only client for the PostHog management API, pinned to one numeric project. It never
 /// follows redirects, never puts its key into messages or evidence, and charges every request to
@@ -37,7 +39,7 @@ final class PostHogManagementClient {
     private static final Duration DEFAULT_RETRY_AFTER = Duration.ofSeconds(5);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(120);
     private static final String REDACTED = "[redacted]";
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
     private static final Logger LOG = Logger.getLogger(PostHogManagementClient.class);
 
     private final HttpClient http;
@@ -245,7 +247,7 @@ final class PostHogManagementClient {
     private static String serialize(Object body) {
         try {
             return JSON.writeValueAsString(body);
-        } catch (IOException exception) {
+        } catch (JacksonException exception) {
             throw new ManagementException("request body serialization failed", exception);
         }
     }
@@ -269,7 +271,7 @@ final class PostHogManagementClient {
         JsonNode json() {
             try {
                 return body.isBlank() ? MissingNode.getInstance() : JSON.readTree(body);
-            } catch (IOException exception) {
+            } catch (JacksonException exception) {
                 return MissingNode.getInstance();
             }
         }
@@ -278,7 +280,7 @@ final class PostHogManagementClient {
         /// the evidence.
         String detail() {
             JsonNode detail = json().path("detail");
-            String text = detail.isMissingNode() ? body : detail.asText();
+            String text = detail.isMissingNode() ? body : detail.asString();
             return text.length() > 200 ? text.substring(0, 200) : text;
         }
     }

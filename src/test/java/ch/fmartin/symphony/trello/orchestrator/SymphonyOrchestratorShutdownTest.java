@@ -25,7 +25,6 @@ import ch.fmartin.symphony.trello.tracker.CardLookupResult;
 import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.workspace.HookRunner;
 import ch.fmartin.symphony.trello.workspace.WorkspaceManager;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.file.Files;
@@ -46,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
 
 final class SymphonyOrchestratorShutdownTest {
     @TempDir
@@ -284,7 +284,7 @@ final class SymphonyOrchestratorShutdownTest {
                         + ShutdownAppServer.class.getName() + " '" + processFiles + "' " + !terminalCancellation
                         + " true\n");
         Path workflow = tempDir.resolve("WORKFLOW.md");
-        writeWorkflowWithCommand(workflow, new ObjectMapper().writeValueAsString("bash " + script), "");
+        writeWorkflowWithCommand(workflow, new JsonMapper().writeValueAsString("bash " + script), "");
         var card = TestCards.card("card-1", "TRELLO-lifetime", "Todo");
         var tracker = new FakeTracker(List.of(card));
         var hooks = mock(HookRunner.class);
@@ -315,7 +315,7 @@ final class SymphonyOrchestratorShutdownTest {
                 workspaces,
                 hooks,
                 new CodexAppServerClient(
-                        new ObjectMapper(), new TrelloHandoffToolHandler(new ObjectMapper(), mock(TrelloClient.class))),
+                        new JsonMapper(), new TrelloHandoffToolHandler(new JsonMapper(), mock(TrelloClient.class))),
                 tracker,
                 new PromptRenderer());
         var orchestrator = orchestrator(workflow, tracker, runner, workspaces);

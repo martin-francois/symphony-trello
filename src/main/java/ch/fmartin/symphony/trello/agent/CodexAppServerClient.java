@@ -7,9 +7,6 @@ import ch.fmartin.symphony.trello.process.RuntimeProcessShutdown;
 import ch.fmartin.symphony.trello.time.ApplicationClock;
 import ch.fmartin.symphony.trello.workflow.CodexSandboxPolicy;
 import ch.fmartin.symphony.trello.workspace.WorkspaceManager;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.BufferedReader;
@@ -35,6 +32,9 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.jboss.logging.Logger;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @ApplicationScoped
 public class CodexAppServerClient {
@@ -106,7 +106,7 @@ public class CodexAppServerClient {
                     config.codex().readTimeout());
             LOG.debugf(
                     "codex_initialize outcome=completed user_agent=%s",
-                    init.path("userAgent").asText(""));
+                    init.path("userAgent").asString(""));
             session.notify("initialized");
 
             JsonNode thread = request(
@@ -114,7 +114,7 @@ public class CodexAppServerClient {
                     "thread/start",
                     threadStartParams(config, workspace),
                     config.codex().readTimeout());
-            String threadId = thread.at("/thread/id").asText(null);
+            String threadId = thread.at("/thread/id").asString(null);
             if (threadId == null) {
                 return AgentRunResult.fail("codex_protocol_error: missing thread id");
             }
@@ -129,7 +129,7 @@ public class CodexAppServerClient {
                         "turn/start",
                         turnStartParams(config, threadId, workspace, nextPrompt),
                         config.codex().readTimeout());
-                String turnId = turn.at("/turn/id").asText(null);
+                String turnId = turn.at("/turn/id").asString(null);
                 if (turnId == null) {
                     return AgentRunResult.fail("codex_protocol_error: missing turn id");
                 }
@@ -153,7 +153,7 @@ public class CodexAppServerClient {
                 }
                 JsonNode completedTurn = completed.path("turn");
                 JsonNode error = completedTurn.path("error");
-                String status = completedTurn.path("status").asText("");
+                String status = completedTurn.path("status").asString("");
                 if ("interrupted".equals(status)) {
                     return AgentRunResult.fail("turn_interrupted: " + turnFailureSummary(completedTurn, completed));
                 }
@@ -285,7 +285,7 @@ public class CodexAppServerClient {
     }
 
     private static String summarize(JsonNode node) {
-        String message = node.path("message").asText(null);
+        String message = node.path("message").asString(null);
         return message == null ? node.toString() : message;
     }
 
@@ -294,7 +294,7 @@ public class CodexAppServerClient {
         if (!error.isMissingNode() && !error.isNull()) {
             return summarize(error);
         }
-        String status = turn.path("status").asText(null);
+        String status = turn.path("status").asString(null);
         return status == null ? summarize(completed) : "turn status " + status;
     }
 
@@ -306,13 +306,13 @@ public class CodexAppServerClient {
     }
 
     private static String turnErrorMessage(JsonNode error) {
-        String message = error.path("message").asText(null);
+        String message = error.path("message").asString(null);
         return message == null || message.isBlank() ? "Codex turn failed" : message.strip();
     }
 
     private static boolean isUsageLimitError(JsonNode error) {
-        return error.path("codexErrorInfo").isTextual()
-                && "usageLimitExceeded".equals(error.path("codexErrorInfo").textValue());
+        return error.path("codexErrorInfo").isString()
+                && "usageLimitExceeded".equals(error.path("codexErrorInfo").stringValue(null));
     }
 
     private static final class CodexAppServerTerminalException extends IOException {
@@ -518,7 +518,7 @@ public class CodexAppServerClient {
 
         private void respondToServerRequest(JsonNode request) throws IOException {
             int id = request.path("id").asInt();
-            String method = request.path("method").asText();
+            String method = request.path("method").asString("");
             ObjectNode result =
                     switch (method) {
                         case "item/commandExecution/requestApproval" -> object("decision", "acceptForSession");
@@ -553,8 +553,8 @@ public class CodexAppServerClient {
                         return false;
                     }
                     if (owner.turnId().equals(endedTurnId)
-                            || !owner.threadId().equals(params.path("threadId").asText())
-                            || !owner.turnId().equals(params.path("turnId").asText())) {
+                            || !owner.threadId().equals(params.path("threadId").asString(""))
+                            || !owner.turnId().equals(params.path("turnId").asString(""))) {
                         return false;
                     }
                     move = new CardHandoffMove(
@@ -579,9 +579,9 @@ public class CodexAppServerClient {
         }
 
         private void handleNotification(JsonNode message) {
-            String method = message.path("method").asText();
+            String method = message.path("method").asString("");
             JsonNode params = message.path("params");
-            String threadId = params.path("threadId").asText(null);
+            String threadId = params.path("threadId").asString(null);
             String turnId = turnId(params);
             Map<String, Long> usage = extractUsage(method, params);
             if (turnId != null
@@ -654,7 +654,7 @@ public class CodexAppServerClient {
         }
 
         private void mergeAvailableRateLimitMetadata(ObjectNode merged, JsonNode update) {
-            update.fieldNames().forEachRemaining(name -> {
+            update.propertyNames().iterator().forEachRemaining(name -> {
                 if (!Objects.equals(name, "primary") && !Objects.equals(name, "secondary")) {
                     mergeAvailableField(merged, update, name);
                 }
@@ -668,7 +668,7 @@ public class CodexAppServerClient {
             }
             JsonNode previous = merged.get(name);
             ObjectNode window = previous != null && previous.isObject() ? ((ObjectNode) previous).deepCopy() : object();
-            incoming.fieldNames().forEachRemaining(field -> mergeAvailableField(window, incoming, field));
+            incoming.propertyNames().iterator().forEachRemaining(field -> mergeAvailableField(window, incoming, field));
             merged.set(name, window);
         }
 
@@ -774,8 +774,8 @@ public class CodexAppServerClient {
         }
 
         private String turnId(JsonNode params) {
-            String nestedTurnId = params.at("/turn/id").asText(null);
-            return nestedTurnId == null ? params.path("turnId").asText(null) : nestedTurnId;
+            String nestedTurnId = params.at("/turn/id").asString(null);
+            return nestedTurnId == null ? params.path("turnId").asString(null) : nestedTurnId;
         }
 
         private Exception unwrapReaderFailure(ExecutionException failure) {

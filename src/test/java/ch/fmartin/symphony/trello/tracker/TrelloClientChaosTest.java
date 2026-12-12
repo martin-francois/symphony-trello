@@ -11,7 +11,6 @@ import ch.fmartin.symphony.trello.config.ConfigDefaults;
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.testsupport.BoundedWait;
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
@@ -37,6 +36,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.databind.json.JsonMapper;
 
 final class TrelloClientChaosTest {
     private static final String CARD_ID = "000000000000000000000101";
@@ -62,7 +62,7 @@ final class TrelloClientChaosTest {
     private static final Duration LONG_RETRY_AFTER = Duration.ofSeconds(60);
     private static final Duration TEST_WAIT_LIMIT = Duration.ofSeconds(10);
 
-    private final TrelloClient client = new TrelloClient(new ObjectMapper());
+    private final TrelloClient client = new TrelloClient(new JsonMapper());
     private final List<String> writes = new ArrayList<>();
 
     private FakeTrelloServer trello;

@@ -30,6 +30,7 @@ export interface RenovatePackageRule {
   readonly platformAutomerge?: boolean;
   readonly prBodyNotes?: readonly string[];
   readonly schedule?: readonly string[];
+  readonly separateMultipleMajor?: boolean;
 }
 
 export interface RenovateConfig {

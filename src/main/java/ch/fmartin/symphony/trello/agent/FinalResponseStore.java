@@ -6,9 +6,6 @@ import ch.fmartin.symphony.trello.config.PullRequestMode;
 import ch.fmartin.symphony.trello.prompt.PullRequestHandoff;
 import ch.fmartin.symphony.trello.time.ApplicationClock;
 import ch.fmartin.symphony.trello.tracker.TrackerEndpoint;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -30,6 +27,11 @@ import java.util.Optional;
 import java.util.Set;
 import org.jboss.logging.Logger;
 import org.jspecify.annotations.NullMarked;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /// Keeps the current private final response outside task workspaces, which terminal cleanup removes.
 /// The existing workflow runtime lock owns the namespace across processes; synchronized operations
@@ -46,7 +48,7 @@ final class FinalResponseStore {
     private static final int STICKY_BIT = 512;
     private static final Set<String> STATUSES = Set.of("running", "completed", "failed");
     private static final Logger LOG = Logger.getLogger(FinalResponseStore.class);
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = new JsonMapper();
     private final Clock clock;
     private final Map<Path, String> active = new HashMap<>();
 
@@ -167,7 +169,7 @@ final class FinalResponseStore {
                 JsonNode record = readRecord(file);
                 if (!active.containsKey(file)) {
                     candidates.add(new StoredRecord(
-                            file, Instant.parse(record.path("updated_at").textValue())));
+                            file, Instant.parse(record.path("updated_at").stringValue(null))));
                 }
             }
         }
@@ -191,41 +193,46 @@ final class FinalResponseStore {
         if (bytes.length > MAX_RECORD_BYTES) {
             throw new IOException("cannot read local final response: an existing record exceeds the size limit");
         }
-        JsonNode record = json.readTree(bytes);
+        JsonNode record;
+        try {
+            record = json.readTree(bytes);
+        } catch (JacksonException e) {
+            throw new IOException("cannot read local final response: invalid JSON", e);
+        }
         if (record == null
                 || !record.isObject()
-                || !STATUSES.contains(record.path("status").asText())) {
+                || !STATUSES.contains(record.path("status").asString(""))) {
             throw new IOException("cannot read local final response: expected valid status metadata");
         }
         for (String field : Set.of("card_id", "card_identifier", "worker_identity", "updated_at")) {
-            if (!record.path(field).isTextual()) {
+            if (!record.path(field).isString()) {
                 throw new IOException("cannot read local final response: expected valid identity metadata");
             }
-            checkedIdentity(record.path(field).textValue());
+            checkedIdentity(record.path(field).stringValue(null));
         }
         // A verified regular record is not a filesystem root and therefore has a filename.
         if (!Objects.requireNonNull(path.getFileName(), "cannot read local final response: expected a record filename")
                 .toString()
-                .equals(Sha3.sha3_256(record.path("card_id").textValue()) + ".json")) {
+                .equals(Sha3.sha3_256(record.path("card_id").stringValue(null)) + ".json")) {
             throw new IOException(
                     "cannot read local final response: the record filename does not match its card identity");
         }
         try {
-            Instant.parse(record.path("updated_at").textValue());
+            Instant.parse(record.path("updated_at").stringValue(null));
         } catch (DateTimeParseException e) {
             throw new IOException("cannot read local final response: expected a valid timestamp", e);
         }
-        if ("completed".equals(record.path("status").textValue())) {
+        if ("completed".equals(record.path("status").stringValue(null))) {
             for (String field : Set.of("thread_id", "turn_id")) {
-                if (!record.path(field).isTextual()) {
+                if (!record.path(field).isString()) {
                     throw new IOException(
                             "cannot read local final response: expected completed thread and turn identities");
                 }
-                checkedIdentity(record.path(field).textValue());
+                checkedIdentity(record.path(field).stringValue(null));
             }
-            if (!record.path("response").isTextual()
-                    || record.path("response").textValue().isBlank()
-                    || record.path("response").textValue().getBytes(StandardCharsets.UTF_8).length
+            if (!record.path("response").isString()
+                    || record.path("response").stringValue(null).isBlank()
+                    || record.path("response").stringValue(null).getBytes(StandardCharsets.UTF_8).length
                             > MAX_RESPONSE_BYTES) {
                 throw new IOException("cannot read local final response: expected response text within the size limit");
             }
@@ -340,6 +347,8 @@ final class FinalResponseStore {
         try {
             Files.write(temporary, json.writerWithDefaultPrettyPrinter().writeValueAsBytes(record));
             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (JacksonException e) {
+            throw new IOException("cannot encode local final response", e);
         } finally {
             Files.deleteIfExists(temporary);
         }

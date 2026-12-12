@@ -3,13 +3,13 @@ package ch.fmartin.symphony.trello.setup;
 import static java.util.function.Predicate.not;
 
 import ch.fmartin.symphony.trello.workflow.WorkflowFrontMatterYaml;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.google.common.base.Throwables;
 import com.google.common.collect.Iterables;
 import java.io.IOException;
 import java.nio.file.FileSystemException;
 import java.util.List;
 import java.util.Optional;
+import tools.jackson.core.JacksonException;
 
 /// Names the underlying cause in setup and lifecycle failure messages, so a transient filesystem or
 /// network failure can be diagnosed from one occurrence. Setup code that turns an I/O or transport
@@ -42,7 +42,9 @@ final class SetupFailureCauses {
     /// Returns the message a command prints for a failure that reached the command boundary. An
     /// unwrapped I/O failure has no actionable text of its own, so its cause summary is the message.
     static String commandBoundaryMessage(Exception failure) {
-        return failure instanceof IOException ? summary(failure) : failure.getMessage();
+        return failure instanceof IOException || failure instanceof JacksonException
+                ? summary(failure)
+                : failure.getMessage();
     }
 
     /// Returns `Type: detail`, followed by `, caused by RootType: detail` when the cause wraps a
@@ -60,7 +62,7 @@ final class SetupFailureCauses {
     /// Jackson YAML failure, quote the same parsed content.
     private static Optional<Throwable> reportedRootCause(Throwable cause) {
         List<Throwable> causalChain = Throwables.getCausalChain(cause);
-        int parserFailureIndex = Iterables.indexOf(causalChain, JsonProcessingException.class::isInstance);
+        int parserFailureIndex = Iterables.indexOf(causalChain, JacksonException.class::isInstance);
         int rootCauseIndex = parserFailureIndex < 0 ? causalChain.size() - 1 : parserFailureIndex;
         return rootCauseIndex == 0 ? Optional.empty() : Optional.of(causalChain.get(rootCauseIndex));
     }
@@ -79,7 +81,7 @@ final class SetupFailureCauses {
                 switch (throwable) {
                     case FileSystemException fileSystemFailure -> fileSystemFailure.getReason();
                     case WorkflowFrontMatterYaml.RuleViolation violation -> violation.getOriginalMessage();
-                    case JsonProcessingException _ -> null;
+                    case JacksonException _ -> null;
                     default -> throwable.getMessage();
                 };
         return Optional.ofNullable(detail).filter(not(String::isBlank));

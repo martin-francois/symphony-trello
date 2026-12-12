@@ -28,8 +28,6 @@ import ch.fmartin.symphony.trello.tracker.TrackerClient;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
 import ch.fmartin.symphony.trello.workspace.HookRunner;
 import ch.fmartin.symphony.trello.workspace.WorkspaceManager;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
 import java.lang.management.ThreadMXBean;
@@ -60,6 +58,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongUnaryOperator;
 import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 final class SymphonyOrchestratorTestSupport {
     static final Instant COMMENT_TIME = Instant.parse("2026-01-01T00:00:00Z");
@@ -549,7 +549,7 @@ final class SymphonyOrchestratorTestSupport {
                 "turn-1",
                 message,
                 Map.of(),
-                new ObjectMapper().createObjectNode());
+                new JsonMapper().createObjectNode());
     }
 
     static Card cardOnBoard(String id, String identifier, String state, String boardId) {

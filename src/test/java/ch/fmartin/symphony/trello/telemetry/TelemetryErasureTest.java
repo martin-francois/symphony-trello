@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import ch.fmartin.symphony.trello.telemetry.TelemetryOwnership.Phase;
 import ch.fmartin.symphony.trello.telemetry.TelemetryStateStore.Update;
 import ch.fmartin.symphony.trello.testsupport.MutableClock;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
@@ -40,9 +39,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 final class TelemetryErasureTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
     private static final String AUDIENCE = "test:erasure";
     private static final String ISSUE_REQUEST = "{\"payload\":\"issue-v1\"}";
     private static final String SIGNED_REQUEST = "h2|";
@@ -589,7 +590,7 @@ final class TelemetryErasureTest {
         if (exchange.getRequestURI().getPath().equals("/flags")) {
             onStatus.get().run();
             String key =
-                    JSON.readTree(body).path("flag_keys_to_evaluate").path(0).asText();
+                    JSON.readTree(body).path("flag_keys_to_evaluate").path(0).asString();
             response = JSON.createObjectNode()
                     .put("errorsWhileComputingFlags", false)
                     .set(

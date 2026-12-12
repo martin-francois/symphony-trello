@@ -481,6 +481,7 @@ Parsing rules:
   combine the settings into one document to migrate an affected workflow.
   An invalid first document retains its existing error, including `workflow_front_matter_not_a_map`
   for a sequence, before the reader inspects later documents.
+- YAML directives without a following document MUST fail with `workflow_parse_error`.
 - Front matter that is empty, or whose lines hold only spaces and comments, decodes to an empty
   config map, the same as front matter that is the YAML value `null`. A tab that starts a line,
   alone or before a comment, is a YAML syntax error and so a `workflow_parse_error`.
@@ -491,6 +492,9 @@ YAML rules for front matter:
 These rules go beyond the upstream Symphony specification, which leaves them open. They apply in
 block and flow style, at every nesting level, and inside sequences.
 
+- Plain settings retain YAML scalar types such as `yes` as a boolean, `~` as null and `1_000` as
+  an integer. Quoted versions of those values remain strings. Use ordinary line endings between
+  entries. Unicode next-line (U+0085), line and paragraph separators are scalar content.
 - An alias (`*name`) resolves to the value of the node whose anchor `&name` is the last one before
   the alias, whether that value is a scalar, a sequence, or a map. An alias with no earlier anchor
   of that name, or an alias inside the node that this last anchor marks, is a

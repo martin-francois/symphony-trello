@@ -2,16 +2,18 @@ package ch.fmartin.symphony.trello.testsupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.module.SimpleModule;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 
 public final class ManifestAssertions {
     private static final ObjectMapper JSON = manifestMapper();
@@ -23,8 +25,8 @@ public final class ManifestAssertions {
         this.path = path;
         try {
             this.boards = JSON.readValue(path.toFile(), ManifestDocument.class).boards();
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not read connected-board manifest " + path, e);
+        } catch (JacksonException e) {
+            throw new UncheckedIOException("Could not read connected-board manifest " + path, new IOException(e));
         }
     }
 
@@ -128,13 +130,14 @@ public final class ManifestAssertions {
     }
 
     private static ObjectMapper manifestMapper() {
-        return new ObjectMapper()
-                .registerModule(new SimpleModule().addDeserializer(Path.class, new PathDeserializer()));
+        return JsonMapper.builder()
+                .addModule(new SimpleModule().addDeserializer(Path.class, new PathDeserializer()))
+                .build();
     }
 
-    private static final class PathDeserializer extends JsonDeserializer<Path> {
+    private static final class PathDeserializer extends ValueDeserializer<Path> {
         @Override
-        public Path deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+        public Path deserialize(JsonParser parser, DeserializationContext context) {
             String value = parser.getValueAsString();
             if (value == null) {
                 return null;

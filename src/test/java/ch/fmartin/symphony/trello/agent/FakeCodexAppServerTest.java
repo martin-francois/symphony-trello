@@ -2,8 +2,6 @@ package ch.fmartin.symphony.trello.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +11,8 @@ import java.util.List;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 final class FakeCodexAppServerTest {
     @TempDir
@@ -52,19 +52,19 @@ final class FakeCodexAppServerTest {
 
         // then
         assertThat(process.exitValue()).as(Files.readString(errors)).isZero();
-        var json = new ObjectMapper();
+        var json = new JsonMapper();
         List<ToolCall> calls = new ArrayList<>();
         List<String> turns = new ArrayList<>();
         for (String line : Files.readAllLines(output)) {
             JsonNode message = json.readTree(line);
             if (message.has("result")) {
-                turns.add(message.path("result").path("turn").path("id").asText());
-            } else if (message.path("method").asText().equals("item/tool/call")) {
+                turns.add(message.path("result").path("turn").path("id").asString());
+            } else if (message.path("method").asString().equals("item/tool/call")) {
                 JsonNode params = message.path("params");
                 calls.add(new ToolCall(
-                        params.path("threadId").asText(),
-                        params.path("turnId").asText(),
-                        params.path("tool").asText()));
+                        params.path("threadId").asString(),
+                        params.path("turnId").asString(),
+                        params.path("tool").asString()));
             }
         }
         assertThat(turns)

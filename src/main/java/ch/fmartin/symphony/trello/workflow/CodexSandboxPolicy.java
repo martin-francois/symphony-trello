@@ -1,14 +1,15 @@
 package ch.fmartin.symphony.trello.workflow;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.StreamSupport;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 public final class CodexSandboxPolicy {
 
@@ -24,7 +25,7 @@ public final class CodexSandboxPolicy {
     public static final String ADDITIONAL_WRITABLE_ROOTS = "additional_writable_roots";
 
     /// Only builds policy trees for [#bypassesSandbox]; it never reads or writes JSON text.
-    private static final ObjectMapper POLICY_JSON = new ObjectMapper();
+    private static final ObjectMapper POLICY_JSON = new JsonMapper();
 
     private CodexSandboxPolicy() {}
 
@@ -91,7 +92,7 @@ public final class CodexSandboxPolicy {
             return policy;
         }
         ObjectNode policy = json.valueToTree(configuredPolicy);
-        String type = policy.path(TYPE).asText();
+        String type = policy.path(TYPE).asString("");
         if (DANGER_FULL_ACCESS.equals(type)) {
             return policy;
         }
@@ -115,7 +116,7 @@ public final class CodexSandboxPolicy {
         if (turnPolicy == null) {
             return DANGER_FULL_ACCESS_SANDBOX_MODE.equals(threadSandbox);
         }
-        return DANGER_FULL_ACCESS.equals(turnPolicy.path(TYPE).asText());
+        return DANGER_FULL_ACCESS.equals(turnPolicy.path(TYPE).asString(""));
     }
 
     public static void validateResolvedPolicy(
@@ -184,7 +185,7 @@ public final class CodexSandboxPolicy {
     }
 
     private static boolean containsText(ArrayNode values, String expected) {
-        return StreamSupport.stream(values.spliterator(), false).anyMatch(value -> expected.equals(value.asText()));
+        return StreamSupport.stream(values.spliterator(), false).anyMatch(value -> expected.equals(value.asString("")));
     }
 
     private static InvalidPolicyException invalid(String message) {

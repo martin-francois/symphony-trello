@@ -11,11 +11,6 @@ import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.tracker.TrelloMarkdown;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import com.code_intelligence.jazzer.api.FuzzedDataProvider;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
@@ -30,6 +25,12 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 /// Runs one fuzzed Trello handoff tool call against an [InMemoryTrelloBoard] and checks that the call
 /// writes only what the chosen `trello_tools` configuration allows. The standalone
@@ -110,7 +111,7 @@ public final class TrelloHandoffToolFuzzInvariants {
             Set.of(TrelloHandoffToolHandler.UPSERT_WORKPAD, TrelloHandoffToolHandler.UPDATE_BLOCKER_RECHECK_STATUS);
     private static final String USAGE_SECTION = CodexUsageWorkpadSection.rechecking("Usage limit reached.");
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
     private static final ConfigResolver CONFIG_RESOLVER = new ConfigResolver(ignored -> Optional.empty());
 
     private static final List<String> TOOLS = List.of(
@@ -249,8 +250,8 @@ public final class TrelloHandoffToolFuzzInvariants {
             assertHashtagEscapingOnlyInsertsBackslashes(text);
         }
         JsonNode text = execution.arguments().path("text");
-        if (text.isTextual()) {
-            assertHashtagEscapingOnlyInsertsBackslashes(text.textValue());
+        if (text.isString()) {
+            assertHashtagEscapingOnlyInsertsBackslashes(text.stringValue(null));
         }
     }
 
@@ -379,12 +380,12 @@ public final class TrelloHandoffToolFuzzInvariants {
         JsonNode result = execution.result();
         JsonNode payload = payload(execution);
         if (result.path("success").asBoolean()) {
-            if (!execution.sessionCardId().equals(payload.path("card_id").asText())) {
+            if (!execution.sessionCardId().equals(payload.path("card_id").asString())) {
                 throw new AssertionError("a successful tool result names another card: " + describe(execution));
             }
             return;
         }
-        String code = payload.path("error").asText("");
+        String code = payload.path("error").asString("");
         boolean commentFooterRefusal = "invalid_comment_text".equals(code);
         boolean workpadFooterRefusal = "invalid_workpad_text".equals(code);
         if (commentFooterRefusal || workpadFooterRefusal) {
@@ -411,7 +412,7 @@ public final class TrelloHandoffToolFuzzInvariants {
             }
             if (wellFormedArguments(execution.tool(), execution.arguments())) {
                 throw new AssertionError("a call with well-formed arguments failed with an unexpected exception: "
-                        + payload.path("message").asText() + " " + describe(execution));
+                        + payload.path("message").asString() + " " + describe(execution));
             }
             return;
         }
@@ -423,12 +424,12 @@ public final class TrelloHandoffToolFuzzInvariants {
 
     // Independent paragraph model: the production formatter removes trailing footers backwards.
     private static boolean footerOnlyText(JsonNode text) {
-        if (!text.isTextual()) {
+        if (!text.isString()) {
             return false;
         }
         boolean paragraphBoundary = true;
         boolean foundFooter = false;
-        for (String line : text.textValue().strip().split("\n", -1)) {
+        for (String line : text.stringValue(null).strip().split("\n", -1)) {
             if (line.isBlank()) {
                 paragraphBoundary = true;
                 continue;
@@ -453,10 +454,10 @@ public final class TrelloHandoffToolFuzzInvariants {
 
     private static JsonNode payload(Execution execution) {
         String text =
-                execution.result().path("contentItems").path(0).path("text").asText("");
+                execution.result().path("contentItems").path(0).path("text").asString("");
         try {
             return JSON.readTree(text);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new AssertionError("tool result content is not JSON: " + quoted(text), e);
         }
     }
@@ -480,7 +481,7 @@ public final class TrelloHandoffToolFuzzInvariants {
             known++;
             boolean typed = argument.type() == ArgumentType.BOOLEAN
                     ? value.isBoolean()
-                    : value.isTextual() && !value.textValue().isBlank();
+                    : value.isString() && !value.stringValue(null).isBlank();
             if (!typed) {
                 return false;
             }
@@ -558,7 +559,7 @@ public final class TrelloHandoffToolFuzzInvariants {
     }
 
     private static String quoted(String text) {
-        return NODES.textNode(text).toString();
+        return NODES.stringNode(text).toString();
     }
 
     private static List<String> boardLists(FuzzedDataProvider data, InMemoryTrelloBoard board) {
@@ -691,7 +692,7 @@ public final class TrelloHandoffToolFuzzInvariants {
     private static JsonNode arguments(FuzzedDataProvider data, String tool, List<String> listNames) {
         return switch (data.pickValue(ARGUMENTS_SHAPES)) {
             case MISSING -> NODES.missingNode();
-            case STRING -> NODES.textNode(data.consumeString(MAX_NAME_LENGTH));
+            case STRING -> NODES.stringNode(data.consumeString(MAX_NAME_LENGTH));
             case ARRAY -> NODES.arrayNode().add(data.consumeString(MAX_NAME_LENGTH));
             case OBJECT -> objectArguments(data, tool, listNames);
         };
@@ -719,26 +720,26 @@ public final class TrelloHandoffToolFuzzInvariants {
             case JSON_NULL -> NODES.nullNode();
             case NUMBER -> NODES.numberNode(data.consumeInt());
             case BOOLEAN -> NODES.booleanNode(data.consumeBoolean());
-            case FREE_TEXT -> NODES.textNode(data.consumeString(MAX_TEXT_LENGTH));
+            case FREE_TEXT -> NODES.stringNode(data.consumeString(MAX_TEXT_LENGTH));
             case DOMAIN_VALUE -> typedValue(data, type, listNames);
         };
     }
 
     private static JsonNode typedValue(FuzzedDataProvider data, ArgumentType type, List<String> listNames) {
         return switch (type) {
-            case TEXT -> NODES.textNode(argumentText(data));
-            case RECHECK_STATUS -> NODES.textNode(data.pickValue(RECHECK_STATUSES));
+            case TEXT -> NODES.stringNode(argumentText(data));
+            case RECHECK_STATUS -> NODES.stringNode(data.pickValue(RECHECK_STATUSES));
             case LIST_NAME ->
-                NODES.textNode(data.consumeBoolean() ? data.pickValue(listNames) : data.pickValue(LIST_NAMES));
+                NODES.stringNode(data.consumeBoolean() ? data.pickValue(listNames) : data.pickValue(LIST_NAMES));
             case LIST_ID ->
-                NODES.textNode(
+                NODES.stringNode(
                         data.consumeBoolean()
                                 ? listId(data.consumeInt(0, LIST_COUNT - 1))
                                 : data.pickValue(List.of(MISSING_LIST_ID, OTHER_CARD_ID, "")));
-            case CHECKLIST_NAME -> NODES.textNode(data.pickValue(CHECKLIST_NAMES) + optionalSuffix(data));
-            case CHECK_ITEM_NAME -> NODES.textNode(data.pickValue(CHECK_ITEM_NAMES) + optionalSuffix(data));
-            case URL -> NODES.textNode(data.pickValue(ATTACHMENT_URLS));
-            case ATTACHMENT_NAME -> NODES.textNode(data.consumeString(MAX_NAME_LENGTH));
+            case CHECKLIST_NAME -> NODES.stringNode(data.pickValue(CHECKLIST_NAMES) + optionalSuffix(data));
+            case CHECK_ITEM_NAME -> NODES.stringNode(data.pickValue(CHECK_ITEM_NAMES) + optionalSuffix(data));
+            case URL -> NODES.stringNode(data.pickValue(ATTACHMENT_URLS));
+            case ATTACHMENT_NAME -> NODES.stringNode(data.consumeString(MAX_NAME_LENGTH));
             case BOOLEAN -> NODES.booleanNode(data.consumeBoolean());
         };
     }

@@ -1,14 +1,13 @@
 package ch.fmartin.symphony.trello.setup;
 
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.databind.JsonSerializer;
-import com.fasterxml.jackson.databind.SerializerProvider;
-import java.io.IOException;
 import java.nio.file.Path;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
 
-final class PathJsonSerializer extends JsonSerializer<Path> {
+final class PathJsonSerializer extends ValueSerializer<Path> {
     @Override
-    public void serialize(Path value, JsonGenerator generator, SerializerProvider serializers) throws IOException {
+    public void serialize(Path value, JsonGenerator generator, SerializationContext serializers) {
         generator.writeString(value.toString());
     }
 }

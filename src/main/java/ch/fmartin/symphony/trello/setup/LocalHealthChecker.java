@@ -1,8 +1,6 @@
 package ch.fmartin.symphony.trello.setup;
 
 import ch.fmartin.symphony.trello.config.LocalEnvironment;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.core.Response.Status;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -19,12 +17,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 final class LocalHealthChecker {
     static final List<String> HTTP_PORT_ENVIRONMENT_NAMES = List.of("SYMPHONY_HTTP_PORT", "QUARKUS_HTTP_PORT");
     static final String LOOPBACK_HOST = "127.0.0.1";
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
     private static final TypeReference<Map<String, Object>> JSON_MAP_TYPE = new TypeReference<>() {};
     private static final Duration LOCAL_STATUS_TIMEOUT = Duration.ofMillis(500);
     private static final Duration PORT_USED_RETRY_DELAY = Duration.ofMillis(150);
@@ -137,7 +139,7 @@ final class LocalHealthChecker {
                         BoardHealthKind.SAME_WORKFLOW, port, actualWorkflowPath, actualBoardId, workerPid);
             }
             return new BoardHealth(BoardHealthKind.WRONG_WORKFLOW, port, actualWorkflowPath, actualBoardId, workerPid);
-        } catch (IOException | InterruptedException | IllegalArgumentException e) {
+        } catch (JacksonException | IOException | InterruptedException | IllegalArgumentException e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }

@@ -33,7 +33,6 @@ import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
 import ch.fmartin.symphony.trello.workspace.HookRunner;
 import ch.fmartin.symphony.trello.workspace.WorkspaceManager;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -55,6 +54,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 final class SymphonyOrchestratorHandoffTest {
     private static final String CARD_ID = "card-1";
@@ -69,7 +70,7 @@ final class SymphonyOrchestratorHandoffTest {
     @TempDir
     Path tempDir;
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = new JsonMapper();
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
@@ -1093,7 +1094,7 @@ final class SymphonyOrchestratorHandoffTest {
                     .filteredOn(event -> "item/completed".equals(event.event()))
                     .singleElement()
                     .satisfies(
-                            event -> assertThat(event.payload().at("/item/text").asText())
+                            event -> assertThat(event.payload().at("/item/text").asString())
                                     .isEqualTo("Complete handoff. Copy this evidence before merge approval."));
             verify(listener.get()).onSuccessfulTurn("thread-handoff", "turn-handoff");
         }

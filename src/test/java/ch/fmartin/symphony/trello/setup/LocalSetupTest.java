@@ -27,7 +27,6 @@ import ch.fmartin.symphony.trello.testsupport.SetupRunResult;
 import ch.fmartin.symphony.trello.testsupport.TestEnv;
 import ch.fmartin.symphony.trello.testsupport.TestWorkflows;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -51,6 +50,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
 
 final class LocalSetupTest extends LocalSetupFixtureSupport {
     private static final String REPOSITORY_URL_REFERENCE = "$SYNTHETIC_REPOSITORY_URL";
@@ -530,7 +530,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
 
     private LocalSetup setupWithCodexAppServer(Path appServer) {
         return setupWithCodexSelectionDefaults(
-                () -> new CodexModelDefaultsResolver(new ObjectMapper(), List.of(appServer.toString()))
+                () -> new CodexModelDefaultsResolver(new JsonMapper(), List.of(appServer.toString()))
                         .resolveSelectionDefaults());
     }
 
@@ -1751,7 +1751,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
             throw new AssertionError("completion-only setup must not run commands: " + String.join(" ", command));
         };
         var completionSetup = new LocalSetup(
-                new TrelloBoardSetup(new ObjectMapper()),
+                new TrelloBoardSetup(new JsonMapper()),
                 forbiddenCommands,
                 installerCompletionEnvironment("print"),
                 new WorkflowConfigEditor(),

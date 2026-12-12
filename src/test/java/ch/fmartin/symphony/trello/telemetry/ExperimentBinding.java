@@ -109,12 +109,12 @@ record ExperimentBinding(
                     "project lookup failed with HTTP " + response.status() + ": " + response.detail());
         }
         long liveId = response.json().path("id").asLong(-1);
-        String liveName = response.json().path("name").asText("");
+        String liveName = response.json().path("name").asString("");
         if (liveId != projectId || !expectedProjectName.equals(liveName)) {
             throw new IllegalStateException("project identity mismatch: live id " + liveId + " name \"" + liveName
                     + "\", expected id " + projectId + " name \"" + expectedProjectName + "\"");
         }
-        String token = response.json().path("api_token").asText("");
+        String token = response.json().path("api_token").asString("");
         if (!token.startsWith(PROJECT_TOKEN_PREFIX)) {
             throw new IllegalStateException("verified project exposes no capture token");
         }

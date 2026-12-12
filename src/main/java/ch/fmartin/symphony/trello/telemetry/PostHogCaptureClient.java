@@ -2,11 +2,8 @@ package ch.fmartin.symphony.trello.telemetry;
 
 import ch.fmartin.symphony.trello.telemetry.BoundedHttp.BodyRead;
 import ch.fmartin.symphony.trello.telemetry.BoundedHttp.Exchange;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.core.Response.Status;
 import jakarta.ws.rs.core.Response.Status.Family;
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
@@ -15,6 +12,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// A minimal typed capture adapter for the PostHog single-event endpoint. It sends exactly the
 /// bytes it is given, never follows redirects, bounds every timeout and the response size, and
@@ -23,7 +23,7 @@ public final class PostHogCaptureClient {
     static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
     static final Duration MAX_RETRY_AFTER = Duration.ofHours(1);
     private static final String QUOTA_LIMITED_FIELD = "quota_limited";
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
 
     private final HttpClient httpClient;
     private final URI endpoint;
@@ -113,7 +113,7 @@ public final class PostHogCaptureClient {
         JsonNode node;
         try {
             node = JSON.readTree(body);
-        } catch (IOException | RuntimeException exception) {
+        } catch (RuntimeException exception) {
             return CaptureOutcome.transientFailure(Optional.of(ok), Optional.empty(), "unrecognized response");
         }
         JsonNode quota = node == null ? null : node.get(QUOTA_LIMITED_FIELD);

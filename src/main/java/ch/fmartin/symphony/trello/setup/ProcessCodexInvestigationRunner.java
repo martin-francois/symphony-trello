@@ -3,13 +3,15 @@ package ch.fmartin.symphony.trello.setup;
 import ch.fmartin.symphony.trello.process.ExecutableResolver;
 import ch.fmartin.symphony.trello.setup.CodexInvestigationRunner.Outcome.Completed;
 import ch.fmartin.symphony.trello.setup.CodexInvestigationRunner.Outcome.Failed;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Runs `codex exec` as a child process for a setup-failure investigation.
 ///
@@ -26,7 +28,7 @@ final class ProcessCodexInvestigationRunner implements CodexInvestigationRunner 
     private static final String MARKER_VALUE = "1";
     static final String UNEXPECTED_ANSWER = "Codex returned an answer in an unexpected format";
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = new JsonMapper();
 
     @Override
     public Outcome investigate(Request request) {
@@ -118,7 +120,7 @@ final class ProcessCodexInvestigationRunner implements CodexInvestigationRunner 
             return CodexInvestigationFinding.parse(json.readTree(result.toFile()))
                     .<Outcome>map(Completed::new)
                     .orElseGet(() -> new Failed(UNEXPECTED_ANSWER));
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             return new Failed(UNEXPECTED_ANSWER);
         }
     }

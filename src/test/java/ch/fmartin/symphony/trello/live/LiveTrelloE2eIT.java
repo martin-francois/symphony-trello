@@ -11,9 +11,6 @@ import ch.fmartin.symphony.trello.setup.TrelloBoardSetup.NewBoardRequest;
 import ch.fmartin.symphony.trello.setup.TrelloBoardSetup.TrelloCredentials;
 import ch.fmartin.symphony.trello.tracker.SymphonyCommentFooter;
 import ch.fmartin.symphony.trello.tracker.TrelloClient;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -38,6 +35,11 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 final class LiveTrelloE2eIT {
     private static final URI TRELLO_ENDPOINT = TrelloBoardSetup.DEFAULT_ENDPOINT;
@@ -51,7 +53,7 @@ final class LiveTrelloE2eIT {
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private static final TypeReference<List<Map<String, Object>>> LIST_MAP_TYPE = new TypeReference<>() {};
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = new JsonMapper();
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
@@ -709,7 +711,7 @@ final class LiveTrelloE2eIT {
 
     private static List<String> runningCardIds(JsonNode state) {
         List<String> cardIds = new ArrayList<>();
-        state.path("running").forEach(row -> cardIds.add(row.path("card_id").asText()));
+        state.path("running").forEach(row -> cardIds.add(row.path("card_id").asString()));
         return cardIds;
     }
 
@@ -944,7 +946,7 @@ final class LiveTrelloE2eIT {
                     throw new AssertionError("Trello live E2E request failed with HTTP " + response.statusCode());
                 }
                 return json.readValue(response.body(), type);
-            } catch (IOException e) {
+            } catch (JacksonException | IOException e) {
                 throw new AssertionError("Trello live E2E request failed", e);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -1001,7 +1003,7 @@ final class LiveTrelloE2eIT {
                 return json.readTree(response.body());
             }
             throw new IllegalStateException("HTTP " + response.statusCode());
-        } catch (IOException e) {
+        } catch (JacksonException | IOException e) {
             throw new IllegalStateException("Status request failed", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

@@ -25,7 +25,6 @@ import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import ch.fmartin.symphony.trello.workspace.CodexSkillInstaller;
 import ch.fmartin.symphony.trello.workspace.HookRunner;
 import ch.fmartin.symphony.trello.workspace.WorkspaceManager;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryIteratorException;
@@ -47,6 +46,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.json.JsonMapper;
 
 final class LocalAgentRunnerTest {
     @TempDir
@@ -77,7 +77,7 @@ final class LocalAgentRunnerTest {
                             store,
                             tempDir.resolve("record.json"),
                             invocation.getArgument(0),
-                            new ObjectMapper().createObjectNode())));
+                            new JsonMapper().createObjectNode())));
             doThrow(storageFailure).when(store).abandon(any(), any(), any());
         })) {
             var runner = new LocalAgentRunner(

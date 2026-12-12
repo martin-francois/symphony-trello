@@ -3,8 +3,6 @@ package ch.fmartin.symphony.trello.testsupport;
 import static ch.fmartin.symphony.trello.TestHttpExchange.query;
 
 import ch.fmartin.symphony.trello.TestHttpExchange;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
@@ -15,6 +13,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Stateful in-memory Trello board for one fake API server. It keeps lists, cards, labels,
 /// attachments, checklists, and comments, so a test can check the board state that a sequence
@@ -22,7 +23,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 ///
 /// Register it with `server.on("/1/", board)`. Requests outside the supported routes answer 404.
 public final class FakeTrelloBoard implements HttpHandler {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
 
     private final String boardId;
     private final List<BoardList> lists = new CopyOnWriteArrayList<>();
@@ -331,7 +332,7 @@ public final class FakeTrelloBoard implements HttpHandler {
     private static String json(Object value) {
         try {
             return JSON.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

@@ -1,12 +1,12 @@
 package ch.fmartin.symphony.trello.agent;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Objects;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /// Keeps only the completed final answer of the latest accepted turn, never protocol or reasoning.
 @NullMarked
@@ -88,9 +88,9 @@ final class FinalResponseRecording implements AutoCloseable {
         }
         if ("item/completed".equals(event.event())) {
             JsonNode item = payload.path("item");
-            if ("agentMessage".equals(item.path("type").asText())
-                    && "final_answer".equals(item.path("phase").asText())
-                    && item.path("text").isTextual()
+            if ("agentMessage".equals(item.path("type").asString(""))
+                    && "final_answer".equals(item.path("phase").asString(""))
+                    && item.path("text").isString()
                     && event.threadId() != null
                     && event.turnId() != null) {
                 if (current == null) {
@@ -99,7 +99,7 @@ final class FinalResponseRecording implements AutoCloseable {
                 if (!current.matches(event.threadId(), event.turnId())) {
                     return;
                 }
-                String text = item.path("text").textValue();
+                String text = item.path("text").stringValue(null);
                 oversized = text.getBytes(StandardCharsets.UTF_8).length > FinalResponseStore.MAX_RESPONSE_BYTES;
                 pending = oversized || text.isBlank() ? null : new Answer(current, text);
                 sealed = null;
@@ -109,8 +109,8 @@ final class FinalResponseRecording implements AutoCloseable {
             acceptedCompletion = pending != null
                     && pending.identity().matches(event.threadId(), event.turnId())
                     && Objects.equals(
-                            event.turnId(), payload.path("turn").path("id").asText(null))
-                    && "completed".equals(payload.path("turn").path("status").asText());
+                            event.turnId(), payload.path("turn").path("id").asString(null))
+                    && "completed".equals(payload.path("turn").path("status").asString(""));
         } else if ("turn/failed".equals(event.event())
                 || "turn/cancelled".equals(event.event())
                 || "turn/interrupted".equals(event.event())) {

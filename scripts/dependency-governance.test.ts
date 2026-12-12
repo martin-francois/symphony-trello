@@ -178,28 +178,23 @@ function allowedVersionsHoldsFor(packageName: string): Array<string | undefined>
     .map(({ allowedVersions }) => allowedVersions);
 }
 
-test("Renovate holds json-schema-validator on 2.x while Quarkus is on Jackson 2", () => {
+test("Renovate groups Quarkus and validator majors that share Jackson nodes", () => {
   // given
-  const quarkusVersion = /<quarkus\.platform\.version>([^<]+)<\/quarkus\.platform\.version>/u.exec(POM)?.[1];
-  assert.match(quarkusVersion ?? "", /^\d+\./u, "pom.xml must declare a numeric quarkus.platform.version");
+  const validator = "com.networknt:json-schema-validator";
 
   // when
-  const holds = allowedVersionsHoldsFor("com.networknt:json-schema-validator");
+  const group = RENOVATE_CONFIG.packageRules.find(({ groupSlug }) => groupSlug === "quarkus-json-schema");
 
   // then
-  // The hold expires with Quarkus 4, so this check fails first and says what to do.
-  assert.ok(
-    Number.parseInt(quarkusVersion ?? "", 10) < 4,
-    `Quarkus ${quarkusVersion} runs on Jackson 3: remove the json-schema-validator hold from renovate.json, ` +
-      "this test, and the hold notes in ADR 0088 and docs/agents/dependency-updates.md, then move to " +
-      "validator 3.x as https://github.com/martin-francois/symphony-trello/issues/1119 describes",
-  );
-  // A Maven range, because Renovate's Maven versioning rejects "<3" and would fall back to npm semver.
-  assert.deepEqual(
-    holds,
-    ["(,3.0)"],
-    "restore the (,3.0) json-schema-validator hold in renovate.json: 3.x requires Jackson 3, which Quarkus 3 does not use",
-  );
+  assert.ok(group?.groupName);
+  assert.equal(RENOVATE_CONFIG.separateMajorMinor, true);
+  assert.deepEqual(group.matchPackageNames?.toSorted(), [
+    validator,
+    "io.quarkus.platform:quarkus-bom",
+    "io.quarkus.platform:quarkus-maven-plugin",
+  ]);
+  assert.equal(group.separateMultipleMajor, false, "Quarkus and the validator use different major numbers");
+  assert.deepEqual(allowedVersionsHoldsFor(validator), []);
 });
 
 test("Renovate holds Error Prone below 2.51 while Picnic error-prone-support is 0.30.0", () => {
