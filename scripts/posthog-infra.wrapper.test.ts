@@ -14,7 +14,16 @@ const HAS_TOFU = spawnSync("tofu", ["version"], {encoding: "utf8"}).status === 0
 function run(stateDir: string, keyFile: string, args: readonly string[], extraEnv: Record<string, string> = {}) {
   return spawnSync(WRAPPER, args, {
     encoding: "utf8",
-    env: {...process.env, SYMPHONY_TRELLO_POSTHOG_STATE_DIR: stateDir, SYMPHONY_TRELLO_POSTHOG_KEY_FILE: keyFile, TF_CLI_ARGS: "-no-color", TF_PLUGIN_CACHE_DIR: process.env["TF_PLUGIN_CACHE_DIR"] ?? join(tmpdir(), "posthog-infra-plugin-cache"), ...extraEnv},
+    env: {
+      ...process.env,
+      SYMPHONY_TRELLO_POSTHOG_STATE_DIR: stateDir,
+      SYMPHONY_TRELLO_POSTHOG_KEY_FILE: keyFile,
+      TF_CLI_ARGS: "-no-color",
+      // The wrapper also runs init when a state command finds no backend record.
+      TF_CLI_ARGS_init: "-lockfile=readonly",
+      TF_PLUGIN_CACHE_DIR: process.env["TF_PLUGIN_CACHE_DIR"] ?? join(tmpdir(), "posthog-infra-plugin-cache"),
+      ...extraEnv,
+    },
   });
 }
 
