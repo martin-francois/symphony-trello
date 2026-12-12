@@ -343,30 +343,28 @@ final class WorkflowFrontMatterYamlDifferentialTest {
     private static Map<String, String> jackson3Equivalents() {
         Map<String, String> equivalents = new LinkedHashMap<>();
         for (String scalar : SCALARS) {
-            String json =
-                    switch (scalar) {
-                        case "True", "TRUE", "yes", "Yes", "YES", "on", "On", "ON", "!!bool yes", "!!bool 'on'" ->
-                            "true";
-                        case "False", "FALSE", "no", "No", "NO", "off", "Off", "OFF" -> "false";
-                        case "NULL", "Null", "~" -> "null";
-                        case "+1", "1_" -> "1";
-                        case "017" -> "15";
-                        case "0x1F" -> "31";
-                        case "0xff_ff" -> "65535";
-                        case "0b101", "! 5" -> "5";
-                        case "-0b101" -> "-5";
-                        case "0b1_0" -> "2";
-                        case "1_000" -> "1000";
-                        case "1__0" -> "10";
-                        case "0x8000000000000000" -> "9223372036854775808";
-                        case "+1.5" -> "1.5";
-                        case ".5" -> "0.5";
-                        case "-.5" -> "-0.5";
-                        case "1_000.5" -> "1000.5";
-                        case "685.230_15e+03" -> "685230.15";
-                        case "190:20:30.15", "-.Inf", ".NaN" -> "!!float " + scalar;
-                        default -> scalar;
-                    };
+            String json = switch (scalar) {
+                case "True", "TRUE", "yes", "Yes", "YES", "on", "On", "ON", "!!bool yes", "!!bool 'on'" -> "true";
+                case "False", "FALSE", "no", "No", "NO", "off", "Off", "OFF" -> "false";
+                case "NULL", "Null", "~" -> "null";
+                case "+1", "1_" -> "1";
+                case "017" -> "15";
+                case "0x1F" -> "31";
+                case "0xff_ff" -> "65535";
+                case "0b101", "! 5" -> "5";
+                case "-0b101" -> "-5";
+                case "0b1_0" -> "2";
+                case "1_000" -> "1000";
+                case "1__0" -> "10";
+                case "0x8000000000000000" -> "9223372036854775808";
+                case "+1.5" -> "1.5";
+                case ".5" -> "0.5";
+                case "-.5" -> "-0.5";
+                case "1_000.5" -> "1000.5";
+                case "685.230_15e+03" -> "685230.15";
+                case "190:20:30.15", "-.Inf", ".NaN" -> "!!float " + scalar;
+                default -> scalar;
+            };
             if (!scalar.equals(json)) {
                 List<String> examples = scalarExamples(scalar);
                 List<String> expected = scalarExamples(json);
