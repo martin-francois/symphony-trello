@@ -81,6 +81,7 @@ import org.mockito.ArgumentCaptor;
 final class TrelloBoardSetupMainTest {
     private static final String PRIVATE_WORKER_PID_FILE = "/home/private-user/.local/state/symphony-trello/board.pid";
     private static final List<String> MANIFEST_SETUP_COMMANDS = List.of("new-board", "import-board", "setup-local");
+    private static final String CASE_VARIANT = "Generated-Workflows.json";
     private static final String RESERVED_MANIFEST = "{ \"boards\" : [] }\r\n";
     private static final String KEPT_WORKFLOW = "# keep workflow\r\n";
     private static final String KEPT_ENV = "UNRELATED=keep\r\n";
@@ -2847,6 +2848,7 @@ final class TrelloBoardSetupMainTest {
         // then
         assertRejectedBeforeRequestsOrWrites(result, fixture);
         assertThat(reserved).doesNotExist();
+        assertThat(tempDir.resolve(CASE_VARIANT)).doesNotExist();
         assertThat(Files.isSymbolicLink(manifest))
                 .as("setup must neither replace a symbolic-link manifest alias nor create one")
                 .isEqualTo(manifestIsSymbolicLink);
@@ -2921,6 +2923,8 @@ final class TrelloBoardSetupMainTest {
     private Path newReservedManifest(NewReservedManifest collision, Path reserved) throws IOException {
         return switch (collision) {
             case RESERVED_NAME -> reserved;
+            case CASE_VARIANT_NAME -> tempDir.resolve(CASE_VARIANT);
+            case CASE_VARIANT_SYMLINK -> symbolicLinkAlias(Path.of(CASE_VARIANT));
             case NORMALIZED ->
                 Files.createDirectory(tempDir.resolve("nested"))
                         .resolve("..")
@@ -3030,6 +3034,8 @@ final class TrelloBoardSetupMainTest {
     /// The manifest path names the reserved file, which does not exist yet.
     enum NewReservedManifest {
         RESERVED_NAME,
+        CASE_VARIANT_NAME,
+        CASE_VARIANT_SYMLINK,
         NORMALIZED,
         DANGLING_SYMLINK,
         DIRECTORY_SYMLINK_PARENT

@@ -79,6 +79,13 @@ provenance I/O failures still warn without undoing completed setup. Resolve exis
 symlinks before interpreting parent traversal in a missing target; lexical normalization first
 would compare a different path from the one the filesystem writes.
 
+A missing file keeps its requested spelling even on a case-insensitive Unix volume
+([#1187](https://github.com/martin-francois/symphony-trello/issues/1187)). Setup reserves every
+capitalization of the store name and compares the resolved target filenames without regard to
+case in the same directory. Probing the volume with a temporary file would violate the preflight
+guarantee. Operators who used a case variant on a case-sensitive filesystem must back up the
+manifest, move it to a distinct name and update `--manifest` before the next setup.
+
 The store rejects an object with a top-level `boards` member as connected-board data, including
 mixed objects already containing provenance fields. Migration propagates that configuration error
 before classification or writes; it does not turn it into missing provenance. Unknown provenance

@@ -95,6 +95,23 @@ final class GeneratedWorkflowStoreTest {
     }
 
     @Test
+    void preservesAnExistingManifestWhoseNameDiffersOnlyByCase() throws IOException {
+        // given
+        Path manifest = Files.writeString(directory.resolve("Generated-Workflows.json"), "existing manifest");
+
+        // when
+        Throwable thrown = catchThrowable(() -> GeneratedWorkflowStore.validateManifestPath(manifest));
+
+        // then
+        assertThat(thrown)
+                .isInstanceOf(TrelloBoardSetupException.class)
+                .hasMessageContaining(GeneratedWorkflowStore.FILE_NAME)
+                .hasMessageContaining(ConnectedBoardManifest.FILE_NAME);
+        assertThat(((TrelloBoardSetupException) thrown).code()).isEqualTo("setup_invalid_arguments");
+        assertThat(manifest).hasContent("existing manifest");
+    }
+
+    @Test
     void aManifestAliasToTheStoreIsNotOverwritten() throws IOException {
         // given
         Path target = Files.writeString(directory.resolve(GeneratedWorkflowStore.FILE_NAME), "{\"boards\":[]}");

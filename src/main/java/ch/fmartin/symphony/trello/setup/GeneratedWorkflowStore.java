@@ -12,6 +12,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
@@ -50,9 +51,11 @@ final class GeneratedWorkflowStore {
         Path store = manifest.normalize().resolveSibling(FILE_NAME);
         boolean collision;
         try {
-            collision =
-                    prospectiveRealPath(manifest, new HashSet<>()).equals(prospectiveRealPath(store, new HashSet<>()))
-                            || (Files.exists(manifest) && Files.exists(store) && Files.isSameFile(manifest, store));
+            Path manifestTarget = prospectiveRealPath(manifest, new HashSet<>());
+            Path storeTarget = prospectiveRealPath(store, new HashSet<>());
+            collision = FILE_NAME.equalsIgnoreCase(PathNames.fileName(manifest))
+                    || sameTargetIgnoringFilenameCase(manifestTarget, storeTarget)
+                    || (Files.exists(manifest) && Files.exists(store) && Files.isSameFile(manifest, store));
         } catch (IOException e) {
             throw new TrelloBoardSetupException(
                     "setup_invalid_arguments",
@@ -62,10 +65,17 @@ final class GeneratedWorkflowStore {
         if (collision) {
             throw new TrelloBoardSetupException(
                     "setup_invalid_arguments",
-                    "The connected-board manifest resolves to " + FILE_NAME
+                    "The connected-board manifest conflicts with " + FILE_NAME
                             + " and that file is reserved for generated workflow provenance. Pass --manifest with "
                             + ConnectedBoardManifest.FILE_NAME + " or another filename instead.");
         }
+    }
+
+    /// Missing targets retain their spelling even on case-insensitive volumes. Reserve all spellings
+    /// in the same directory without writing a probe file during preflight.
+    private static boolean sameTargetIgnoringFilenameCase(Path manifest, Path store) {
+        return Objects.equals(manifest.getParent(), store.getParent())
+                && PathNames.fileName(manifest).equalsIgnoreCase(PathNames.fileName(store));
     }
 
     /// Resolve aliases before setup creates either file, including a link to a missing target.

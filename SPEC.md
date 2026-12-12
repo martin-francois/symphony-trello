@@ -4391,7 +4391,7 @@ that a second formatting pass leaves the source unchanged.
   backup, atomic replacement, validation, rollback, permission preservation, link and path-set
   limits, major-downgrade rejection, provenance recording by setup, and both installer integrations.
   Setup CLI tests cover reserved provenance-path rejection before side effects for normalized
-  paths, symbolic-link aliases with or without a target, and existing hard links, and they accept
+  paths, case variants, symbolic-link aliases with or without a target, and existing hard links, and they accept
   valid custom manifests. Store and migration tests preserve collided manifest bytes and workflows
   while retaining forward-compatible provenance fields. Setup check, port repair, and card
   commands still work beside an older collided manifest.
@@ -5293,8 +5293,9 @@ Version provenance:
   `generated-workflows.json` beside the connected-board manifest. A failure to record MUST be
   reported as a warning and MUST NOT undo the finished setup. Before any requests, worker changes,
   or file writes, setup MUST reject a manifest path that resolves to the same file as this store
-  and name a valid manifest choice. This covers normalized paths, symbolic-link aliases whose
-  target may not exist yet, and existing hard links. This validation MUST NOT prevent read-only
+  and name a valid manifest choice. Setup MUST reserve every capitalization of the store filename
+  on all filesystems. This covers normalized paths, symbolic-link aliases even when the target
+  does not exist yet, and existing hard links. This validation MUST NOT prevent read-only
   diagnostics or recovery of an older collided manifest.
 - The store keeps one record per workflow path: the latest body that Symphony generated, migrated,
   confirmed as already current, or recorded with `--mark-migrated`. Records remain until that
