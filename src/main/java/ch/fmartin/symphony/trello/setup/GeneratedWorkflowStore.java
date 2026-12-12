@@ -12,7 +12,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
@@ -51,10 +51,11 @@ final class GeneratedWorkflowStore {
         Path store = manifest.normalize().resolveSibling(FILE_NAME);
         boolean collision;
         try {
-            collision =
-                    prospectiveRealPath(manifest, new HashSet<>()).equals(prospectiveRealPath(store, new HashSet<>()))
-                            || (Files.exists(manifest) && Files.exists(store) && Files.isSameFile(manifest, store))
-                            || caseFoldedReservedName(manifest);
+            Path manifestTarget = prospectiveRealPath(manifest, new HashSet<>());
+            Path storeTarget = prospectiveRealPath(store, new HashSet<>());
+            collision = FILE_NAME.equalsIgnoreCase(PathNames.fileName(manifest))
+                    || sameTargetIgnoringFilenameCase(manifestTarget, storeTarget)
+                    || (Files.exists(manifest) && Files.exists(store) && Files.isSameFile(manifest, store));
         } catch (IOException e) {
             throw new TrelloBoardSetupException(
                     "setup_invalid_arguments",
@@ -64,49 +65,17 @@ final class GeneratedWorkflowStore {
         if (collision) {
             throw new TrelloBoardSetupException(
                     "setup_invalid_arguments",
-                    "The connected-board manifest resolves to " + FILE_NAME
+                    "The connected-board manifest conflicts with " + FILE_NAME
                             + " and that file is reserved for generated workflow provenance. Pass --manifest with "
                             + ConnectedBoardManifest.FILE_NAME + " or another filename instead.");
         }
     }
 
-    /// A missing file keeps the caller's spelling, and a Unix path compares that spelling with case.
-    /// When the manifest name matches the store name in another case, ask the directory that already
-    /// exists whether the two spellings are one file. A failed probe is not a collision.
-    static boolean caseFoldedReservedName(Path manifest) {
-        Path fileName = manifest.getFileName();
-        if (fileName == null) {
-            return false;
-        }
-        String requested = fileName.toString();
-        if (requested.equals(FILE_NAME) || !requested.equalsIgnoreCase(FILE_NAME)) {
-            return false;
-        }
-        Path directory = manifest.toAbsolutePath().getParent();
-        while (directory != null && !Files.isDirectory(directory)) {
-            directory = directory.getParent();
-        }
-        if (directory == null) {
-            return false;
-        }
-        Path probe = null;
-        try {
-            probe = Files.createTempFile(directory, "casefold", ".probe");
-            Path probeName = probe.getFileName();
-            if (probeName == null) {
-                return false;
-            }
-            String spelled = probeName.toString();
-            String folded = spelled.toUpperCase(Locale.ROOT);
-            if (folded.equals(spelled)) {
-                return false;
-            }
-            return Files.exists(directory.resolve(folded));
-        } catch (IOException e) {
-            return false;
-        } finally {
-            AtomicFiles.deleteQuietly(probe);
-        }
+    /// Missing targets retain their spelling even on case-insensitive volumes. Reserve all spellings
+    /// in the same directory without writing a probe file during preflight.
+    private static boolean sameTargetIgnoringFilenameCase(Path manifest, Path store) {
+        return Objects.equals(manifest.getParent(), store.getParent())
+                && PathNames.fileName(manifest).equalsIgnoreCase(PathNames.fileName(store));
     }
 
     /// Resolve aliases before setup creates either file, including a link to a missing target.

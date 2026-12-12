@@ -1101,9 +1101,12 @@ unchanged, and writes no preview files. It still records `CURRENT`
 workflows in `generated-workflows.json`, so later checks compare against the prompt they already
 have.
 
-`generated-workflows.json` is reserved for provenance. Use `connected-boards.json` or another
-filename for `--manifest`; setup also rejects symbolic links to the reserved file, even before
-the target exists, and existing hard-link aliases.
+Setup reserves every capitalization of `generated-workflows.json` for provenance, even on
+case-sensitive Linux filesystems. It also rejects symbolic links to the reserved file, even
+before the target exists, and existing hard-link aliases. If you used a name such as
+`Generated-Workflows.json`, follow the recovery steps below and update `--manifest` to use
+`connected-boards.json` or another distinct filename.
+
 If an older setup used the reserved name, migration stops instead of adding provenance fields to
 that connected-board file. To recover:
 

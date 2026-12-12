@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -96,27 +95,20 @@ final class GeneratedWorkflowStoreTest {
     }
 
     @Test
-    void aManifestWhoseNameDiffersOnlyByCaseFollowsTheFilesystem() throws IOException {
+    void preservesAnExistingManifestWhoseNameDiffersOnlyByCase() throws IOException {
         // given
-        Path manifest = directory.resolve("Generated-Workflows.json");
-        boolean folds = directoryFoldsCase(directory);
+        Path manifest = Files.writeString(directory.resolve("Generated-Workflows.json"), "existing manifest");
 
         // when
         Throwable thrown = catchThrowable(() -> GeneratedWorkflowStore.validateManifestPath(manifest));
 
         // then
-        assertThat(GeneratedWorkflowStore.caseFoldedReservedName(manifest)).isEqualTo(folds);
-        if (folds) {
-            assertThat(thrown)
-                    .isInstanceOf(TrelloBoardSetupException.class)
-                    .hasMessageContaining(GeneratedWorkflowStore.FILE_NAME)
-                    .hasMessageContaining(ConnectedBoardManifest.FILE_NAME);
-            assertThat(((TrelloBoardSetupException) thrown).code()).isEqualTo("setup_invalid_arguments");
-        } else {
-            assertThat(thrown).isNull();
-        }
-        assertThat(manifest).doesNotExist();
-        assertThat(directory.resolve(GeneratedWorkflowStore.FILE_NAME)).doesNotExist();
+        assertThat(thrown)
+                .isInstanceOf(TrelloBoardSetupException.class)
+                .hasMessageContaining(GeneratedWorkflowStore.FILE_NAME)
+                .hasMessageContaining(ConnectedBoardManifest.FILE_NAME);
+        assertThat(((TrelloBoardSetupException) thrown).code()).isEqualTo("setup_invalid_arguments");
+        assertThat(manifest).hasContent("existing manifest");
     }
 
     @Test
@@ -201,21 +193,6 @@ final class GeneratedWorkflowStoreTest {
         assertThat(store.storePath()).isEqualTo(directory.resolve(GeneratedWorkflowStore.FILE_NAME));
         assertThat(directory.resolve("nested").resolve(GeneratedWorkflowStore.FILE_NAME))
                 .doesNotExist();
-    }
-
-    private static boolean directoryFoldsCase(Path directory) throws IOException {
-        Path probe = Files.createTempFile(directory, "casefold", ".probe");
-        try {
-            Path probeName = probe.getFileName();
-            if (probeName == null) {
-                return false;
-            }
-            String spelled = probeName.toString();
-            String folded = spelled.toUpperCase(Locale.ROOT);
-            return !folded.equals(spelled) && Files.exists(directory.resolve(folded));
-        } finally {
-            Files.deleteIfExists(probe);
-        }
     }
 
     private static GeneratedWorkflowRecord record(Path workflow, String body) {
