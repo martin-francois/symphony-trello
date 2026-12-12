@@ -94,6 +94,19 @@ test("every workflow declares read-only default permissions", () => {
   }
 });
 
+test("only a successful issue claim can remove existing PR warnings", () => {
+  const workflow = WORKFLOWS.find(({file}) => file === "claim-issue.yml");
+  const cleanup = workflow?.document.jobs?.["cleanup"];
+  assert.ok(cleanup && "uses" in cleanup);
+  assert.match(String(cleanup.uses), /^martinfrancois\/\.github\/\.github\/workflows\/pr-claim-check\.yml@/);
+  assert.deepEqual(cleanup.permissions, {issues: "read", "pull-requests": "write"});
+  assert.partialDeepStrictEqual(cleanup, {
+    needs: "claim",
+    if: "needs.claim.outputs.claimed == 'true'",
+    with: {"cleanup-only": true, "delete-resolved": true},
+  });
+});
+
 test("no run step interpolates an expression into its shell script", () => {
   for (const workflow of WORKFLOWS) {
     for (const [jobName, job] of jobs(workflow)) {
