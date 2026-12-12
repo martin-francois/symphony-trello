@@ -36,7 +36,7 @@ final class ContinuousFuzzingWorkflowTest {
     private static final String CLUSTERFUZZLITE_COMMIT = "884713a6c30a92e5e8544c39945cd7cb630abcd1";
     private static final Pattern UNPINNED_ACTION = Pattern.compile("uses: [^\\s]+@(?![0-9a-f]{40}(?:\\s|$))");
     private static final Pattern PINNED_TEMURIN_IMAGE =
-            Pattern.compile("FROM eclipse-temurin:25\\.\\d+\\.\\d+_\\d+-jdk@sha256:[0-9a-f]{64} AS jdk");
+            Pattern.compile("FROM eclipse-temurin:25\\.\\d+\\.\\d+(?:\\.\\d+)?_\\d+-jdk@sha256:[0-9a-f]{64} AS jdk");
 
     @Test
     void batchFuzzingRunsOnlyOnMainWithPersistentCorporaAndNativeReporting() throws IOException {
