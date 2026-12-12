@@ -4,9 +4,6 @@ import static ch.fmartin.symphony.trello.TextCharacterMatchers.SLASHES;
 
 import ch.fmartin.symphony.trello.setup.TrelloBoardSetup.TrelloCredentials;
 import ch.fmartin.symphony.trello.tracker.TrelloClient;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.core.Response.Status;
 import jakarta.ws.rs.core.Response.Status.Family;
 import java.io.IOException;
@@ -20,6 +17,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /// Sends the Trello REST requests that setup commands make and maps every failure to a setup error
 /// code, so board setup and other setup commands report Trello problems the same way.
@@ -105,12 +105,12 @@ final class TrelloSetupApi {
             if (isSuccessfulStatus(response.statusCode())) {
                 try {
                     return json.readValue(response.body(), type);
-                } catch (JsonProcessingException e) {
+                } catch (JacksonException e) {
                     throw trelloPayloadException(requestKind, e);
                 }
             }
             throw statusException(requestKind, response.statusCode(), response.body());
-        } catch (IOException e) {
+        } catch (JacksonException | IOException e) {
             throw trelloTransportException(requestKind, "Trello request failed", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -119,7 +119,7 @@ final class TrelloSetupApi {
     }
 
     private static TrelloBoardSetupException trelloPayloadException(
-            TrelloRequestKind requestKind, JsonProcessingException cause) {
+            TrelloRequestKind requestKind, JacksonException cause) {
         return requestKind.write()
                 ? unknownTrelloWriteOutcomeWithoutCause(cause)
                 : new TrelloBoardSetupException(

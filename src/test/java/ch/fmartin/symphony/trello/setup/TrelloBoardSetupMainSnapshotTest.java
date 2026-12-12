@@ -9,7 +9,6 @@ import ch.fmartin.symphony.trello.testsupport.CliRunResult;
 import ch.fmartin.symphony.trello.testsupport.StatefulFakeTrello;
 import ch.fmartin.symphony.trello.testsupport.TerminalSnapshots;
 import ch.fmartin.symphony.trello.testsupport.TranscriptNormalizer;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -25,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import picocli.CommandLine;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Command-boundary happy-path snapshots for every public `symphony-trello` command.
 ///
@@ -62,7 +62,7 @@ final class TrelloBoardSetupMainSnapshotTest extends LocalSetupFixtureSupport {
                 var input = new BufferedReader(new StringReader("s\n\n\ns\n\ns\n\n"))) {
             var out = new PrintStream(stdout, true, StandardCharsets.UTF_8);
             var err = new PrintStream(stderr, true, StandardCharsets.UTF_8);
-            var boardSetup = new TrelloBoardSetup(new ObjectMapper()).withPortProbe(port -> false);
+            var boardSetup = new TrelloBoardSetup(new JsonMapper()).withPortProbe(port -> false);
             var main = new TrelloBoardSetupMain(
                     new TrelloBoardSetupService(boardSetup, workerManager, Map.of()),
                     workerManager,
@@ -450,7 +450,7 @@ final class TrelloBoardSetupMainSnapshotTest extends LocalSetupFixtureSupport {
     private CliRunResult runCli(LocalSetup localSetup, LocalWorkerManager manager, String... args) {
         var stdout = new ByteArrayOutputStream();
         var stderr = new ByteArrayOutputStream();
-        TrelloBoardSetup boardSetup = new TrelloBoardSetup(new ObjectMapper()).withPortProbe(port -> false);
+        TrelloBoardSetup boardSetup = new TrelloBoardSetup(new JsonMapper()).withPortProbe(port -> false);
         // An empty property lookup pins the command name and shell quoting to their defaults, so
         // the transcript does not depend on how the test JVM was started.
         int exitCode = SetupSystemProperties.withLookup(

@@ -1,12 +1,12 @@
 package ch.fmartin.symphony.trello.setup;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /// Structured answer of a local Codex investigation into an unexpected setup failure.
 ///
@@ -97,21 +97,21 @@ record CodexInvestigationFinding(
         if (root == null || !root.isObject()) {
             return Optional.empty();
         }
-        return Classification.fromJson(root.path(CLASSIFICATION).asText())
+        return Classification.fromJson(root.path(CLASSIFICATION).asString(""))
                 .map(classification -> new CodexInvestigationFinding(
                         classification,
-                        root.path(DIAGNOSIS).asText(""),
+                        root.path(DIAGNOSIS).asString(""),
                         root.path(FIX_APPLIED).asBoolean(false),
-                        root.path(FIX_SUMMARY).asText(""),
+                        root.path(FIX_SUMMARY).asString(""),
                         textValues(root.path(CHANGED_FILES)),
                         validationRuns(root.path(VALIDATION)),
-                        root.path(NEXT_STEP).asText("")));
+                        root.path(NEXT_STEP).asString("")));
     }
 
     private static List<String> textValues(JsonNode array) {
         return array.valueStream()
-                .filter(JsonNode::isTextual)
-                .map(JsonNode::asText)
+                .filter(JsonNode::isString)
+                .map(JsonNode::asString)
                 .filter(value -> !value.isBlank())
                 .toList();
     }
@@ -119,7 +119,7 @@ record CodexInvestigationFinding(
     private static List<ValidationRun> validationRuns(JsonNode array) {
         return array.valueStream()
                 .map(run -> new ValidationRun(
-                        run.path(VALIDATION_COMMAND).asText(""),
+                        run.path(VALIDATION_COMMAND).asString(""),
                         run.path(VALIDATION_PASSED).asBoolean(false)))
                 .toList();
     }

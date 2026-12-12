@@ -21,9 +21,6 @@ import ch.fmartin.symphony.trello.tracker.TrackerClient;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import ch.fmartin.symphony.trello.workspace.HookRunner;
 import ch.fmartin.symphony.trello.workspace.WorkspaceManager;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -44,6 +41,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 final class LocalFinalResponseTest {
     private static final int STICKY_SHARED_DIRECTORY_MODE = 1023;
@@ -53,7 +54,7 @@ final class LocalFinalResponseTest {
     private static final String TURN = "synthetic-turn";
     private static final String RESPONSE =
             "Branch-only handoff, no pull request.\nCopy this complete handoff before Merging.\n";
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
 
     @TempDir
     Path tempDir;
@@ -85,12 +86,12 @@ final class LocalFinalResponseTest {
         List<Path> records = records(config);
         assertThat(records).singleElement().satisfies(path -> {
             var record = JSON.readTree(path.toFile());
-            assertThat(record.path("status").asText()).isEqualTo("completed");
-            assertThat(record.path("response").asText()).isEqualTo(RESPONSE);
-            assertThat(record.path("worker_identity").asText()).isEqualTo(WORKER);
-            assertThat(record.path("thread_id").asText()).isEqualTo(THREAD);
-            assertThat(record.path("turn_id").asText()).isEqualTo(TURN);
-            assertThat(record.path("card_id").asText()).isEqualTo(card.id());
+            assertThat(record.path("status").asString()).isEqualTo("completed");
+            assertThat(record.path("response").asString()).isEqualTo(RESPONSE);
+            assertThat(record.path("worker_identity").asString()).isEqualTo(WORKER);
+            assertThat(record.path("thread_id").asString()).isEqualTo(THREAD);
+            assertThat(record.path("turn_id").asString()).isEqualTo(TURN);
+            assertThat(record.path("card_id").asString()).isEqualTo(card.id());
         });
     }
 
@@ -157,7 +158,7 @@ final class LocalFinalResponseTest {
                     .as("incomplete or rejected output must fail delivery")
                     .isFalse();
             JsonNode record = readOnlyRecord(config());
-            assertThat(record.path("status").asText()).isEqualTo("failed");
+            assertThat(record.path("status").asString()).isEqualTo("failed");
             assertThat(record.has("response"))
                     .as("failed output must not expose a current handoff")
                     .isFalse();
@@ -181,7 +182,7 @@ final class LocalFinalResponseTest {
 
             // then
             assertThat(result).isEqualTo(AgentRunResult.ok());
-            assertThat(readOnlyRecord(config).path("response").asText()).isEqualTo(RESPONSE);
+            assertThat(readOnlyRecord(config).path("response").asString()).isEqualTo(RESPONSE);
         }
     }
 
@@ -223,13 +224,13 @@ final class LocalFinalResponseTest {
 
             // then
             JsonNode current = readOnlyRecord(config);
-            assertThat(current.path("status").asText()).isEqualTo("running");
-            assertThat(current.path("worker_identity").asText()).isEqualTo(next.workerIdentity());
+            assertThat(current.path("status").asString()).isEqualTo("running");
+            assertThat(current.path("worker_identity").asString()).isEqualTo(next.workerIdentity());
             assertThat(current.has("response"))
                     .as("accepted attempt must clear prior completed output before work")
                     .isFalse();
         }
-        assertThat(readOnlyRecord(config).path("status").asText()).isEqualTo("failed");
+        assertThat(readOnlyRecord(config).path("status").asString()).isEqualTo("failed");
     }
 
     @ParameterizedTest
@@ -267,8 +268,8 @@ final class LocalFinalResponseTest {
             // then
             assertThat(records(next)).containsExactly(previous.path());
             JsonNode current = JSON.readTree(previous.path().toFile());
-            assertThat(current.path("status").asText()).isEqualTo("running");
-            assertThat(current.path("worker_identity").asText()).isEqualTo("next-worker");
+            assertThat(current.path("status").asString()).isEqualTo("running");
+            assertThat(current.path("worker_identity").asString()).isEqualTo("next-worker");
             assertThat(current.has("response"))
                     .as("an equivalent endpoint must not leave the previous handoff marked completed")
                     .isFalse();
@@ -320,8 +321,8 @@ final class LocalFinalResponseTest {
             assertThat(skippedRecording).isEmpty();
             assertThat(records(previous.config())).hasSize(2).contains(previous.path());
             JsonNode old = JSON.readTree(previous.path().toFile());
-            assertThat(old.path("status").asText()).isEqualTo("completed");
-            assertThat(old.path("response").asText()).isEqualTo(RESPONSE);
+            assertThat(old.path("status").asString()).isEqualTo("completed");
+            assertThat(old.path("response").asString()).isEqualTo(RESPONSE);
         }
     }
 
@@ -337,7 +338,7 @@ final class LocalFinalResponseTest {
         complete(store, request, RESPONSE);
 
         // then
-        assertThat(readOnlyRecord(config).path("response").asText()).isEqualTo(RESPONSE);
+        assertThat(readOnlyRecord(config).path("response").asString()).isEqualTo(RESPONSE);
     }
 
     @Test
@@ -375,8 +376,8 @@ final class LocalFinalResponseTest {
                     assertThat(e.getCause()).isInstanceOf(IllegalStateException.class);
                 }
                 JsonNode current = readOnlyRecord(config);
-                assertThat(current.path("worker_identity").asText()).isEqualTo("new-worker");
-                assertThat(current.path("response").asText()).isEqualTo("New response");
+                assertThat(current.path("worker_identity").asString()).isEqualTo("new-worker");
+                assertThat(current.path("response").asString()).isEqualTo("New response");
             } finally {
                 releaseOld.countDown();
             }
@@ -404,7 +405,7 @@ final class LocalFinalResponseTest {
             assertThat(retained)
                     .hasSize(FinalResponseStore.MAX_FINISHED_RECORDS + 1)
                     .extracting(
-                            path -> JSON.readTree(path.toFile()).path("status").asText())
+                            path -> JSON.readTree(path.toFile()).path("status").asString())
                     .filteredOn("running"::equals)
                     .hasSize(1);
             assertThat(active.finish(AgentRunResult.fail("synthetic cancellation"))
@@ -558,7 +559,7 @@ final class LocalFinalResponseTest {
         complete(store, request(config, WORKER), RESPONSE);
 
         // then
-        assertThat(readOnlyRecord(config).path("response").asText()).isEqualTo(RESPONSE);
+        assertThat(readOnlyRecord(config).path("response").asString()).isEqualTo(RESPONSE);
         assertThat((Integer) Files.getAttribute(shared, "unix:mode") & STICKY_SHARED_DIRECTORY_MODE)
                 .isEqualTo(STICKY_SHARED_DIRECTORY_MODE);
         Path record = records(config).getFirst();
@@ -616,7 +617,7 @@ final class LocalFinalResponseTest {
 
             // then
             var record = readOnlyRecord(config);
-            assertThat(record.path("status").asText()).isEqualTo("failed");
+            assertThat(record.path("status").asString()).isEqualTo("failed");
             assertThat(record.has("response"))
                     .as("a failed save after accepted completion must not expose the old or new answer")
                     .isFalse();
@@ -721,7 +722,7 @@ final class LocalFinalResponseTest {
         Path record = records(config).getFirst();
         assertThat(record.getParent()).hasParentRaw(config.workspace().root().resolve(FinalResponseStore.DIRECTORY));
         assertThat(record.getFileName().toString()).matches("[a-f0-9]{64}\\.json");
-        assertThat(JSON.readTree(record.toFile()).path("card_id").asText()).isEqualTo(card.id());
+        assertThat(JSON.readTree(record.toFile()).path("card_id").asString()).isEqualTo(card.id());
         assertThat(tempDir.resolve("outside")).doesNotExist();
     }
 
@@ -740,7 +741,7 @@ final class LocalFinalResponseTest {
 
         // then
         assertThat(workspace.path()).doesNotExist();
-        assertThat(readOnlyRecord(config).path("response").asText()).isEqualTo(RESPONSE);
+        assertThat(readOnlyRecord(config).path("response").asString()).isEqualTo(RESPONSE);
     }
 
     @Test
@@ -754,7 +755,7 @@ final class LocalFinalResponseTest {
         complete(store, request(config, WORKER), exactLimit);
 
         // then
-        assertThat(readOnlyRecord(config).path("response").asText()).isEqualTo(exactLimit);
+        assertThat(readOnlyRecord(config).path("response").asString()).isEqualTo(exactLimit);
     }
 
     private CompletedResponse completedResponse() throws IOException {

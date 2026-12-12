@@ -10,8 +10,6 @@ import ch.fmartin.symphony.trello.telemetry.TelemetryStateStore;
 import ch.fmartin.symphony.trello.testsupport.CliRunResult;
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
 import ch.fmartin.symphony.trello.testsupport.TestEnv;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -28,11 +26,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Process-level behavior of `symphony-trello telemetry ...` and of the board commands' telemetry
 /// hooks, run through the real command boundary against an installed-looking state home.
 final class TelemetryCommandTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
     private static final String EXISTING_BOARD = "https://trello.com/b/input/existing-board";
     /// The source tree ships without a live token; these runs configure a synthetic one.
     private static final String TEST_TOKEN = "phc_" + "commandtest0".repeat(4);
@@ -119,9 +120,9 @@ final class TelemetryCommandTest {
         disable.assertSuccess()
                 .stdoutDoesNotContain("Disable telemetry?")
                 .stdoutContains("Telemetry disabled. The orchestra will have to play this one by ear.");
-        assertThat(disabled.get("mode").asText()).isEqualTo("DISABLED");
+        assertThat(disabled.get("mode").asString()).isEqualTo("DISABLED");
         enable.assertSuccess().stdoutContains("Telemetry enabled.");
-        assertThat(enabled.get("mode").asText()).isEqualTo("ENABLED");
+        assertThat(enabled.get("mode").asString()).isEqualTo("ENABLED");
         assertThat(enabled.get("preference_revision").asLong()).isEqualTo(2);
     }
 
@@ -198,7 +199,7 @@ final class TelemetryCommandTest {
                         "Wrote workflow");
         repeated.assertSuccess().stdoutDoesNotContain("Optional usage reporting is enabled.");
         assertThat(afterFirst.get("board_imports_total").asLong()).isOne();
-        assertThat(afterFirst.get("installation_id").isTextual())
+        assertThat(afterFirst.get("installation_id").isString())
                 .as("setup registers before the operation")
                 .isTrue();
         assertThat(afterFirst.get("first_worker_deadline").isNull())
@@ -242,7 +243,7 @@ final class TelemetryCommandTest {
         // then
         status.assertSuccess().stdoutContains("is not a usable endpoint").stdoutDoesNotContain("127.example.invalid");
         disable.assertSuccess().stdoutContains("Telemetry disabled.");
-        assertThat(disabled.get("mode").asText()).isEqualTo("DISABLED");
+        assertThat(disabled.get("mode").asString()).isEqualTo("DISABLED");
     }
 
     @Test
@@ -256,7 +257,7 @@ final class TelemetryCommandTest {
 
         // then
         failed.assertFailure(SETUP_FAILURE);
-        assertThat(state.get("installation_id").isTextual())
+        assertThat(state.get("installation_id").isString())
                 .as("registration happens before the operation")
                 .isTrue();
         assertThat(state.get("board_imports_total").asLong()).isZero();
@@ -344,8 +345,7 @@ final class TelemetryCommandTest {
         var stdout = new ByteArrayOutputStream();
         var stderr = new ByteArrayOutputStream();
         var setup = new TrelloBoardSetup(
-                new ObjectMapper(),
-                () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
+                new JsonMapper(), () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
         var workerManager = new LocalWorkerManager(environment);
         String[] effectiveArgs = environment.isEmpty() ? args : withStateHome(args);
         int exitCode = TrelloBoardSetupMain.run(

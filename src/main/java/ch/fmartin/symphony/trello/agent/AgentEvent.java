@@ -1,8 +1,8 @@
 package ch.fmartin.symphony.trello.agent;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.Map;
+import tools.jackson.databind.JsonNode;
 
 public record AgentEvent(
         String event,

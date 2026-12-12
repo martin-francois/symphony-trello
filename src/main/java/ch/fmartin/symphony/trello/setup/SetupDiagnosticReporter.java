@@ -12,7 +12,6 @@ import ch.fmartin.symphony.trello.config.WorkflowServerPortClassification;
 import ch.fmartin.symphony.trello.process.ExecutableResolver;
 import ch.fmartin.symphony.trello.process.PlatformEnvironment;
 import ch.fmartin.symphony.trello.time.ApplicationClock;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Ascii;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Splitter;
@@ -55,6 +54,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import tools.jackson.databind.ObjectMapper;
 
 final class SetupDiagnosticReporter {
     private static final String CONFIG_DIR_ENV = "SYMPHONY_TRELLO_CONFIG_DIR";
@@ -2849,7 +2849,7 @@ final class SetupDiagnosticReporter {
                                 "handoffLists", listSize(routing.get("handoff_lists"))));
             }
             return sanitize(truncate(json.writeValueAsString(summary), BODY_LIMIT));
-        } catch (IOException | RuntimeException ignored) {
+        } catch (RuntimeException ignored) {
             return sanitize("{\"summary\":\"state response omitted because it was not parseable\"}");
         }
     }
@@ -2862,7 +2862,7 @@ final class SetupDiagnosticReporter {
             summary.put("configured_board_input_hash", hash(String.valueOf(status.get("configuredBoardId"))));
             summary.put("workflow_path", sanitize(String.valueOf(status.get("workflowPath"))));
             return sanitize(truncate(json.writeValueAsString(summary), BODY_LIMIT));
-        } catch (IOException | RuntimeException ignored) {
+        } catch (RuntimeException ignored) {
             return sanitize("{\"summary\":\"local-status response omitted because it was not parseable\"}");
         }
     }

@@ -2,11 +2,11 @@ package ch.fmartin.symphony.trello.setup;
 
 import ch.fmartin.symphony.trello.setup.TrelloBoardSetup.TrelloCredentials;
 import ch.fmartin.symphony.trello.setup.TrelloBoardSetup.WorkspaceInfo;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import tools.jackson.databind.json.JsonMapper;
 
 /// The Trello calls the guided tutorial makes. Every write targets the temporary tutorial board or
 /// the card on it, so the tutorial cannot change a board it did not create.
@@ -21,7 +21,7 @@ final class TutorialTrello {
     private final TrelloBoardSetup boardSetup;
 
     TutorialTrello(URI endpoint, TrelloCredentials credentials) {
-        var json = new ObjectMapper();
+        var json = new JsonMapper();
         this.api = new TrelloSetupApi(json);
         this.endpoint = TrelloApiEndpoint.normalize(Objects.requireNonNull(endpoint, "endpoint"));
         this.credentials = Objects.requireNonNull(credentials, "credentials");

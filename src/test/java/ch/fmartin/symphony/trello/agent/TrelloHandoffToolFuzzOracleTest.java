@@ -9,12 +9,12 @@ import ch.fmartin.symphony.trello.agent.TrelloHandoffToolFuzzInvariants.Executio
 import ch.fmartin.symphony.trello.agent.TrelloHandoffToolFuzzInvariants.Permissions;
 import ch.fmartin.symphony.trello.tracker.InMemoryTrelloBoard.Write;
 import ch.fmartin.symphony.trello.tracker.InMemoryTrelloBoard.WriteKind;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 final class TrelloHandoffToolFuzzOracleTest {
     private static final String FOOTER = "_Written by Symphony_";

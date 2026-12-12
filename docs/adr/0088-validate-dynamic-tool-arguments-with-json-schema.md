@@ -3,6 +3,8 @@ status: accepted
 date: 2026-10-04
 decision-makers: [François Martin]
 consulted:
+  - "[GitHub issue #1119](https://github.com/martin-francois/symphony-trello/issues/1119)"
+  - "[Quarkus 4 migration guide](https://github.com/quarkusio/quarkus/wiki/Migration-Guide-4.0#jackson)"
   - "[GitHub issue #584](https://github.com/martin-francois/symphony-trello/issues/584)"
   - "[GitHub issue #563](https://github.com/martin-francois/symphony-trello/issues/563)"
   - "[ADR 0003](0003-scoped-trello-handoff-tools.md)"
@@ -51,9 +53,11 @@ cannot drift apart again?
 
 ## Decision Outcome
 
-Chosen option: "Validate with `com.networknt:json-schema-validator` 2.0.x against the advertised
-schema node", because it removes the second copy of the rules and reduces the total PMD cognitive
-complexity by two points.
+Quarkus 4 uses Jackson 3 for REST. The handler now passes the same Jackson 3 nodes directly to
+`com.networknt:json-schema-validator` 3.x. With Quarkus 3 we used validator 2.x because both
+libraries still relied on Jackson 2. Mixing those major versions requires converting the advertised
+schema at the handler boundary and adds a second Jackson stack. Renovate now groups Quarkus and
+validator major upgrades so the handler tests exercise both sides of that boundary together.
 
 The handler builds each tool definition once, in a static constant. The `inputSchema` node in that
 definition is the node the validator compiles, and the definition also holds the method that runs
@@ -145,15 +149,15 @@ an independent regression input for the handler.
   The test checks every result and that no Trello request happened.
 * `omitsRawArgumentValuesFromValidationFailures` checks that a supplied value never appears in a
   failure.
-* `./mvnw -q dependency:tree -Dincludes='com.fasterxml.jackson*,tools.jackson*'` shows only Jackson
-  2.21.7 artifacts (annotations `2.21`) and no `tools.jackson` artifact. The validator itself
-  declares Jackson 2.22.1, and the Quarkus 3.40.1 BOM manages it to 2.21.7. The handler tests pass
-  against that version.
+* Check the runtime graph with
+  `./mvnw dependency:tree -Dscope=runtime -Dincludes='com.fasterxml.jackson*,tools.jackson*'`.
+  Quarkus 4 manages the Jackson 3 core, databind and YAML modules. Jackson annotations keep their
+  `com.fasterxml.jackson.annotation` imports.
 * The row for `json-schema-validator` in
   [Dependency upgrade confidence](../testing/dependency-upgrade-confidence.md) names the tests that
   catch a bad update.
-* The script test `Renovate holds json-schema-validator on 2.x while Quarkus is on Jackson 2` checks
-  the Renovate hold and fails once `quarkus.platform.version` reaches 4.
+* `scripts/dependency-governance.test.ts` checks the shared Renovate group and verifies that the
+  old version ceiling is gone.
 
 ## Pros and Cons of the Options
 
@@ -199,11 +203,9 @@ Use one of two smaller, active JSON Schema libraries.
 
 ### Use `com.networknt:json-schema-validator` 3.x
 
-Use the newest networknt line.
-
-* Good, because it is the newest release line.
-* Bad, because it requires Jackson 3 and would add a second Jackson stack beside the one Quarkus
-  manages.
+Quarkus 4 made this the chosen option. Both libraries expose `tools.jackson.databind.JsonNode`.
+The handler compiles the very node it advertises and keeps its existing permission checks ahead
+of schema validation.
 
 ## More Information
 
@@ -214,8 +216,4 @@ provides Jackson 2.21.7, and the advisory lists 2.21.5 as the first fixed 2.21 r
 validator does not need its own Jackson override.
 
 Revisit this decision if Codex starts sending properties outside the advertised schema often enough
-to stop runs, if networknt ends the 2.x line, or if Quarkus moves to Jackson 3. In the last case,
-evaluate the 3.x line again.
-Until Quarkus moves to Jackson 3, a Renovate rule holds the validator on 2.x, and
-[GitHub issue #1119](https://github.com/martin-francois/symphony-trello/issues/1119) plans the move
-to 3.x with the Quarkus 4 upgrade.
+to stop runs or if a dependency changes the node type at the validation boundary.

@@ -12,7 +12,6 @@ import ch.fmartin.symphony.trello.setup.TrelloBoardSetup.WorkspaceListRequest;
 import ch.fmartin.symphony.trello.telemetry.TelemetryService;
 import ch.fmartin.symphony.trello.time.ApplicationClock;
 import ch.fmartin.symphony.trello.tracker.TrelloListRoles;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.BufferedReader;
 import java.io.Console;
 import java.io.IOException;
@@ -42,6 +41,7 @@ import picocli.CommandLine.ParameterException;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParentCommand;
 import picocli.CommandLine.Spec;
+import tools.jackson.databind.json.JsonMapper;
 
 @Command(
         name = "symphony-trello",
@@ -97,7 +97,7 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) {
-        var json = new ObjectMapper();
+        var json = new JsonMapper();
         return runWithSelectionDefaults(
                 args, out, err, () -> new CodexModelDefaultsResolver(json).resolveSelectionDefaults());
     }
@@ -129,7 +129,7 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
             PrintStream out,
             PrintStream err,
             Supplier<CodexModelSelectionDefaults> codexModelSelectionDefaults) {
-        var json = new ObjectMapper();
+        var json = new JsonMapper();
         var boardSetup = new TrelloBoardSetup(json, codexModelSelectionDefaults);
         var workerManager = new LocalWorkerManager(System.getenv());
         return run(
@@ -738,7 +738,7 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
         }
 
         private static String jsonReport(String report) throws IOException {
-            return new ObjectMapper().writeValueAsString(Map.of("format", "markdown", "report", report))
+            return new JsonMapper().writeValueAsString(Map.of("format", "markdown", "report", report))
                     + System.lineSeparator();
         }
 

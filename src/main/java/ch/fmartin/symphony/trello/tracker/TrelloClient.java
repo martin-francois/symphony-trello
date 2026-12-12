@@ -13,9 +13,6 @@ import ch.fmartin.symphony.trello.domain.Card;
 import ch.fmartin.symphony.trello.time.ApplicationClock;
 import ch.fmartin.symphony.trello.tracker.PrerequisiteStatusCommentMemo.CardKey;
 import ch.fmartin.symphony.trello.tracker.PrerequisiteStatusCommentMemo.CommentActivity;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Strings;
 import com.google.common.collect.Comparators;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -51,6 +48,10 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jboss.logging.Logger;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @ApplicationScoped
 public class TrelloClient implements TrackerClient {
@@ -1420,7 +1421,7 @@ public class TrelloClient implements TrackerClient {
         }
         try {
             return json.readValue(body, JSON_TYPE);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new TrelloException("trello_unknown_payload", "Trello attachment payload could not be parsed", e);
         }
     }
@@ -1444,7 +1445,7 @@ public class TrelloClient implements TrackerClient {
                         "trello_unknown_payload", "cannot read Trello response: expected a non-null object or list");
             }
             return payload;
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new TrelloException("trello_api_request", "Trello request failed", e);
         }
     }
@@ -1762,7 +1763,7 @@ public class TrelloClient implements TrackerClient {
         if (!attachment.isObject()) {
             throw new TrelloException("trello_unknown_payload", "Trello attachment payload is not an object");
         }
-        String id = attachment.path("id").asText("");
+        String id = attachment.path("id").asString("");
         if (blank(id)) {
             throw new TrelloException("trello_unknown_payload", "Trello attachment payload is missing id");
         }

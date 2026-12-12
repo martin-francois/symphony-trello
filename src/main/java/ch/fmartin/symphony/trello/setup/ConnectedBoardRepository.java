@@ -1,9 +1,5 @@
 package ch.fmartin.symphony.trello.setup;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.module.SimpleModule;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -12,6 +8,11 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.StreamSupport;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 
 final class ConnectedBoardRepository {
     private static final String INVALID_MANIFEST_PATH =
@@ -41,7 +42,7 @@ final class ConnectedBoardRepository {
                 throw invalidManifestContent(List.of("Connected-board manifest must be a JSON object."));
             }
             return manifest;
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             // A hand-edited or corrupted manifest is an expected local configuration problem, not
             // an unexpected failure that needs a troubleshooting report or a raw parser message.
             throw new TrelloBoardSetupException(
@@ -62,7 +63,7 @@ final class ConnectedBoardRepository {
         JsonNode root;
         try {
             root = json.readTree(manifestPath.toFile());
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return new ManifestLoadResult(
                     new ConnectedBoardManifest(List.of()),
                     List.of("Connected-board manifest is not valid JSON."),
@@ -81,7 +82,7 @@ final class ConnectedBoardRepository {
         }
         try {
             return new ManifestLoadResult(json.treeToValue(root, ConnectedBoardManifest.class), warnings);
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             return new ManifestLoadResult(new ConnectedBoardManifest(List.of()), unloadable(warnings), false);
         }
     }
@@ -223,7 +224,7 @@ final class ConnectedBoardRepository {
 
     private static void requireText(JsonNode board, String field, String label, List<String> warnings) {
         JsonNode value = board.get(field);
-        if (value == null || !value.isTextual() || value.asText().isBlank()) {
+        if (value == null || !value.isString() || value.asString().isBlank()) {
             warnings.add(
                     "Connected-board manifest entry " + label + " field " + field + " must be a non-blank string.");
         }
@@ -261,7 +262,7 @@ final class ConnectedBoardRepository {
             return;
         }
         boolean hasInvalidRoot = StreamSupport.stream(roots.spliterator(), false)
-                .anyMatch(root -> !root.isTextual() || root.asText().isBlank());
+                .anyMatch(root -> !root.isString() || root.asString().isBlank());
         if (hasInvalidRoot) {
             warnings.add("Connected-board manifest entry " + label
                     + " field additionalWritableRoots must contain only non-blank path strings.");
@@ -270,8 +271,10 @@ final class ConnectedBoardRepository {
 
     private static String boardLabel(JsonNode board, int index) {
         JsonNode boardName = board.get("boardName");
-        return boardName != null && boardName.isTextual() && !boardName.asText().isBlank()
-                ? DisplayNames.quotedName(boardName.asText())
+        return boardName != null
+                        && boardName.isString()
+                        && !boardName.asString().isBlank()
+                ? DisplayNames.quotedName(boardName.asString())
                 : String.valueOf(index + 1);
     }
 
@@ -285,7 +288,7 @@ final class ConnectedBoardRepository {
         SimpleModule module = new SimpleModule()
                 .addSerializer(Path.class, new PathJsonSerializer())
                 .addDeserializer(Path.class, new PathJsonDeserializer());
-        return new ObjectMapper().registerModule(module);
+        return JsonMapper.builderWithJackson2Defaults().addModule(module).build();
     }
 
     record ManifestLoadResult(ConnectedBoardManifest manifest, List<String> warnings, boolean usableRows) {

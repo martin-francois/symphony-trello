@@ -10,10 +10,6 @@ import ch.fmartin.symphony.trello.process.ProcessEnvironment;
 import ch.fmartin.symphony.trello.setup.CodexModelSelectionDefaults.CatalogModel;
 import ch.fmartin.symphony.trello.setup.CodexModelSelectionDefaults.ReasoningEffortOption;
 import ch.fmartin.symphony.trello.setup.TrelloBoardSetup.CodexModelDefaults;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -30,6 +26,10 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 final class CodexModelDefaultsResolver {
     private static final System.Logger LOG = System.getLogger(CodexModelDefaultsResolver.class.getName());
@@ -119,7 +119,7 @@ final class CodexModelDefaultsResolver {
                 if (pageModels instanceof ArrayNode pageModelArray) {
                     models.addAll(pageModelArray);
                 }
-                cursor = result.path("nextCursor").asText(null);
+                cursor = result.path("nextCursor").asString(null);
                 if (blank(cursor)) {
                     return fromModelList(models);
                 }
@@ -185,7 +185,7 @@ final class CodexModelDefaultsResolver {
     /// Returns the entry, or empty when its model id is blank or unsafe for a picker line, or its
     /// reasoning metadata contains control characters. Skipping one entry keeps the catalog usable.
     private static Optional<CatalogEntry> usableCatalogEntry(JsonNode model) {
-        String modelName = model.path("model").asText(null);
+        String modelName = model.path("model").asString(null);
         if (blank(modelName) || UNSAFE_SINGLE_LINE_CHARACTERS.matchesAnyOf(modelName)) {
             return Optional.empty();
         }
@@ -210,7 +210,7 @@ final class CodexModelDefaultsResolver {
     /// Returns the display name only when it is safe to print. The name is cosmetic, so an unsafe one
     /// is dropped and the picker shows the model id instead of skipping the entry.
     private static String displayName(JsonNode model) {
-        String displayName = model.path("displayName").asText(null);
+        String displayName = model.path("displayName").asString(null);
         return displayName == null || UNSAFE_SINGLE_LINE_CHARACTERS.matchesAnyOf(displayName) ? null : displayName;
     }
 
@@ -240,7 +240,7 @@ final class CodexModelDefaultsResolver {
     }
 
     private static String validatedCatalogText(JsonNode value, String fieldName) {
-        String text = value.path(fieldName).asText(null);
+        String text = value.path(fieldName).asString(null);
         CodexModelSelectionDefaults.checkNoControlCharacters(text, fieldName);
         return text;
     }

@@ -3,8 +3,6 @@ package ch.fmartin.symphony.trello;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -26,6 +24,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 final class PackagedAppSmokeIT {
     private static final Path QUARKUS_RUNNER = Path.of("target/quarkus-app/quarkus-run.jar");
@@ -33,7 +35,7 @@ final class PackagedAppSmokeIT {
     private static final Duration STARTUP_TIMEOUT = Duration.ofSeconds(45);
     private static final Duration STARTUP_POLL_INTERVAL = Duration.ofMillis(250);
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = new JsonMapper();
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
 
@@ -64,9 +66,9 @@ final class PackagedAppSmokeIT {
                 assertDoesNotExitAfterHealthyStartup(process, Duration.ofSeconds(2));
 
                 // then
-                assertThat(localStatus.get("boardId").asText()).isEqualTo(BOARD_ID);
-                assertThat(localStatus.get("configuredBoardId").asText()).isEqualTo(BOARD_ID);
-                assertThat(localStatus.get("workflowPath").asText())
+                assertThat(localStatus.get("boardId").asString()).isEqualTo(BOARD_ID);
+                assertThat(localStatus.get("configuredBoardId").asString()).isEqualTo(BOARD_ID);
+                assertThat(localStatus.get("workflowPath").asString())
                         .isEqualTo(workflow.toAbsolutePath().normalize().toString());
             } finally {
                 stop(process);
@@ -98,7 +100,7 @@ final class PackagedAppSmokeIT {
                     return json.readTree(response.body());
                 }
                 lastFailure = new AssertionError("HTTP " + response.statusCode() + ": " + response.body());
-            } catch (IOException e) {
+            } catch (JacksonException | IOException e) {
                 lastFailure = e;
             }
             pollDelayForBoundedStartupWait();
@@ -221,7 +223,7 @@ final class PackagedAppSmokeIT {
         }
 
         private static byte[] json(Map<String, Object> value) throws IOException {
-            return new ObjectMapper().writeValueAsBytes(value);
+            return new JsonMapper().writeValueAsBytes(value);
         }
     }
 }

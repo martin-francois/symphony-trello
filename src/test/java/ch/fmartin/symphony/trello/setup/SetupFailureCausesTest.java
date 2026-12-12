@@ -7,8 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchException;
 
 import ch.fmartin.symphony.trello.workflow.WorkflowFrontMatterYaml;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.nio.channels.UnresolvedAddressException;
@@ -22,6 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.core.JacksonException;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 final class SetupFailureCausesTest {
     private static final String PRIVATE_PATH = "/home/private-user/.config/symphony-trello/connected-boards.json";
@@ -73,7 +73,7 @@ final class SetupFailureCausesTest {
     @Test
     void summaryOmitsParserMessagesBecauseTheyQuoteTheParsedContent() {
         // given
-        IOException parserFailure = yamlParserFailure(INVALID_YAML_QUOTING_PRIVATE_VALUE);
+        JacksonException parserFailure = yamlParserFailure(INVALID_YAML_QUOTING_PRIVATE_VALUE);
 
         // when
         String summary = SetupFailureCauses.summary(parserFailure);
@@ -102,7 +102,7 @@ final class SetupFailureCausesTest {
     @Test
     void summaryStopsAtAWrappedParserFailureBecauseItsCausesQuoteTheSameContent() {
         // given
-        IOException parserFailure = yamlParserFailure(INVALID_YAML_QUOTING_PRIVATE_VALUE);
+        JacksonException parserFailure = yamlParserFailure(INVALID_YAML_QUOTING_PRIVATE_VALUE);
         var wrappedFailure = new IOException("Could not load workflow front matter", parserFailure);
 
         // when
@@ -191,10 +191,10 @@ final class SetupFailureCausesTest {
                         "--board must not be empty."));
     }
 
-    private static IOException yamlParserFailure(String yaml) {
+    private static JacksonException yamlParserFailure(String yaml) {
         try {
-            new ObjectMapper(new YAMLFactory()).readValue(yaml, Map.class);
-        } catch (IOException e) {
+            new YAMLMapper().readValue(yaml, Map.class);
+        } catch (JacksonException e) {
             return e;
         }
         throw new AssertionError("The YAML fixture must fail to parse.");

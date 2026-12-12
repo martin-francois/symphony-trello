@@ -6,11 +6,7 @@ import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import ch.fmartin.symphony.trello.workflow.WorkflowException;
 import ch.fmartin.symphony.trello.workflow.WorkflowFrontMatterYaml;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.google.common.base.Splitter;
-import java.io.StringReader;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.file.Path;
@@ -25,24 +21,29 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.composer.Composer;
-import org.yaml.snakeyaml.error.YAMLException;
-import org.yaml.snakeyaml.events.Event;
-import org.yaml.snakeyaml.events.ImplicitTuple;
-import org.yaml.snakeyaml.events.ScalarEvent;
-import org.yaml.snakeyaml.nodes.MappingNode;
-import org.yaml.snakeyaml.nodes.Node;
-import org.yaml.snakeyaml.nodes.NodeTuple;
-import org.yaml.snakeyaml.nodes.ScalarNode;
-import org.yaml.snakeyaml.nodes.SequenceNode;
-import org.yaml.snakeyaml.nodes.Tag;
-import org.yaml.snakeyaml.parser.Parser;
-import org.yaml.snakeyaml.parser.ParserImpl;
-import org.yaml.snakeyaml.reader.StreamReader;
-import org.yaml.snakeyaml.resolver.Resolver;
-import org.yaml.snakeyaml.scanner.ScannerImpl;
-import org.yaml.snakeyaml.tokens.Token;
+import org.snakeyaml.engine.v2.api.LoadSettings;
+import org.snakeyaml.engine.v2.composer.Composer;
+import org.snakeyaml.engine.v2.events.CollectionEndEvent;
+import org.snakeyaml.engine.v2.events.CollectionStartEvent;
+import org.snakeyaml.engine.v2.events.Event;
+import org.snakeyaml.engine.v2.events.ImplicitTuple;
+import org.snakeyaml.engine.v2.events.ScalarEvent;
+import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
+import org.snakeyaml.engine.v2.nodes.MappingNode;
+import org.snakeyaml.engine.v2.nodes.Node;
+import org.snakeyaml.engine.v2.nodes.NodeTuple;
+import org.snakeyaml.engine.v2.nodes.ScalarNode;
+import org.snakeyaml.engine.v2.nodes.SequenceNode;
+import org.snakeyaml.engine.v2.nodes.Tag;
+import org.snakeyaml.engine.v2.parser.ParserImpl;
+import org.snakeyaml.engine.v2.scanner.ScannerImpl;
+import org.snakeyaml.engine.v2.scanner.StreamReader;
+import org.snakeyaml.engine.v2.schema.CoreSchema;
+import org.snakeyaml.engine.v2.tokens.Token;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Domain properties of [WorkflowLoader] shared by the standalone `WorkflowLoaderFuzzer` and the
 /// JUnit `WorkflowLoaderFuzzTest`. It throws [AssertionError] instead of using AssertJ because the
@@ -62,13 +63,16 @@ public final class WorkflowLoaderInvariants {
     private static final Pattern ANY_UNICODE_LINE_BREAK = Pattern.compile("\\R");
     // The line ends that separate front matter lines; other Unicode breaks stay inside a line.
     private static final Pattern WORKFLOW_LINE_END = Pattern.compile("\r\n|\r|\n");
+    private static final LoadSettings YAML_SETTINGS =
+            LoadSettings.builder().setSchema(new CoreSchema()).build();
     private static final Splitter WORKFLOW_LINES = Splitter.on(WORKFLOW_LINE_END);
     // An explicit empty key, "?," in a flow sequence, becomes {"": null}: three nodes for two bytes. The
     // factor leaves headroom for denser forms. Aliases may add at most the alias limit on top, so
     // nested aliases that grow exponentially still fail the bound.
     private static final int MAX_NODES_PER_INPUT_BYTE = 4;
-    private static final ObjectMapper CANONICAL_JSON =
-            new ObjectMapper().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+    private static final ObjectMapper CANONICAL_JSON = JsonMapper.builder()
+            .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+            .build();
 
     private WorkflowLoaderInvariants() {}
 
@@ -132,10 +136,13 @@ public final class WorkflowLoaderInvariants {
         return OptionalInt.empty();
     }
 
-    /// Checks the YAML rules of `SPEC.md` section 5.2 against SnakeYAML's composer, a YAML reader
-    /// independent of the loader. It resolves aliases into shared nodes, keeps merge keys as keys
-    /// tagged `!!merge`, and keeps repeated keys, so each rule is visible in its node graph.
+    /// The Engine composer resolves aliases into shared nodes independently of Jackson's
+    /// event replay. Keep every mapping entry so duplicate keys and merge keys remain visible.
     private static void assertYamlRules(String frontMatter, LoadResult result) {
+        if (frontMatter.startsWith("\t") || frontMatter.contains("\n\t")) {
+            check(PARSE_ERROR_CODE.equals(result.failureCode()), "a leading tab is a parse error");
+            return;
+        }
         if (hasTrailingDocumentContent(frontMatter)) {
             check(result.definition() == null, "front matter with several documents is rejected");
             return;
@@ -171,9 +178,9 @@ public final class WorkflowLoaderInvariants {
         boolean documentStarted = false;
         boolean documentEnded = false;
         try {
-            var scanner = new ScannerImpl(new StreamReader(frontMatter), new LoaderOptions());
+            var scanner = new ScannerImpl(YAML_SETTINGS, new StreamReader(YAML_SETTINGS, frontMatter));
             while (!scanner.checkToken(Token.ID.StreamEnd)) {
-                Token.ID token = scanner.getToken().getTokenId();
+                Token.ID token = scanner.next().getTokenId();
                 if (documentEnded
                         || documentStarted && (token == Token.ID.DocumentStart || token == Token.ID.Directive)) {
                     return true;
@@ -184,22 +191,16 @@ public final class WorkflowLoaderInvariants {
                     documentStarted = true;
                 }
             }
-        } catch (YAMLException | IllegalArgumentException invalidYaml) {
+        } catch (YamlEngineException | IllegalArgumentException invalidYaml) {
             // SnakeYAML uses IllegalArgumentException for truncated or invalid Unicode escapes too.
             return documentEnded;
         }
         return false;
     }
 
-    /// Composes front matter with SnakeYAML, reading a scalar with the non-specific tag `!` as a
-    /// string the way YAML and the loader read it. SnakeYAML's composer resolves `! <<` like a plain
-    /// `<<`, which would make the oracle see a merge key where the loader correctly sees the string
-    /// key "<<".
+    /// Uses the workflow reader's YAML dialect while keeping composition independent of Jackson.
     public static @Nullable Node compose(String frontMatter) {
-        var options = new LoaderOptions();
-        Parser parser = new NonSpecificScalarsAsStrings(
-                new ParserImpl(new StreamReader(new StringReader(frontMatter)), options));
-        return new Composer(parser, new Resolver(), options).getSingleNode();
+        return new UnmergedComposer(frontMatter).getSingleNode().orElse(null);
     }
 
     /// Whether a node that SnakeYAML's composer built holds a merge key or a key repeated in one map,
@@ -362,40 +363,56 @@ public final class WorkflowLoaderInvariants {
             try {
                 return "definition " + definition.path() + " " + CANONICAL_JSON.writeValueAsString(definition.config())
                         + " " + definition.promptTemplate();
-            } catch (JsonProcessingException e) {
+            } catch (JacksonException e) {
                 throw new AssertionError("workflow config cannot be compared", e);
             }
         }
     }
 
-    private record NonSpecificScalarsAsStrings(Parser parser) implements Parser {
-        private static final String NON_SPECIFIC_TAG = "!";
-
-        @Override
-        public boolean checkEvent(Event.ID choice) {
-            return parser.checkEvent(choice);
+    private static final class UnmergedComposer extends Composer {
+        UnmergedComposer(String source) {
+            super(YAML_SETTINGS, new OracleParser(source));
         }
 
         @Override
-        public Event peekEvent() {
-            return asString(parser.peekEvent());
+        protected void composeMappingChildren(List<NodeTuple> children, MappingNode mapping) {
+            super.composeMappingChildren(children, mapping);
+            // Engine normally flattens merges at the end of a mapping. Keep their tagged keys.
+            mapping.setHasMergeTag(false);
+        }
+    }
+
+    private static final class OracleParser extends ParserImpl {
+        // The composer descends recursively. Keep the previous composer's depth limit.
+        private static final int MAX_DEPTH = 50;
+        private int depth;
+
+        OracleParser(String source) {
+            super(YAML_SETTINGS, new StreamReader(YAML_SETTINGS, source));
         }
 
         @Override
-        public Event getEvent() {
-            return asString(parser.getEvent());
-        }
-
-        private static Event asString(Event event) {
-            if (event instanceof ScalarEvent scalar && NON_SPECIFIC_TAG.equals(scalar.getTag())) {
+        public Event next() {
+            Event event = super.next();
+            if (event instanceof CollectionStartEvent) {
+                depth++;
+                if (depth > MAX_DEPTH) {
+                    throw new YamlEngineException("YAML exceeds the fuzz composer's depth limit");
+                }
+            } else if (event instanceof CollectionEndEvent) {
+                depth--;
+            }
+            // An explicit ! on << makes it a string key, even under the merge-aware core schema.
+            if (event instanceof ScalarEvent scalar
+                    && scalar.getTag().filter("!"::equals).isPresent()) {
                 return new ScalarEvent(
                         scalar.getAnchor(),
-                        Tag.STR.getValue(),
+                        Optional.of(Tag.STR.getValue()),
                         new ImplicitTuple(false, false),
                         scalar.getValue(),
+                        scalar.getScalarStyle(),
                         scalar.getStartMark(),
-                        scalar.getEndMark(),
-                        scalar.getScalarStyle());
+                        scalar.getEndMark());
             }
             return event;
         }

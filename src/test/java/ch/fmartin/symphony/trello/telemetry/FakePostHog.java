@@ -2,10 +2,6 @@ package ch.fmartin.symphony.trello.telemetry;
 
 import ch.fmartin.symphony.trello.TestHttpExchange;
 import ch.fmartin.symphony.trello.time.ApplicationClock;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.base.Splitter;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -27,6 +23,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /// An in-memory stand-in for the PostHog capture and management endpoints the erasure experiment
 /// uses. It models only what the safety tests need: profiles per distinct ID, events, queued
@@ -45,7 +46,7 @@ final class FakePostHog implements AutoCloseable {
     private static final int HTTP_NOT_FOUND = 404;
     private static final Duration STALE_ROW_AGE = Duration.ofDays(2);
     private static final Pattern IN_LIST = Pattern.compile("IN \\(([^)]*)\\)");
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
 
     /// How `delete_verified_at` is rendered on a completed status row.
     enum VerifiedAtMode {
@@ -157,12 +158,12 @@ final class FakePostHog implements AutoCloseable {
     private void capture(HttpExchange exchange) throws IOException {
         requests.add("capture");
         JsonNode body = JSON.readTree(exchange.getRequestBody().readAllBytes());
-        if (!TOKEN.equals(body.path("api_key").asText())) {
+        if (!TOKEN.equals(body.path("api_key").asString())) {
             TestHttpExchange.respond(exchange, HTTP_UNAUTHORIZED, "{\"type\":\"authentication_error\"}");
             return;
         }
         synchronized (this) {
-            String distinctId = body.path("distinct_id").asText();
+            String distinctId = body.path("distinct_id").asString();
             Person person = persons.get(distinctId);
             if (person == null || person.deleted) {
                 boolean reused = person != null;
@@ -180,10 +181,10 @@ final class FakePostHog implements AutoCloseable {
                 person.heal();
             }
             events.add(new Event(
-                    body.path("uuid").asText(),
+                    body.path("uuid").asString(),
                     distinctId,
                     person.uuid,
-                    body.path("timestamp").asText(),
+                    body.path("timestamp").asString(),
                     false));
         }
         TestHttpExchange.respond(exchange, HTTP_OK, "{\"status\":\"Ok\"}");
@@ -259,7 +260,7 @@ final class FakePostHog implements AutoCloseable {
     /// Mirrors PostHog: a reset finds the ID's current profile and repairs it; with no current
     /// profile (nothing captured since the deletion) it answers 202 and changes nothing.
     private void reset(HttpExchange exchange, JsonNode body) throws IOException {
-        String distinctId = body.path("distinct_id").asText();
+        String distinctId = body.path("distinct_id").asString();
         resetRequests.add(distinctId);
         Person person = persons.get(distinctId);
         if (person != null && !person.deleted && person.broken()) {
@@ -276,7 +277,7 @@ final class FakePostHog implements AutoCloseable {
         bulkDeleteCalls++;
         List<Person> found = new ArrayList<>();
         for (JsonNode id : body.path("distinct_ids")) {
-            Person person = persons.get(id.asText());
+            Person person = persons.get(id.asString());
             if (person != null && !person.deleted && !person.hiddenInApi) {
                 found.add(person);
             }
@@ -363,7 +364,7 @@ final class FakePostHog implements AutoCloseable {
             TestHttpExchange.respond(exchange, HTTP_OK, override);
             return;
         }
-        String hogql = body.path("query").path("query").asText();
+        String hogql = body.path("query").path("query").asString();
         ObjectNode response = JSON.createObjectNode();
         response.put("is_cached", staleQueries);
         ArrayNode results = response.putArray("results");

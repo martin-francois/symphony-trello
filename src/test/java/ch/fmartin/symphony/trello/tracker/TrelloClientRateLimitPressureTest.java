@@ -9,7 +9,6 @@ import static org.mockito.Mockito.when;
 
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -26,6 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Every Trello `429` response, retried or not, must reach the poll scheduler with the
 /// `Retry-After` deadline the client parsed.
@@ -35,7 +35,7 @@ final class TrelloClientRateLimitPressureTest {
     private static final Duration WRITE_RETRY_AFTER = Duration.ofSeconds(12);
     private static final Duration RETRY_AFTER_ABOVE_MAX_WAIT = RateLimitPressure.MAX_WAIT.multipliedBy(4);
 
-    private final TrelloClient client = new TrelloClient(new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
+    private final TrelloClient client = new TrelloClient(new JsonMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
     private FakeTrelloServer trello;
 
     @TempDir
@@ -81,8 +81,8 @@ final class TrelloClientRateLimitPressureTest {
 
         // when
         TrelloException failure = catchThrowableOfType(
-                () -> client.addUrlAttachment(config(0), "write-card", "https://example.invalid/pr/1", "PR"),
-                TrelloException.class);
+                TrelloException.class,
+                () -> client.addUrlAttachment(config(0), "write-card", "https://example.invalid/pr/1", "PR"));
 
         // then
         assertThat(failure.code()).isEqualTo("trello_api_rate_limited");
@@ -96,7 +96,7 @@ final class TrelloClientRateLimitPressureTest {
         Duration clockAdvanceBetweenReads = Duration.ofSeconds(1);
         Clock advancingClock = mock();
         when(advancingClock.instant()).thenReturn(NOW, NOW.plus(clockAdvanceBetweenReads));
-        var observedClient = new TrelloClient(new ObjectMapper(), advancingClock);
+        var observedClient = new TrelloClient(new JsonMapper(), advancingClock);
         Instant retryDeadline = NOW.plus(WRITE_RETRY_AFTER);
         trello.on(BOARD_ROUTE, exchange -> {
             exchange.getResponseHeaders()
@@ -108,7 +108,7 @@ final class TrelloClientRateLimitPressureTest {
 
         // when
         TrelloException failure =
-                catchThrowableOfType(() -> observedClient.resolveBoardId(config(0)), TrelloException.class);
+                catchThrowableOfType(TrelloException.class, () -> observedClient.resolveBoardId(config(0)));
 
         // then
         assertThat(failure.code()).isEqualTo("trello_api_rate_limited");
@@ -123,7 +123,7 @@ final class TrelloClientRateLimitPressureTest {
         trello.on(BOARD_ROUTE, exchange -> rateLimited(exchange, RETRY_AFTER_ABOVE_MAX_WAIT));
 
         // when
-        TrelloException failure = catchThrowableOfType(() -> client.resolveBoardId(config(0)), TrelloException.class);
+        TrelloException failure = catchThrowableOfType(TrelloException.class, () -> client.resolveBoardId(config(0)));
 
         // then
         assertThat(failure.code()).isEqualTo("trello_api_rate_limited");

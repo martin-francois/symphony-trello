@@ -18,10 +18,6 @@ import ch.fmartin.symphony.trello.workflow.CodexSandboxPolicy;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import ch.fmartin.symphony.trello.workflow.WorkflowException;
 import ch.fmartin.symphony.trello.workflow.WorkflowFrontMatterYaml;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -37,10 +33,15 @@ import java.util.SequencedMap;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLFactory;
+import tools.jackson.dataformat.yaml.YAMLMapper;
+import tools.jackson.dataformat.yaml.YAMLWriteFeature;
 
 final class WorkflowConfigEditor {
-    private static final ObjectMapper YAML = new ObjectMapper(YAMLFactory.builder()
-            .disable(YAMLGenerator.Feature.WRITE_DOC_START_MARKER)
+    private static final ObjectMapper YAML = new YAMLMapper(YAMLFactory.builder()
+            .disable(YAMLWriteFeature.WRITE_DOC_START_MARKER)
             .build());
     private static final Pattern FRONT_MATTER =
             Pattern.compile("\\A---\\R(?<yaml>.*?)\\R---\\R(?<body>.*)\\z", Pattern.DOTALL);
@@ -84,7 +85,7 @@ final class WorkflowConfigEditor {
                         + DisplayNames.quotedName(board.boardName()) + ": overlapping tracker list roles");
             }
             return WorkflowValidation.valid();
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             return WorkflowValidation.warn(SetupFailureCauses.withCause(unusableWorkflowFile(board), e));
         } catch (TrelloBoardSetupException e) {
             return WorkflowValidation.warn(SetupFailureCauses.withSetupFailure(unusableWorkflowFile(board), e));
@@ -152,7 +153,7 @@ final class WorkflowConfigEditor {
         SequencedMap<String, Object> yaml;
         try {
             yaml = parseYaml(read(workflowPath));
-        } catch (IOException | TrelloBoardSetupException ignored) {
+        } catch (IOException | JacksonException | TrelloBoardSetupException ignored) {
             // An unreadable file or invalid front matter is already reported by the workflow
             // summary; probing falls back to the manifest port like a missing setting.
             return WorkflowServerPortClassification.unreadable();
@@ -167,7 +168,7 @@ final class WorkflowConfigEditor {
     Optional<String> boardId(Path workflowPath, Function<String, Optional<String>> environmentResolver) {
         try {
             return boardId(parseYaml(read(workflowPath)), environmentResolver);
-        } catch (IOException | TrelloBoardSetupException ignored) {
+        } catch (IOException | JacksonException | TrelloBoardSetupException ignored) {
             return Optional.empty();
         }
     }
@@ -181,7 +182,7 @@ final class WorkflowConfigEditor {
         SequencedMap<String, Object> yaml;
         try {
             yaml = parseYaml(read(workflowPath));
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             throw workflowReadFailure(e);
         } catch (TrelloBoardSetupException e) {
             // This method only runs on the start launch path, which reports every
@@ -229,7 +230,7 @@ final class WorkflowConfigEditor {
             }
             return Optional.of(new TrackerCredentialReferences(
                     optionalString(tracker.get("api_key")), optionalString(tracker.get("api_token"))));
-        } catch (IOException | TrelloBoardSetupException ignored) {
+        } catch (IOException | JacksonException | TrelloBoardSetupException ignored) {
             return Optional.empty();
         }
     }
@@ -346,7 +347,7 @@ final class WorkflowConfigEditor {
             EffectiveConfig config = new ConfigResolver(environmentResolver).resolve(workflow);
             validateStartEnvironmentReferences(yaml, environmentResolver, validateServerPort);
             return config;
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             throw invalidWorkflowForLaunch(
                     new TrelloBoardSetupException(
                             "setup_workflow_yaml_invalid", "Workflow front matter is invalid YAML.", e),
@@ -377,7 +378,7 @@ final class WorkflowConfigEditor {
     private ReadWorkflow readWorkflowForLaunch(Path workflowPath) {
         try {
             return readWorkflow(workflowPath);
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             throw invalidWorkflowForLaunch(workflowReadFailure(e));
         } catch (TrelloBoardSetupException e) {
             throw invalidWorkflowForLaunch(e);
@@ -392,7 +393,7 @@ final class WorkflowConfigEditor {
         }
     }
 
-    private static TrelloBoardSetupException workflowReadFailure(IOException cause) {
+    private static TrelloBoardSetupException workflowReadFailure(Exception cause) {
         return SetupFailureCauses.setupFailure(
                 "setup_workflow_read_failed", "Workflow file cannot be read before worker start.", cause);
     }
@@ -723,7 +724,7 @@ final class WorkflowConfigEditor {
         SequencedMap<String, Object> previous;
         try {
             previous = parseYaml(FrontMatter.parse(content));
-        } catch (JsonProcessingException | TrelloBoardSetupException ignored) {
+        } catch (JacksonException | TrelloBoardSetupException ignored) {
             // Explicit regeneration can replace malformed workflows; no settings can be recovered safely.
             return generated;
         }

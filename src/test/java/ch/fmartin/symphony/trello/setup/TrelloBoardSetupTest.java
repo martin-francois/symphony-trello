@@ -35,7 +35,6 @@ import ch.fmartin.symphony.trello.testsupport.TestFileContents;
 import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
@@ -62,6 +61,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.databind.json.JsonMapper;
 
 final class TrelloBoardSetupTest {
     private static final String GENERATED_GITHUB_SECTION =
@@ -100,7 +100,7 @@ final class TrelloBoardSetupTest {
         trello = new FakeTrelloServer();
         // Port-selection must not depend on the host's real port occupancy (live workers can
         // hold 18080+), so the fixture fakes every loopback port as free.
-        setup = new TrelloBoardSetup(new ObjectMapper()).withPortProbe(port -> false);
+        setup = new TrelloBoardSetup(new JsonMapper()).withPortProbe(port -> false);
         workspaceResponse.set(workspacesJson(
                 workspaceJson("workspace-1", "symphony-automation", "Symphony Automation", "symphony-automation")));
         boardListsResponse.set(listsJson(
@@ -1480,7 +1480,7 @@ final class TrelloBoardSetupTest {
                         .replace("allow_comments: true", "allow_comments: false"));
         WorkflowDefinition definition = new WorkflowLoader().load(workflow);
         EffectiveConfig config = resolve(workflow);
-        var json = new ObjectMapper();
+        var json = new JsonMapper();
         var handler = new TrelloHandoffToolHandler(json, new TrelloClient(json));
         Card card = TestCards.card("card-1", "TRELLO-no-evidence", "In Progress");
 
@@ -1493,7 +1493,7 @@ final class TrelloBoardSetupTest {
 
         // then
         assertThat(config.trelloTools().allowedMoveListNames()).contains("human review", "done");
-        assertThat(tools).extracting(tool -> tool.path("name").asText()).containsExactly("trello_move_current_card");
+        assertThat(tools).extracting(tool -> tool.path("name").asString()).containsExactly("trello_move_current_card");
         assertThat(markdownSection(prompt, GITHUB_ISSUE_ASSIGNMENT_HEADING))
                 .containsIgnoringWhitespaces(
                         "When the recheck tool is advertised, first complete its initial `checking` call successfully.",
@@ -1727,7 +1727,7 @@ final class TrelloBoardSetupTest {
         // given
         Path workflow = tempDir.resolve("unsupported-codex-model-fields.md");
         var setupWithoutFirstClassFields = new TrelloBoardSetup(
-                new ObjectMapper(), TrelloBoardSetup.CodexModelDefaults.unsupportedFirstClassFields());
+                new JsonMapper(), TrelloBoardSetup.CodexModelDefaults.unsupportedFirstClassFields());
 
         // when
         setupWithoutFirstClassFields.createRecommendedBoard(new TrelloBoardSetup.NewBoardRequest(
@@ -1852,7 +1852,7 @@ final class TrelloBoardSetupTest {
         var catalog = new CodexModelSelectionDefaults(
                 new TrelloBoardSetup.CodexModelDefaults("gpt-5.5", "medium"),
                 Map.of("gpt-5.5", "medium", "gpt-new", "high"));
-        TrelloBoardSetup setupWithModelOverride = new TrelloBoardSetup(new ObjectMapper(), catalog)
+        TrelloBoardSetup setupWithModelOverride = new TrelloBoardSetup(new JsonMapper(), catalog)
                 .withCodexModelOverrides(catalog, Optional.of("gpt-new"), Optional.empty());
 
         // when
@@ -1886,7 +1886,7 @@ final class TrelloBoardSetupTest {
                   model: "gpt-existing"
                 """);
         var resolutions = new AtomicInteger();
-        var catalogBackedSetup = new TrelloBoardSetup(new ObjectMapper(), () -> {
+        var catalogBackedSetup = new TrelloBoardSetup(new JsonMapper(), () -> {
             resolutions.incrementAndGet();
             return new CodexModelSelectionDefaults(
                     new TrelloBoardSetup.CodexModelDefaults("gpt-5.5", "medium"),
@@ -2442,7 +2442,7 @@ final class TrelloBoardSetupTest {
     void newBoardRejectsRequestedServerPortAlreadyListeningBeforeTrelloRequest() throws IOException {
         // given
         // This test binds its own listener, so it uses the real port probe on a port it owns.
-        var probingSetup = new TrelloBoardSetup(new ObjectMapper());
+        var probingSetup = new TrelloBoardSetup(new JsonMapper());
         Path workflow = tempDir.resolve("WORKFLOW.md");
         HttpServer listeningServer = startLoopbackServer();
         int listeningPort = listeningServer.getAddress().getPort();
@@ -2482,7 +2482,7 @@ final class TrelloBoardSetupTest {
     void importBoardRejectsRequestedServerPortAlreadyListeningBeforeTrelloRequest() throws IOException {
         // given
         // This test binds its own listener, so it uses the real port probe on a port it owns.
-        var probingSetup = new TrelloBoardSetup(new ObjectMapper());
+        var probingSetup = new TrelloBoardSetup(new JsonMapper());
         Path workflow = tempDir.resolve("WORKFLOW.md");
         HttpServer listeningServer = startLoopbackServer();
         int listeningPort = listeningServer.getAddress().getPort();
@@ -2670,7 +2670,7 @@ final class TrelloBoardSetupTest {
         // Deterministically simulates live workers occupying the first ports of the managed
         // range, which previously made these tests depend on real host port occupancy.
         TrelloBoardSetup probedSetup =
-                new TrelloBoardSetup(new ObjectMapper()).withPortProbe(port -> port >= 18080 && port <= 18082);
+                new TrelloBoardSetup(new JsonMapper()).withPortProbe(port -> port >= 18080 && port <= 18082);
         Path workflow = tempDir.resolve("WORKFLOW.md");
 
         // when
@@ -3134,7 +3134,7 @@ final class TrelloBoardSetupTest {
     void forceNewBoardDoesNotPreserveExistingServerPortWhenItIsAlreadyListening() throws IOException {
         // given
         // This test binds its own listener, so it uses the real port probe on a port it owns.
-        var probingSetup = new TrelloBoardSetup(new ObjectMapper());
+        var probingSetup = new TrelloBoardSetup(new JsonMapper());
         Path workflow = tempDir.resolve("WORKFLOW.md");
         HttpServer listeningServer = startLoopbackServer();
         int listeningPort = listeningServer.getAddress().getPort();
@@ -3830,7 +3830,7 @@ final class TrelloBoardSetupTest {
 
     private void forceRegenerateExistingWorkflow(Path workflow) {
         var setupWithNewDefaults =
-                new TrelloBoardSetup(new ObjectMapper(), new TrelloBoardSetup.CodexModelDefaults("gpt-new", "medium"));
+                new TrelloBoardSetup(new JsonMapper(), new TrelloBoardSetup.CodexModelDefaults("gpt-new", "medium"));
         setupWithNewDefaults.importExistingBoard(new TrelloBoardSetup.ImportBoardRequest(
                 endpoint(),
                 new TrelloBoardSetup.TrelloCredentials("key", "token"),

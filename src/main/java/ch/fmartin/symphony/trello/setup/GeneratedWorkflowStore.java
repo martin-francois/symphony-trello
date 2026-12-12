@@ -1,11 +1,6 @@
 package ch.fmartin.symphony.trello.setup;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -16,6 +11,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /// Version provenance for generated workflow bodies (ADR 0095). The store keeps one record per
 /// workflow path: the latest body that Symphony generated, migrated, or confirmed as current for that
@@ -148,7 +148,11 @@ final class GeneratedWorkflowStore {
     }
 
     private List<GeneratedWorkflowRecord> records(ObjectNode document) throws IOException {
-        return json.treeToValue(document, StoredRecords.class).workflows();
+        try {
+            return json.treeToValue(document, StoredRecords.class).workflows();
+        } catch (JacksonException e) {
+            throw new IOException("cannot read generated workflow records", e);
+        }
     }
 
     private ObjectNode load() throws IOException {
@@ -169,7 +173,7 @@ final class GeneratedWorkflowStore {
                                 + "Keep the original backup and separate any provenance fields; no files were changed.");
             }
             return object;
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IOException("cannot read generated workflow store: expected valid JSON", e);
         }
     }

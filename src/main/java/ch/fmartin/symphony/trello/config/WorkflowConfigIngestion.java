@@ -2,7 +2,6 @@ package ch.fmartin.symphony.trello.config;
 
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import ch.fmartin.symphony.trello.workflow.WorkflowFrontMatterYaml;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -10,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.IntPredicate;
+import tools.jackson.core.JacksonException;
 
 public final class WorkflowConfigIngestion {
     public static final int MIN_LOCAL_SERVER_PORT = 0;
@@ -40,7 +40,7 @@ public final class WorkflowConfigIngestion {
             Map<String, Object> parsed = WorkflowFrontMatterYaml.readMap(frontMatter);
             return Optional.of(
                     collect(parsed == null ? Map.of() : parsed, environmentResolver, unresolvedEnvironmentPolicy));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return Optional.empty();
         }
     }

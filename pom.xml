@@ -73,7 +73,7 @@
     <jazzer.version>0.30.0</jazzer.version>
     <jreleaser.version>1.27.0</jreleaser.version>
     <jspecify.version>1.0.1</jspecify.version>
-    <json-schema-validator.version>2.0.8</json-schema-validator.version>
+    <json-schema-validator.version>3.0.9</json-schema-validator.version>
     <maven-central.staging-directory>${project.build.directory}/staging-deploy</maven-central.staging-directory>
     <rewrite-maven-plugin.version>6.46.1</rewrite-maven-plugin.version>
     <rewrite-maven.version>8.90.4</rewrite-maven.version>
@@ -128,8 +128,12 @@
       <version>${pebble.version}</version>
     </dependency>
     <dependency>
-      <groupId>com.fasterxml.jackson.dataformat</groupId>
+      <groupId>tools.jackson.dataformat</groupId>
       <artifactId>jackson-dataformat-yaml</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.snakeyaml</groupId>
+      <artifactId>snakeyaml-engine</artifactId>
     </dependency>
     <dependency>
       <groupId>org.yaml</groupId>

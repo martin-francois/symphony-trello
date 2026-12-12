@@ -11,7 +11,6 @@ import ch.fmartin.symphony.trello.config.ConfigResolver;
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.tracker.FakeTrelloCommentBoard.FakeCard;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,13 +22,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Covers how often the candidate poll reads comment actions to keep the managed prerequisite
 /// status comment truthful, across several poll ticks against a stateful fake board.
 final class TrelloClientPrerequisiteStatusLookupTest {
     private static final String STALE_WAITING_STATUS = TrelloClient.WAITING_COMMENT_MARKER + "\n\nOld waiting text";
 
-    private final TrelloClient client = new TrelloClient(new ObjectMapper());
+    private final TrelloClient client = new TrelloClient(new JsonMapper());
     private FakeTrelloCommentBoard board;
     private EffectiveConfig config;
 

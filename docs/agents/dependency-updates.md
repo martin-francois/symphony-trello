@@ -114,12 +114,10 @@ requirements.
   PR states the verdict, that it compared with `main`, and that no agent merged past a re-upload
   verdict or asked for an upload after a keep verdict. See
   [ADR 0133](../adr/0133-re-upload-the-readme-video-only-after-a-visible-change.md).
-- `com.networknt:json-schema-validator` stays on 2.x through a Renovate `allowedVersions` hold,
-  because 3.x requires Jackson 3 and Quarkus 3 runs on Jackson 2. The script test `Renovate holds
-  json-schema-validator on 2.x while Quarkus is on Jackson 2` fails once Quarkus reaches 4; then
-  remove the hold and follow
-  [GitHub issue #1119](https://github.com/martin-francois/symphony-trello/issues/1119). See
-  [ADR 0088](../adr/0088-validate-dynamic-tool-arguments-with-json-schema.md).
+- Keep Quarkus BOM, Maven plugin and `com.networknt:json-schema-validator` major upgrades in one
+  Renovate group. The handler passes Jackson nodes from Quarkus to the validator. Both must use
+  the same Jackson API. Review the migration guide and run the tool argument and YAML tests
+  before merging. See [ADR 0088](../adr/0088-validate-dynamic-tool-arguments-with-json-schema.md).
 - Error Prone stays below 2.51 through a Renovate `allowedVersions` hold, because Picnic
   error-prone-support 0.30.0 loads a class that Error Prone 2.51 removed and the build no longer
   compiles. The script test `Renovate holds Error Prone below 2.51 while Picnic error-prone-support

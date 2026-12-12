@@ -3,9 +3,6 @@ package ch.fmartin.symphony.trello;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.fmartin.symphony.trello.repository.CodexReviewPrompt;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,12 +12,16 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 final class CodexSkillStructureTest {
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private static final Path SKILLS_ROOT = Path.of(".codex", "skills");
 
-    private final ObjectMapper yaml = new ObjectMapper(new YAMLFactory());
+    private final ObjectMapper yaml = new YAMLMapper();
 
     @Test
     void repositoryLocalSkillsHaveValidFrontMatterAndMatchingNames() throws IOException {
@@ -354,7 +355,7 @@ final class CodexSkillStructureTest {
                     string(frontMatter.get("name")),
                     string(frontMatter.get("description")),
                     body);
-        } catch (IOException e) {
+        } catch (JacksonException | IOException e) {
             throw new AssertionError("Could not read skill file " + file, e);
         }
     }

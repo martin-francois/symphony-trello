@@ -24,7 +24,6 @@ import ch.fmartin.symphony.trello.domain.Card;
 import ch.fmartin.symphony.trello.testsupport.MutableClock;
 import ch.fmartin.symphony.trello.tracker.RateLimitPressure;
 import ch.fmartin.symphony.trello.workflow.WorkflowException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -53,6 +52,7 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.databind.json.JsonMapper;
 
 final class SymphonyOrchestratorTest {
     @TempDir
@@ -1158,7 +1158,7 @@ final class SymphonyOrchestratorTest {
                                     "turn-1",
                                     "first turn usage",
                                     Map.of("input_tokens", 10L, "output_tokens", 3L, "total_tokens", 13L),
-                                    new ObjectMapper().createObjectNode()));
+                                    new JsonMapper().createObjectNode()));
                     request.listener()
                             .onEvent(new AgentEvent(
                                     "thread/tokenUsage/updated",
@@ -1169,7 +1169,7 @@ final class SymphonyOrchestratorTest {
                                     "turn-2",
                                     "second turn usage",
                                     Map.of("input_tokens", 14L, "output_tokens", 5L, "total_tokens", 19L),
-                                    new ObjectMapper().createObjectNode()));
+                                    new JsonMapper().createObjectNode()));
                     return AgentRunResult.ok();
                 })
                 .when(runner)
@@ -1209,7 +1209,7 @@ final class SymphonyOrchestratorTest {
                                     "turn-1",
                                     null,
                                     Map.of(),
-                                    new ObjectMapper().createObjectNode()));
+                                    new JsonMapper().createObjectNode()));
                     request.listener()
                             .onEvent(new AgentEvent(
                                     "session_continued",
@@ -1220,7 +1220,7 @@ final class SymphonyOrchestratorTest {
                                     "turn-2",
                                     null,
                                     Map.of(),
-                                    new ObjectMapper().createObjectNode()));
+                                    new JsonMapper().createObjectNode()));
                     eventsEmitted.countDown();
                     releaseWorker.await(5, TimeUnit.SECONDS);
                     return AgentRunResult.ok();
@@ -1262,7 +1262,7 @@ final class SymphonyOrchestratorTest {
                                     "turn-1",
                                     "started",
                                     Map.of("input_tokens", 10L, "output_tokens", 3L, "total_tokens", 13L),
-                                    new ObjectMapper().createObjectNode()));
+                                    new JsonMapper().createObjectNode()));
                     return AgentRunResult.fail("boom");
                 })
                 .when(runner)
@@ -1311,7 +1311,7 @@ final class SymphonyOrchestratorTest {
                                         "turn-1",
                                         "message-" + index,
                                         Map.of(),
-                                        new ObjectMapper().createObjectNode()));
+                                        new JsonMapper().createObjectNode()));
                     }
                     return AgentRunResult.fail("boom");
                 })

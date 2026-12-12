@@ -1,6 +1,5 @@
 package ch.fmartin.symphony.trello.telemetry;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +9,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Append-only, sanitized record of what the experiment observed: one JSON line per step with the
 /// UTC time, the phase, bounded response fields, and an assertion status. Every string passes the
@@ -17,7 +19,7 @@ import java.util.function.Supplier;
 final class EvidenceLog {
     static final String FILE_NAME = "evidence.jsonl";
     static final String REDACTED = "[redacted]";
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
 
     private final Path file;
     private final Clock clock;
@@ -49,7 +51,7 @@ final class EvidenceLog {
         try {
             Files.writeString(
                     file, JSON.writeValueAsString(line) + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        } catch (IOException exception) {
+        } catch (JacksonException | IOException exception) {
             throw new IllegalStateException("evidence not written: " + file.getFileName(), exception);
         }
     }

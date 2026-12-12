@@ -8,8 +8,6 @@ import ch.fmartin.symphony.trello.telemetry.TelemetryEnvironment;
 import ch.fmartin.symphony.trello.telemetry.TelemetryStateStore;
 import ch.fmartin.symphony.trello.testsupport.SetupRunResult;
 import ch.fmartin.symphony.trello.testsupport.TestEnv;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,11 +17,14 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Guided setup shows the usage-reporting notice before the Trello work and counts the first
 /// successful creation, but only inside an installed context that is not disabled.
 final class LocalSetupTelemetryTest extends LocalSetupFixtureSupport {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
 
     private Path stateDir;
 
@@ -52,7 +53,7 @@ final class LocalSetupTelemetryTest extends LocalSetupFixtureSupport {
                         "Board connected:");
         assertThat(state.get("board_creations_total").asLong()).isOne();
         assertThat(state.get("board_imports_total").asLong()).isZero();
-        assertThat(state.get("installation_id").isTextual())
+        assertThat(state.get("installation_id").isString())
                 .as("the installation is registered")
                 .isTrue();
     }

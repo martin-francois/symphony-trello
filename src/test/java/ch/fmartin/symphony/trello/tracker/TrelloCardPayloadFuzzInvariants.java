@@ -5,11 +5,6 @@ import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.domain.Card;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import com.code_intelligence.jazzer.api.FuzzedDataProvider;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -17,6 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Maps one fuzzed Trello card payload through [TrelloClient#normalize] and checks the mapping contract.
 /// The standalone `TrelloCardPayloadFuzzer` and the JUnit `TrelloCardPayloadFuzzTest` share this class,
@@ -43,9 +42,7 @@ public final class TrelloCardPayloadFuzzInvariants {
     private static final TypeReference<Map<String, Object>> CARD_PAYLOAD = new TypeReference<>() {};
     // Standalone fuzzers run without Quarkus, so this copies the parsing settings of the ObjectMapper
     // Quarkus injects into TrelloClient. TrelloCardPayloadFuzzJsonParityTest fails if the two drift apart.
-    static final ObjectMapper JSON = JsonMapper.builder()
-            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-            .build();
+    static final ObjectMapper JSON = JsonMapper.builder().build();
     // Fuzz inputs must not depend on process variables or read local dotenv files.
     private static final ConfigResolver CONFIG_RESOLVER = new ConfigResolver(ignored -> Optional.empty());
 
@@ -58,7 +55,7 @@ public final class TrelloCardPayloadFuzzInvariants {
         Map<String, Object> payload;
         try {
             payload = JSON.readValue(body, CARD_PAYLOAD);
-        } catch (IOException notACardObject) {
+        } catch (JacksonException notACardObject) {
             // TrelloClient reports a body Jackson cannot read as a map as trello_api_request before
             // mapping starts, so it is outside this target.
             return MappingResult.NOT_MAPPED;

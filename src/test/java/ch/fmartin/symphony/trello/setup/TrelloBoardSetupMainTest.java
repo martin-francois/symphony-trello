@@ -40,7 +40,6 @@ import ch.fmartin.symphony.trello.testsupport.TestEnv;
 import ch.fmartin.symphony.trello.testsupport.TestFileContents;
 import ch.fmartin.symphony.trello.testsupport.TestWorkflows;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -77,6 +76,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.json.JsonMapper;
 
 final class TrelloBoardSetupMainTest {
     private static final String PRIVATE_WORKER_PID_FILE = "/home/private-user/.local/state/symphony-trello/board.pid";
@@ -2790,8 +2790,7 @@ final class TrelloBoardSetupMainTest {
         when(workerManager.canStopRunningWorker(any(LocalWorkerPaths.class), eq(previousBoard)))
                 .thenReturn(true);
         var boardSetup = new TrelloBoardSetup(
-                new ObjectMapper(),
-                () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
+                new JsonMapper(), () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
 
         // when
         CliRunResult result;
@@ -2977,7 +2976,7 @@ final class TrelloBoardSetupMainTest {
 
     private CliRunResult runReservedManifestSetup(ReservedManifestFixture fixture, String command, Path manifest) {
         var boardSetup = new TrelloBoardSetup(
-                        new ObjectMapper(),
+                        new JsonMapper(),
                         () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()))
                 .withPortProbe(ignoredPort -> false);
         return runCli(
@@ -3844,8 +3843,7 @@ final class TrelloBoardSetupMainTest {
                 .save(new ConnectedBoardManifest(List.of(previousBoard)));
         LocalWorkerManager workerManager = mock();
         var boardSetup = new TrelloBoardSetup(
-                new ObjectMapper(),
-                () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
+                new JsonMapper(), () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
 
         // when
         CliRunResult result = runCli(
@@ -7197,7 +7195,7 @@ final class TrelloBoardSetupMainTest {
                         """
                         {"workflowPath":%s,"boardId":"board-conflict","configuredBoardId":"board-conflict","pid":4242}
                         """
-                                .formatted(new ObjectMapper().writeValueAsString(runningWorkflow.toString()))));
+                                .formatted(new JsonMapper().writeValueAsString(runningWorkflow.toString()))));
 
         // when
         CliRunResult result;
@@ -7598,7 +7596,7 @@ final class TrelloBoardSetupMainTest {
 
     private CliRunResult runCliWithNoBusyPorts(String... args) {
         TrelloBoardSetup setup = new TrelloBoardSetup(
-                        new ObjectMapper(),
+                        new JsonMapper(),
                         () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()))
                 .withPortProbe(ignoredPort -> false);
         return runCli(setup, new LocalWorkerManager(Map.of()), args);
@@ -7748,8 +7746,7 @@ final class TrelloBoardSetupMainTest {
         var stdout = new ByteArrayOutputStream();
         var stderr = new ByteArrayOutputStream();
         var setup = new TrelloBoardSetup(
-                new ObjectMapper(),
-                () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
+                new JsonMapper(), () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
         var workerManager = new LocalWorkerManager(environment);
         int exitCode = TrelloBoardSetupMain.run(
                 args,
@@ -7795,7 +7792,7 @@ final class TrelloBoardSetupMainTest {
         args = withIsolatedDirectCredentialEnv(args);
         var stdout = new ByteArrayOutputStream();
         var stderr = new ByteArrayOutputStream();
-        var setup = new TrelloBoardSetup(new ObjectMapper(), codexModelSelectionDefaults);
+        var setup = new TrelloBoardSetup(new JsonMapper(), codexModelSelectionDefaults);
         int exitCode = TrelloBoardSetupMain.run(
                 args,
                 new TrelloBoardSetupService(setup),
@@ -8119,8 +8116,7 @@ final class TrelloBoardSetupMainTest {
 
     private CliRunResult runForcedImportBoard(ReplacedRunningWorkerFixture fixture) throws Exception {
         var boardSetup = new TrelloBoardSetup(
-                new ObjectMapper(),
-                () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
+                new JsonMapper(), () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
         return runCli(
                 boardSetup,
                 fixture.workerManager(),

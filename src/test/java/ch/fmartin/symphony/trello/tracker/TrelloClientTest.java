@@ -18,7 +18,6 @@ import ch.fmartin.symphony.trello.config.EnvironmentSources;
 import ch.fmartin.symphony.trello.domain.Card;
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Splitter;
 import java.math.BigDecimal;
 import java.net.URLDecoder;
@@ -47,6 +46,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 final class TrelloClientTest {
     private static final String TRELLO_CARD_URL_PREFIX = "https://trello.com/c/";
@@ -253,7 +254,7 @@ final class TrelloClientTest {
                 exchange.getResponseHeaders().add("Location", other.endpoint() + "/boards/input");
                 respond(exchange, 302, "");
             });
-            var client = new TrelloClient(new ObjectMapper());
+            var client = new TrelloClient(new JsonMapper());
             var config = config("input", Map.of("active_states", List.of("Todo")));
 
             // when
@@ -298,7 +299,7 @@ final class TrelloClientTest {
                                 List.of("Todo"))),
                 "");
         var config = new ConfigResolver(environment).resolve(workflow).withResolvedBoardId("board-1");
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
 
         // when
         List<Card> cards = client.fetchCandidateCards(config);
@@ -312,7 +313,7 @@ final class TrelloClientTest {
     @Test
     void fetchesCandidatesWithOAuthHeaderAndNormalizesPriorityAndIdentifiers() {
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("input", Map.of("active_states", List.of("Todo")));
 
         // when
@@ -337,7 +338,7 @@ final class TrelloClientTest {
     @Test
     void fetchesTerminalCardsFromTerminalListsArchivedCardsAndArchivedListsWithoutDuplicates() {
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("terminal-input", Map.of());
 
         // when
@@ -356,7 +357,7 @@ final class TrelloClientTest {
         // production behavior under test; muting shared logger categories would be JVM-global
         // state and is unsafe with parallel test execution.
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("lookup-input", Map.of());
 
         // when
@@ -392,7 +393,7 @@ final class TrelloClientTest {
     void idShortIsParsedAsWholeNumberOrRejectedAsMalformedPayload(
             String scenario, Integer expectedIdShort, String description) {
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("lookup-input", Map.of());
         String cardId = "idshort-probe-" + scenario;
 
@@ -425,7 +426,7 @@ final class TrelloClientTest {
     void nullResponseBodyFailsOnlyThatCardInStateLookup() {
         // given
         trello.on("/1/cards/null-body", exchange -> respond(exchange, "null"));
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
 
         // when
         var results = client.fetchCardStatesByIds(config("lookup-input", Map.of()), List.of("null-body", "card-found"));
@@ -441,7 +442,7 @@ final class TrelloClientTest {
     void nullResponseBodyFailsWorkpadLookup() {
         // given
         trello.on("/1/cards/null-body", exchange -> respond(exchange, "null"));
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
 
         // when
         var result = client.fetchCardStateForWorkpad(config("lookup-input", Map.of()), "null-body");
@@ -457,7 +458,7 @@ final class TrelloClientTest {
         // given
         trello.remove(path);
         trello.on(path, exchange -> respond(exchange, payload));
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
 
         // when
         Throwable failure = catchThrowable(() -> client.fetchCandidateCards(config("input", Map.of())));
@@ -485,7 +486,7 @@ final class TrelloClientTest {
     @ParameterizedTest
     void malformedCardFieldFailsOnlyThatCardInStateLookup(MalformedCardField field) {
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("lookup-input", Map.of());
         String malformedCardId = field.cardId();
 
@@ -503,7 +504,7 @@ final class TrelloClientTest {
     @ParameterizedTest
     void malformedCardFieldFailsWorkpadLookup(MalformedCardField field) {
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("lookup-input", Map.of());
 
         // when
@@ -517,7 +518,7 @@ final class TrelloClientTest {
     @Test
     void fetchCardStateForWorkpadRequestsDeepCommentWindowAndActionIds() {
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("lookup-input", Map.of());
 
         // when
@@ -537,7 +538,7 @@ final class TrelloClientTest {
     @Test
     void fetchCardStatesByIdsDoesNotFetchOlderWorkpadDuringStateRefresh() {
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("lookup-input", Map.of());
 
         // when
@@ -560,7 +561,7 @@ final class TrelloClientTest {
     @Test
     void fetchCardStatesForPromptByIdsIncludesOlderWorkpadWithoutExpandingRecentComments() {
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("lookup-input", Map.of());
 
         // when
@@ -587,7 +588,7 @@ final class TrelloClientTest {
         // client log its operator guidance; muting shared logger categories would be JVM-global
         // state and is unsafe with parallel test execution.
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("lookup-input", Map.of("max_api_retries", 0));
 
         // when
@@ -638,7 +639,7 @@ final class TrelloClientTest {
                     """
                             .formatted(cardUrl("CTXATT1"), cardUrl("CTXATT1")));
         });
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("lookup-input", Map.of("blocker_enforced_states", List.of()));
 
         // when
@@ -702,7 +703,7 @@ final class TrelloClientTest {
                     """
                             .formatted(cardUrl("CTXSHARED"), cardUrl("CTXSHARED")));
         });
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("lookup-input", Map.of("blocker_enforced_states", List.of()));
 
         // when
@@ -726,7 +727,7 @@ final class TrelloClientTest {
     @ValueSource(strings = {"title", "description", "comment", "checklist", "attachment-name", "attachment-url"})
     void fetchCardStatesForPromptByIdsKeepsEachReferencesSourceLine(String source) throws Exception {
         // given
-        var mapper = new ObjectMapper();
+        var mapper = new JsonMapper();
         String firstLine = "See [first](" + cardUrl("SYNTH101") + ") for background.";
         String secondLine = "Also see " + cardUrl("SYNTH102") + ".";
         String text = firstLine + "\n" + secondLine + "\nAgain: " + cardUrl("SYNTH101");
@@ -753,7 +754,7 @@ final class TrelloClientTest {
     void fetchCardStatesForPromptByIdsKeepsExactChecklistReferencesOnTheirSourceLine(String reference)
             throws Exception {
         // given
-        var mapper = new ObjectMapper();
+        var mapper = new JsonMapper();
         String line = "  " + reference + "\t";
         String json = promptReferenceCard(mapper, "checklist", "\r\n" + line + "\r\n");
         trello.on("/1/cards/card-lines", exchange -> respond(exchange, json));
@@ -818,7 +819,7 @@ final class TrelloClientTest {
         // client log its operator guidance; muting shared logger categories would be JVM-global
         // state and is unsafe with parallel test execution.
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("input", Map.of());
 
         // when
@@ -855,7 +856,7 @@ final class TrelloClientTest {
                   {"id":"checklist-2","name":"Release tasks","checkItems":[]}
                 ]
                 """);
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("input", Map.of());
 
         // when
@@ -885,7 +886,7 @@ final class TrelloClientTest {
                   }
                 ]
                 """);
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("input", Map.of());
 
         // when
@@ -904,7 +905,7 @@ final class TrelloClientTest {
     void urlAttachmentWriteRejectsInvalidSuccessfulAttachmentPayloads(String responseBody) {
         // given
         attachmentResponse.set(responseBody);
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("input", Map.of());
 
         // when
@@ -1000,7 +1001,7 @@ final class TrelloClientTest {
     @Test
     void prepareForDispatchMovesQueueCardToConfiguredInProgressListAndReturnsRefreshedCard() {
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config(
                 "input", Map.of("active_states", List.of("Todo", "In Progress"), "in_progress_state", "In Progress"));
         Card queueCard = card("000000000000000000000107", "TRELLO-pickup", "Todo", "list-todo", null, BigDecimal.ONE);
@@ -1019,7 +1020,7 @@ final class TrelloClientTest {
     @Test
     void releaseFromDispatchMovesInProgressCardBackToPreviousActiveList() {
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config(
                 "input", Map.of("active_states", List.of("Todo", "In Progress"), "in_progress_state", "In Progress"));
         Card inProgressCard =
@@ -1036,7 +1037,7 @@ final class TrelloClientTest {
     void releaseFromDispatchReturnsToSourceStateListWhenSeveralQueuesPrecedeInProgress() {
         // given
         configureMultiQueueBoard();
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config(
                 "input",
                 Map.of(
@@ -1060,7 +1061,7 @@ final class TrelloClientTest {
     void releaseFromDispatchReturnsToSourceListIdWhenSeveralConfiguredListsPrecedeInProgress() {
         // given
         configureMultiQueueBoard();
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config(
                 "input",
                 Map.of(
@@ -1086,7 +1087,7 @@ final class TrelloClientTest {
     void releaseFromDispatchDoesNotPromoteWhenSourceListCannotBeResolved() {
         // given
         configureMultiQueueBoardWithoutNormalQueue();
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config(
                 "input",
                 Map.of(
@@ -1110,7 +1111,7 @@ final class TrelloClientTest {
     void fetchCandidateCardsPopulatesBlockersFromPrerequisiteChecklistAndWritesOneWaitingComment() {
         // given
         configureDependencyBoard("Todo");
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("dependency-input", Map.of("blocker_enforced_states", List.of("Todo")))
                 .withResolvedBoardId("dependency-board");
 
@@ -1211,7 +1212,7 @@ final class TrelloClientTest {
             readRequests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
             respond(exchange, 500, "{}");
         });
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("input", Map.of("active_states", List.of("Todo")));
 
         // when
@@ -1250,7 +1251,7 @@ final class TrelloClientTest {
             writeRequests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
             respond(exchange, "{\"id\":\"waiting-comment\"}");
         });
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config =
                 config("input", Map.of("active_states", List.of("Todo"), "blocker_enforced_states", List.of("Todo")));
 
@@ -1311,7 +1312,7 @@ final class TrelloClientTest {
             writeRequests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
             respond(exchange, "{\"id\":\"waiting-comment-older\"}");
         });
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config =
                 config("input", Map.of("active_states", List.of("Todo"), "blocker_enforced_states", List.of("Todo")));
 
@@ -1377,7 +1378,7 @@ final class TrelloClientTest {
                     """
                             .formatted(cardUrl("PREREQ01")));
         });
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("dependency-input", Map.of("blocker_enforced_states", List.of("Todo")))
                 .withResolvedBoardId("dependency-board");
 
@@ -1402,7 +1403,7 @@ final class TrelloClientTest {
             readRequests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
             respond(exchange, 404, "{}");
         });
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("dependency-input", Map.of("blocker_enforced_states", List.of("Todo")))
                 .withResolvedBoardId("dependency-board");
 
@@ -1449,7 +1450,7 @@ final class TrelloClientTest {
                     """
                             .formatted(cardUrl("WAITING1"), cardUrl("WAITING1")));
         });
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("dependency-input", Map.of("blocker_enforced_states", List.of("Todo")))
                 .withResolvedBoardId("dependency-board");
 
@@ -1472,7 +1473,7 @@ final class TrelloClientTest {
     void terminalPrerequisiteSyncsChecklistItemCompleteWithoutBlockingCandidate() {
         // given
         configureDependencyBoard("Done");
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("dependency-input", Map.of("blocker_enforced_states", List.of("Todo")))
                 .withResolvedBoardId("dependency-board");
 
@@ -1489,7 +1490,7 @@ final class TrelloClientTest {
     void ambiguousPrerequisiteChecklistBlocksCandidateWithVisibleGuidance() {
         // given
         configureAmbiguousPrerequisiteBoard();
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("ambiguous-input", Map.of("blocker_enforced_states", List.of("Todo")))
                 .withResolvedBoardId("ambiguous-board");
 
@@ -1521,7 +1522,7 @@ final class TrelloClientTest {
                 """
                 {"id":"item-note","name":"Update docs","state":"incomplete"}
                 """));
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("mixed-input", Map.of("blocker_enforced_states", List.of("Todo")))
                 .withResolvedBoardId("mixed-board");
 
@@ -1544,7 +1545,7 @@ final class TrelloClientTest {
                 {"id":"item-markdown","name":"related to [the card](%s)","state":"incomplete"}
                 """
                         .formatted(cardUrl("CTXMARK2"))));
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("mixed-input", Map.of("blocker_enforced_states", List.of("Todo")))
                 .withResolvedBoardId("mixed-board");
 
@@ -1565,7 +1566,7 @@ final class TrelloClientTest {
             writeRequests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());
             respond(exchange, 500, "{}");
         });
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("dependency-input", Map.of("blocker_enforced_states", List.of("Todo")))
                 .withResolvedBoardId("dependency-board");
 
@@ -1590,7 +1591,7 @@ final class TrelloClientTest {
     @Test
     void resolveBoardIdRejectsClosedBoard() {
         // given
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("closed-input", Map.of());
 
         // when
@@ -1914,14 +1915,14 @@ final class TrelloClientTest {
     }
 
     private List<Card> fetchDependencyCandidates() {
-        var client = new TrelloClient(new ObjectMapper());
+        var client = new TrelloClient(new JsonMapper());
         var config = config("dependency-input", Map.of("blocker_enforced_states", List.of("Todo")))
                 .withResolvedBoardId("dependency-board");
         return client.fetchCandidateCards(config);
     }
 
     private void configureWaitingCardWithManagedComment(String text) throws Exception {
-        String textJson = new ObjectMapper().writeValueAsString(text);
+        String textJson = new JsonMapper().writeValueAsString(text);
         trello.remove("/1/cards/waiting-card");
         trello.on("/1/cards/waiting-card", exchange -> {
             readRequests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI());

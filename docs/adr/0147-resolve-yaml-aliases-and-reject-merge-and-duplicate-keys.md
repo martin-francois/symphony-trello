@@ -3,6 +3,7 @@ status: accepted
 date: 2026-10-31
 decision-makers: [François Martin]
 consulted:
+  - "[GitHub issue #1119](https://github.com/martin-francois/symphony-trello/issues/1119)"
   - "[GitHub issue #786](https://github.com/martin-francois/symphony-trello/issues/786)"
   - "[GitHub issue #1193](https://github.com/martin-francois/symphony-trello/issues/1193)"
   - "[GitHub changelog: Actions YAML anchors and non-public workflow templates](https://github.blog/changelog/2025-09-18-actions-yaml-anchors-and-non-public-workflow-templates/)"
@@ -72,7 +73,7 @@ Rules:
 
 Implementation of the chosen rules:
 
-* Rewrite SnakeYAML events in Jackson's `YAMLParser.getEvent()` hook and check keys in
+* Rewrite SnakeYAML events in Jackson's `YAMLParser.nextEvent()` hook and check keys in
   `nextToken()`.
 * Jackson's `YAMLAnchorReplayingFactory`.
 * SnakeYAML's `Yaml.load` or SnakeYAML Engine with `LoadSettings`.
@@ -116,16 +117,35 @@ or perform a second YAML parse. It also covers a first document containing `null
 An invalid first document retains its existing error precedence, including the non-map error.
 The independent fuzz oracle inspects scanner tokens, including directives and end markers.
 
-Chosen implementation: `WorkflowFrontMatterYaml` subclasses Jackson's `YAMLFactory` and
-`YAMLParser`. Its parser overrides `getEvent()`, which Jackson documents as the hook "to influence
-the events being consumed", for example to work around "the lack of anchor and alias support". It
+With Jackson 3 the parser reads SnakeYAML Engine events through `YAMLParser.nextEvent()`.
+The default resolver now recognizes JSON scalars. Workflow settings written as `yes`, `~` or
+`1_000` would turn into strings. Keep the original SnakeYAML resolver for plain scalar tags and
+pass those tags to Jackson 3. Quoting a value still forces a string. The reader sets the nesting
+limit to 1,000 explicitly because Jackson 3 lowered its default to 500. It also rejects a leading
+tab before Engine treats it as whitespace.
+
+Use SnakeYAML Engine's scanner and composer in the fuzz tests. Classic SnakeYAML and Engine
+interpret Unicode line breaks, directive-only input and anchors such as `&e:` differently.
+The tests still check the composed node graph independently of Jackson's event replay. Keep
+merge keys visible by disabling the composer's automatic merge after each mapping entry.
+Limit this recursive comparison to 50 nested collections, the previous composer's default.
+The loader's depth checks and other fuzz properties still run on deeper input.
+
+The new reader rejects directives without a following document. A separate regression test
+requires a parse error for these inputs.
+
+The new scanner treats U+0085, U+2028 and U+2029 as content. Use ordinary newlines between YAML entries.
+Write empty keys explicitly and quote a literal dash inside a flow sequence. The compatibility
+corpus compares the original input with equivalent scalars in Jackson 3's plain reader.
+
+`WorkflowFrontMatterYaml` subclasses Jackson's `YAMLFactory` and `YAMLParser`. It
 keeps the events of anchored nodes in one list, in document order, with each alias inside an
 anchored node kept as a reference to the node it named. An anchor is a range of that list, and an
 alias hands Jackson the events of its range in place of the alias, so Jackson decodes every scalar
 exactly as before. Memory grows with the size of the front matter, not with how deeply anchored
 nodes nest. Its `nextToken()` override checks each key Jackson reads for the merge tag and for a
 repeat in the same map, and names the key with Jackson's parsing context. Jackson's own
-`YAMLParser.Feature.EMPTY_DOCUMENT_AS_EMPTY_OBJECT` handles empty front matter. The loader,
+`YAMLReadFeature.EMPTY_DOCUMENT_AS_EMPTY_OBJECT` handles empty front matter. The loader,
 `WorkflowConfigIngestion.collectFrontMatter` and `WorkflowConfigEditor` all read through it. Setup
 failure messages keep the rule violation's text, because it names a key path or an alias and never a
 value: a key that an alias supplies appears as the alias, such as `*k`.
@@ -180,17 +200,16 @@ Alternatives for the limits:
   front matter deeper than 1,000 levels; the old reader loaded those aliases as their anchor names.
   The operator must remove the repeated key, write the merged keys out, and replace each failing
   alias with its value.
-* Bad, because the replay and key checks are about 250 lines of code on Jackson 2.x internals
-  (`getEvent()`, `_lastEvent`, `_yamlResolver`). A move to Jackson 3 must port them.
+* Bad, because the event hook, scalar decoding and key checks depend on Jackson YAML internals.
+  Run the differential and cost suites when those internals change.
 * Bad, because a setup write that rewrites the front matter turns aliases into copies.
 * Bad, because a workflow with several documents now stops loading instead of ignoring later
   settings. Remove its inner document markers and combine the settings into one document.
 * Neutral, because setup now reads a key without a value as `null`, as the loader always did.
   Regeneration writes such a Trello tool setting as `null` instead of `""`, and an empty
   `trello_tools:` section as `{}` where setup used to fail with `setup_workflow_invalid`.
-* Neutral, because SnakeYAML 2.6 was already on the classpath through Jackson's YAML module. The
-  reader imports SnakeYAML's event classes, so `pom.xml` now declares it directly, at the version
-  the Quarkus BOM manages.
+* The reader uses SnakeYAML Engine events and the original SnakeYAML scalar resolver. Both
+  dependencies use the versions managed by Quarkus.
 
 ### Confirmation
 
@@ -210,10 +229,10 @@ Alternatives for the limits:
 * `WorkflowFrontMatterYamlDifferentialTest` reads every front matter found in
   `WORKFLOW.example.md`, the fuzz seed corpus and the Java text blocks, plus hand-made scalars and
   structures, through plain Jackson and through `WorkflowFrontMatterYaml`, and requires the same
-  values with the same Java types or a failure on both sides. SnakeYAML's own parser and composer
+  values with the same Java types or a failure on both sides. SnakeYAML Engine's parser and composer
   pick out the inputs that use one of the five rules, so the filter does not depend on the code
   under test.
-* `WorkflowLoaderInvariants` checks every fuzz input against SnakeYAML's parser and composer:
+* `WorkflowLoaderInvariants` checks fuzz inputs against SnakeYAML Engine's parser and composer:
   trailing document content fails, no content gives
   an empty config, a merge or repeated key fails, and an accepted config has the maps, lists and
   keys of the YAML with aliases resolved. `WorkflowConfigInvariants` checks that the startup port
@@ -263,13 +282,13 @@ reader (last) did.
 * Good, because no workflow breaks.
 * Bad, because one of the values the author wrote is ignored without a message.
 
-### Rewrite events in Jackson's getEvent hook (chosen)
+### Rewrite events in Jackson's nextEvent hook (chosen)
 
-Subclass `YAMLParser`, replace aliases with recorded events in `getEvent()`, and check keys in
+Subclass `YAMLParser`, replace aliases with recorded events in `nextEvent()`, and check keys in
 `nextToken()`.
 
 * Good, because Jackson keeps decoding scalars, so types match the old reader by construction.
-* Good, because `getEvent()` is a documented hook for this purpose.
+* Good, because `nextEvent()` is a documented hook for this purpose.
 * Bad, because the replay, the node count and the key checks are code this project maintains.
 
 ### Jackson's YAMLAnchorReplayingFactory
@@ -310,7 +329,6 @@ Compose the node graph with SnakeYAML, check it, then convert nodes to Java valu
 
 ## More Information
 
-* Jackson's `getEvent()` hook exists since 2.18; the `_lastEvent` and `_yamlResolver` fields the
-  key check reads are protected fields of `YAMLParser` 2.x.
-* Revisit this decision when the project moves to Jackson 3 (`tools.jackson.dataformat.yaml`), or
-  when Jackson's YAML reader can resolve aliases without applying merge keys.
+* Jackson 3 exposes the event hook as `nextEvent()`. The key check uses the protected
+  `_lastEvent` field to distinguish a plain merge key from a quoted key.
+* Revisit this decision when Jackson's YAML reader resolves aliases without applying merge keys.

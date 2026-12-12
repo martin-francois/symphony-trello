@@ -6,11 +6,7 @@ import static ch.fmartin.symphony.trello.TextCharacterMatchers.UNICODE_PARAGRAPH
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.fmartin.symphony.trello.fuzz.WorkflowLoaderInvariants;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
-import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.file.FileVisitResult;
@@ -33,20 +29,24 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.error.YAMLException;
-import org.yaml.snakeyaml.events.AliasEvent;
-import org.yaml.snakeyaml.events.Event;
-import org.yaml.snakeyaml.nodes.Node;
+import org.snakeyaml.engine.v2.api.LoadSettings;
+import org.snakeyaml.engine.v2.api.lowlevel.Parse;
+import org.snakeyaml.engine.v2.events.AliasEvent;
+import org.snakeyaml.engine.v2.events.Event;
+import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
+import org.snakeyaml.engine.v2.nodes.Node;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
-/// Loads a corpus of front matter through Jackson's plain YAML reader, which the workflow loader used
-/// before the `SPEC.md` section 5.2 rules, and through [WorkflowFrontMatterYaml], and checks both give
+/// Loads a corpus through Jackson's plain YAML reader with equivalent spellings for legacy scalars
+/// and through [WorkflowFrontMatterYaml] with the original source. Both readers must give
 /// the same values with the same Java types, or both fail. The corpus is every front matter in the
 /// repository's workflow files, fuzz seeds and Java text blocks, plus hand-made YAML scalars and
 /// structures. Inputs that the section 5.2 rules decide differently live in
 /// [WorkflowFrontMatterYamlRulesTest] instead.
 final class WorkflowFrontMatterYamlDifferentialTest {
-    private static final ObjectMapper JACKSON_PLAIN = new ObjectMapper(new YAMLFactory());
+    private static final ObjectMapper JACKSON_PLAIN = new YAMLMapper();
     private static final TypeReference<LinkedHashMap<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private static final Path REPOSITORY_ROOT = Path.of("");
     private static final List<Path> FRONT_MATTER_FILE_DIRECTORIES =
@@ -263,11 +263,13 @@ final class WorkflowFrontMatterYamlDifferentialTest {
             "a: [?, ?]\n",
             "1: a\n2.5: b\ntrue: c\n~: d\nnull: e\n0x10: f\n");
 
+    private static final Map<String, String> JACKSON_3_EQUIVALENTS = jackson3Equivalents();
+
     @MethodSource({"repositoryFrontMatters", "handMadeFrontMatters"})
     @ParameterizedTest
     void frontMatterOutsideTheRulesLoadsAsBefore(String frontMatter) {
         // given
-        String before = jacksonPlain(frontMatter);
+        String before = jacksonPlain(JACKSON_3_EQUIVALENTS.getOrDefault(frontMatter, frontMatter));
 
         // when
         String after = frontMatterReader(frontMatter);
@@ -325,13 +327,57 @@ final class WorkflowFrontMatterYamlDifferentialTest {
     private static List<Named<String>> handMadeFrontMatters() {
         List<String> corpus = new ArrayList<>(STRUCTURES);
         for (String scalar : SCALARS) {
-            corpus.add("v: " + scalar + "\n");
             corpus.add(scalar + ": v\n");
-            corpus.add("l: [" + scalar + "]\n");
-            corpus.add("l:\n  - " + scalar + "\n");
-            corpus.add("m: {k: " + scalar + "}\n");
+            corpus.addAll(scalarExamples(scalar));
         }
         return named(comparable(corpus));
+    }
+
+    private static List<String> scalarExamples(String value) {
+        return List.of(
+                "v: " + value + "\n", "l: [" + value + "]\n", "l:\n  - " + value + "\n", "m: {k: " + value + "}\n");
+    }
+
+    // Preserve the values and Java types recorded with Jackson 2. Jackson 3's JSON schema
+    // treats these spellings as strings, so feed its plain reader the equivalent value.
+    private static Map<String, String> jackson3Equivalents() {
+        Map<String, String> equivalents = new LinkedHashMap<>();
+        for (String scalar : SCALARS) {
+            String json =
+                    switch (scalar) {
+                        case "True", "TRUE", "yes", "Yes", "YES", "on", "On", "ON", "!!bool yes", "!!bool 'on'" ->
+                            "true";
+                        case "False", "FALSE", "no", "No", "NO", "off", "Off", "OFF" -> "false";
+                        case "NULL", "Null", "~" -> "null";
+                        case "+1", "1_" -> "1";
+                        case "017" -> "15";
+                        case "0x1F" -> "31";
+                        case "0xff_ff" -> "65535";
+                        case "0b101", "! 5" -> "5";
+                        case "-0b101" -> "-5";
+                        case "0b1_0" -> "2";
+                        case "1_000" -> "1000";
+                        case "1__0" -> "10";
+                        case "0x8000000000000000" -> "9223372036854775808";
+                        case "+1.5" -> "1.5";
+                        case ".5" -> "0.5";
+                        case "-.5" -> "-0.5";
+                        case "1_000.5" -> "1000.5";
+                        case "685.230_15e+03" -> "685230.15";
+                        case "190:20:30.15", "-.Inf", ".NaN" -> "!!float " + scalar;
+                        default -> scalar;
+                    };
+            if (!scalar.equals(json)) {
+                List<String> examples = scalarExamples(scalar);
+                List<String> expected = scalarExamples(json);
+                for (int i = 0; i < examples.size(); i++) {
+                    equivalents.put(examples.get(i), expected.get(i));
+                }
+            }
+        }
+        // Inside a flow sequence the comma separates two integers.
+        equivalents.put("l: [1,000]\n", "l: [1,0]\n");
+        return Map.copyOf(equivalents);
     }
 
     private static List<String> comparable(List<String> corpus) {
@@ -361,16 +407,16 @@ final class WorkflowFrontMatterYamlDifferentialTest {
         if (WorkflowLoaderInvariants.hasTrailingDocumentContent(yaml)) {
             return false;
         }
-        var snakeYaml = new Yaml();
+        var snakeYaml = new Parse(LoadSettings.builder().build());
         try {
-            for (Event event : snakeYaml.parse(new StringReader(yaml))) {
+            for (Event event : snakeYaml.parseString(yaml)) {
                 if (event instanceof AliasEvent) {
                     return false;
                 }
             }
             Node root = WorkflowLoaderInvariants.compose(yaml);
             return root != null && !WorkflowLoaderInvariants.hasMergeOrRepeatedKey(root);
-        } catch (YAMLException | IllegalArgumentException notOneValidDocument) {
+        } catch (YamlEngineException | IllegalArgumentException notOneValidDocument) {
             // Malformed escapes stay in the corpus so both readers must agree on their rejection.
             return true;
         }
@@ -379,7 +425,7 @@ final class WorkflowFrontMatterYamlDifferentialTest {
     private static String jacksonPlain(String yaml) {
         try {
             return typed(JACKSON_PLAIN.readValue(yaml, MAP_TYPE));
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             return failure(e);
         }
     }
@@ -387,7 +433,7 @@ final class WorkflowFrontMatterYamlDifferentialTest {
     private static String frontMatterReader(String yaml) {
         try {
             return typed(WorkflowFrontMatterYaml.readMap(yaml));
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             return failure(e);
         }
     }

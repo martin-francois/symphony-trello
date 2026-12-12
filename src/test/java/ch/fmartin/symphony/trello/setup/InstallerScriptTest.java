@@ -86,7 +86,7 @@ final class InstallerScriptTest {
                         "native console proof: %s%n%s",
                         result.evidence().toPrettyString(), result.process().output())
                 .isZero();
-        assertThat(result.evidence().path("status").asText())
+        assertThat(result.evidence().path("status").asString())
                 .as(result.evidence().toPrettyString())
                 .isEqualTo("complete");
         assertThat(result.evidence().path("cleanupConfirmed").asBoolean())

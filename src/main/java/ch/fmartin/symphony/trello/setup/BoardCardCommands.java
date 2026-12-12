@@ -11,8 +11,6 @@ import ch.fmartin.symphony.trello.tracker.TrelloListRoles;
 import ch.fmartin.symphony.trello.workflow.WorkflowException;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
 import com.fasterxml.jackson.annotation.JsonValue;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.google.common.base.Ascii;
 import com.google.common.base.Strings;
 import java.io.IOException;
@@ -26,6 +24,9 @@ import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Runs the `symphony-trello card` commands against one connected board. The commands resolve the
 /// board and its Trello credentials like `start` does, so an agent that runs them never handles
@@ -45,9 +46,11 @@ final class BoardCardCommands {
     BoardCardCommands(LocalWorkerManager workerManager, Map<String, String> environment) {
         this.workerManager = workerManager;
         this.environment = Map.copyOf(environment);
-        this.trello = new TrelloClient(new ObjectMapper());
+        this.trello = new TrelloClient(new JsonMapper());
         this.writes = new TrelloCardWrites(trello);
-        this.json = new ObjectMapper().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+        this.json = JsonMapper.builder()
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .build();
     }
 
     int run(CardCommandRequest request, PrintStream out) throws IOException {

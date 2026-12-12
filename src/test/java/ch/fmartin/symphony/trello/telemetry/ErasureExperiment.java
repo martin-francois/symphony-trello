@@ -9,8 +9,6 @@ import ch.fmartin.symphony.trello.telemetry.PostHogManagementClient.Response;
 import ch.fmartin.symphony.trello.telemetry.TelemetryService.DisableRequest;
 import ch.fmartin.symphony.trello.telemetry.TelemetryStateStore.Update;
 import ch.fmartin.symphony.trello.testsupport.MutableClock;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.net.URI;
@@ -34,6 +32,10 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// The live erasure and same-ID reuse experiment against the dedicated PostHog test project. It
 /// drives the real application components (state store, service, reporter, capture client) for
@@ -75,7 +77,7 @@ final class ErasureExperiment {
     private static final String EVIDENCE_UNAVAILABLE = "evidence unavailable: ";
     private static final String RESOLVED = "resolved";
     private static final String MISSING = "missing";
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
 
     private final ExperimentBinding binding;
     private final PostHogManagementClient client;
@@ -223,7 +225,7 @@ final class ErasureExperiment {
         for (String name : List.of(SUBJECT_A, SUBJECT_B)) {
             Subject subject = checkpoint.subject(name);
             JsonNode person = requireOwnedPerson(observation.personsFor(subject).getFirst(), subject);
-            String personUuid = person.path("uuid").asText();
+            String personUuid = person.path("uuid").asString();
             List<String> analyticsPersons = observation.eventsFor(subject).stream()
                     .map(EventRow::personId)
                     .distinct()
@@ -233,7 +235,7 @@ final class ErasureExperiment {
                     name + " events resolve to " + analyticsPersons + " in analytics, person API says " + personUuid);
             require(observation.personsTable().contains(personUuid), name + " person missing from the persons table");
             save(checkpoint.withSubject(
-                    subject.withBaselinePerson(personUuid, person.path("id").asText()), now()));
+                    subject.withBaselinePerson(personUuid, person.path("id").asString()), now()));
             record(
                     "baseline",
                     name + " profile and events",
@@ -241,7 +243,7 @@ final class ErasureExperiment {
                     Map.of(
                             "distinct_id", subject.distinctId(),
                             "person_uuid", personUuid,
-                            "person_id", person.path("id").asText(),
+                            "person_id", person.path("id").asString(),
                             "event_uuids", subject.oldEventUuids(),
                             "analytics_person_ids", analyticsPersons));
         }
@@ -430,7 +432,7 @@ final class ErasureExperiment {
                 && rows.stream().allMatch(row -> observation.personsTable().contains(row.personId()));
         String personUuid = persons.isEmpty()
                 ? ""
-                : requireOwnedPerson(persons.getFirst(), subject).path("uuid").asText();
+                : requireOwnedPerson(persons.getFirst(), subject).path("uuid").asString();
         Subject updated = subject.withFact(FACT_PERSON_API, apiPerson)
                 .withFact(FACT_ANALYTICS, analyticsResolved ? RESOLVED : MISSING)
                 .withFact(FACT_PERSON_UUID, personUuid);
@@ -613,7 +615,7 @@ final class ErasureExperiment {
             Subject subject = updated.subject(name);
             String personUuid = observation.personsFor(subject).isEmpty()
                     ? ""
-                    : observation.personsFor(subject).getFirst().path("uuid").asText();
+                    : observation.personsFor(subject).getFirst().path("uuid").asString();
             updated = updated.withSubject(subject.withCleanup(record).withFact(CLEANUP_PERSON_UUID, personUuid), now());
             if (personUuid.isEmpty()) {
                 updated = updated.withNote(
@@ -714,7 +716,7 @@ final class ErasureExperiment {
     /// A person may be deleted only when every distinct ID PostHog mapped to it is this subject's.
     private static JsonNode requireOwnedPerson(JsonNode person, Subject subject) {
         List<String> ids = new ArrayList<>();
-        person.path("distinct_ids").forEach(id -> ids.add(id.asText()));
+        person.path("distinct_ids").forEach(id -> ids.add(id.asString()));
         require(
                 ids.equals(List.of(subject.distinctId())),
                 subject.name() + " person is mapped to " + ids + ", refusing");
@@ -769,8 +771,8 @@ final class ErasureExperiment {
         try {
             return JSON.readTree(requestLine.substring(bodyStart + 1))
                     .path(HeartbeatField.Names.UUID)
-                    .asText("");
-        } catch (IOException exception) {
+                    .asString("");
+        } catch (JacksonException exception) {
             return "";
         }
     }
@@ -877,14 +879,14 @@ final class ErasureExperiment {
             require(
                     row.isArray()
                             && row.size() == 4
-                            && row.get(0).isTextual()
-                            && row.get(1).isTextual(),
+                            && row.get(0).isString()
+                            && row.get(1).isString(),
                     EVIDENCE_UNAVAILABLE + "event query row has an unexpected shape");
             rows.add(new EventRow(
-                    row.get(0).asText(),
-                    row.get(1).asText(),
-                    row.get(2).asText(),
-                    row.get(3).asText()));
+                    row.get(0).asString(),
+                    row.get(1).asString(),
+                    row.get(2).asString(),
+                    row.get(3).asString()));
         }
         List<String> personIds =
                 new ArrayList<>(rows.stream().map(EventRow::personId).distinct().toList());
@@ -900,7 +902,7 @@ final class ErasureExperiment {
                 require(
                         row.isArray() && row.size() == 1,
                         EVIDENCE_UNAVAILABLE + "persons query row has an unexpected shape");
-                personsTable.add(row.get(0).asText());
+                personsTable.add(row.get(0).asString());
             }
         }
         // Insertion order keeps the output stable for assertions.
@@ -981,10 +983,10 @@ final class ErasureExperiment {
             Instant requestedAt = Instant.parse(request.requestedAt()).minus(CLOCK_SKEW);
             for (JsonNode row : rows) {
                 if (!row.isObject()
-                        || !personUuid.equals(row.path("person_uuid").asText(""))) {
+                        || !personUuid.equals(row.path("person_uuid").asString(""))) {
                     continue;
                 }
-                if (!"completed".equals(row.path("status").asText(""))) {
+                if (!"completed".equals(row.path("status").asString(""))) {
                     continue;
                 }
                 Optional<Instant> createdAt = instantOf(row.get("created_at"));
@@ -992,18 +994,18 @@ final class ErasureExperiment {
                 if (createdAt.isPresent()
                         && verifiedAt.isPresent()
                         && !createdAt.get().isBefore(requestedAt)) {
-                    return Optional.of(row.get("delete_verified_at").asText());
+                    return Optional.of(row.get("delete_verified_at").asString());
                 }
             }
             return Optional.empty();
         }
 
         private static Optional<Instant> instantOf(@Nullable JsonNode node) {
-            if (node == null || !node.isTextual() || node.asText().isBlank()) {
+            if (node == null || !node.isString() || node.asString().isBlank()) {
                 return Optional.empty();
             }
             try {
-                return Optional.of(Instant.parse(node.asText()));
+                return Optional.of(Instant.parse(node.asString()));
             } catch (DateTimeParseException exception) {
                 return Optional.empty();
             }
@@ -1023,7 +1025,7 @@ final class ErasureExperiment {
                 summary.put(
                         subject.name() + ".person_api",
                         personsFor(subject).stream()
-                                .map(person -> person.path("uuid").asText())
+                                .map(person -> person.path("uuid").asString())
                                 .toList());
                 if (subject.baselinePersonUuid() != null) {
                     summary.put(

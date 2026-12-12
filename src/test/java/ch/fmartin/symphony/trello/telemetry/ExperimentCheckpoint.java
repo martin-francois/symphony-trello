@@ -1,8 +1,6 @@
 package ch.fmartin.symphony.trello.telemetry;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,6 +10,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /// The private, resumable record of one experiment run: which phase it reached, which synthetic
 /// IDs it owns, and what the provider answered. It holds run metadata only, never a credential.
@@ -26,7 +28,8 @@ record ExperimentCheckpoint(
         @JsonProperty("notes") List<String> notes) {
 
     static final String FILE_NAME = "checkpoint.json";
-    private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+    private static final ObjectMapper JSON =
+            JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
 
     enum Phase {
         CREATED,
@@ -48,7 +51,7 @@ record ExperimentCheckpoint(
     static ExperimentCheckpoint load(Path file) {
         try {
             return JSON.readValue(Files.readString(file), ExperimentCheckpoint.class);
-        } catch (IOException exception) {
+        } catch (JacksonException | IOException exception) {
             throw new IllegalStateException("checkpoint unreadable: " + file.getFileName(), exception);
         }
     }
@@ -59,7 +62,7 @@ record ExperimentCheckpoint(
         try {
             Files.writeString(temp, JSON.writeValueAsString(this));
             Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException exception) {
+        } catch (JacksonException | IOException exception) {
             throw new IllegalStateException("checkpoint not saved: " + file.getFileName(), exception);
         }
     }

@@ -7,8 +7,6 @@ import ch.fmartin.symphony.trello.setup.CodexInvestigationFinding.ValidationRun;
 import ch.fmartin.symphony.trello.setup.CodexInvestigationRunner.Outcome;
 import ch.fmartin.symphony.trello.setup.CodexInvestigationRunner.Request;
 import ch.fmartin.symphony.trello.testsupport.BoundedWait;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +21,8 @@ import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Runs the real process runner against a fake `codex` shell script, so the command line, the
 /// stdin prompt, the structured answer file, and the failure handling are checked at the process
@@ -91,9 +91,9 @@ final class ProcessCodexInvestigationRunnerTest {
                 .as("commands started by Codex must see the marker that blocks a second investigation")
                 .hasContent("1");
         JsonNode schema =
-                new ObjectMapper().readTree(tempDir.resolve("schema.json").toFile());
+                new JsonMapper().readTree(tempDir.resolve("schema.json").toFile());
         assertThat(schema.path("required"))
-                .extracting(JsonNode::asText)
+                .extracting(JsonNode::asString)
                 .containsExactlyInAnyOrderElementsOf(propertyNames(schema));
     }
 
@@ -269,7 +269,7 @@ final class ProcessCodexInvestigationRunnerTest {
 
     private static List<String> propertyNames(JsonNode schema) {
         List<String> names = new ArrayList<>();
-        schema.path("properties").fieldNames().forEachRemaining(names::add);
+        schema.path("properties").propertyNames().iterator().forEachRemaining(names::add);
         return names;
     }
 

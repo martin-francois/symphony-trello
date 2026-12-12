@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
 import ch.fmartin.symphony.trello.testsupport.SetupRunResult;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -21,6 +20,7 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.json.JsonMapper;
 
 abstract class LocalSetupFixtureSupport {
     protected LocalSetupTestFixture fixture;
@@ -107,7 +107,7 @@ abstract class LocalSetupFixtureSupport {
 
     protected LocalSetup setupWithEnvironment(Map<String, String> environment) {
         return new LocalSetup(
-                new TrelloBoardSetup(new ObjectMapper()),
+                new TrelloBoardSetup(new JsonMapper()),
                 commands,
                 environment,
                 new WorkflowConfigEditor(),
@@ -119,17 +119,17 @@ abstract class LocalSetupFixtureSupport {
     }
 
     protected LocalSetup setupWithCodexSelectionDefaults(CodexModelSelectionDefaults codexDefaults) {
-        return setupWithBoardSetup(new TrelloBoardSetup(new ObjectMapper(), codexDefaults));
+        return setupWithBoardSetup(new TrelloBoardSetup(new JsonMapper(), codexDefaults));
     }
 
     protected LocalSetup setupWithCodexSelectionDefaults(Supplier<CodexModelSelectionDefaults> codexDefaults) {
-        return setupWithBoardSetup(new TrelloBoardSetup(new ObjectMapper(), codexDefaults));
+        return setupWithBoardSetup(new TrelloBoardSetup(new JsonMapper(), codexDefaults));
     }
 
     /// Returns a setup whose port-availability checks use the given probe instead of real loopback
     /// sockets, so port-selection assertions stay independent of live host port occupancy.
     protected LocalSetup setupWithPortProbe(IntPredicate portInUse) {
-        return setupWithBoardSetup(new TrelloBoardSetup(new ObjectMapper()).withPortProbe(portInUse));
+        return setupWithBoardSetup(new TrelloBoardSetup(new JsonMapper()).withPortProbe(portInUse));
     }
 
     private LocalSetup setupWithBoardSetup(TrelloBoardSetup boardSetup) {
@@ -147,7 +147,7 @@ abstract class LocalSetupFixtureSupport {
 
     protected LocalSetup setupWithOperatingSystem(String osName) {
         return new LocalSetup(
-                new TrelloBoardSetup(new ObjectMapper()),
+                new TrelloBoardSetup(new JsonMapper()),
                 commands,
                 Map.of(
                         "SYMPHONY_TRELLO_CONFIG_DIR",

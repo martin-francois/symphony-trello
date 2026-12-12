@@ -9,9 +9,6 @@ import ch.fmartin.symphony.trello.config.ConfigResolver;
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -34,12 +31,16 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 final class CodexAppServerClientTest {
     private static final int TEST_PROTOCOL_TIMEOUT_MILLIS = 5_000;
     private static final int TEST_EXTENDED_TURN_TIMEOUT_MILLIS = 10_000;
 
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = new JsonMapper();
 
     @TempDir
     Path tempDir;
@@ -355,7 +356,7 @@ final class CodexAppServerClientTest {
                         .path("params")
                         .path("sandboxPolicy")
                         .path("writableRoots"))
-                .extracting(JsonNode::asText)
+                .extracting(JsonNode::asString)
                 .contains(extraRoot.toAbsolutePath().normalize().toString());
     }
 
@@ -409,12 +410,12 @@ final class CodexAppServerClientTest {
         assertThat(result).isEqualTo(AgentRunResult.ok());
         JsonNode sandboxPolicy =
                 json.readTree(Files.readString(capture)).path("params").path("sandboxPolicy");
-        assertThat(sandboxPolicy.path("type").asText()).isEqualTo("workspaceWrite");
+        assertThat(sandboxPolicy.path("type").asString()).isEqualTo("workspaceWrite");
         assertThat(sandboxPolicy.path("networkAccess"))
                 .as("workspace-write sandbox policy networkAccess")
                 .isEqualTo(json.getNodeFactory().booleanNode(true));
         assertThat(sandboxPolicy.path("writableRoots"))
-                .extracting(JsonNode::asText)
+                .extracting(JsonNode::asString)
                 .contains(extraRoot.toAbsolutePath().normalize().toString());
     }
 
@@ -471,11 +472,11 @@ final class CodexAppServerClientTest {
         assertThat(result).isEqualTo(AgentRunResult.ok());
         List<JsonNode> requests = capturedRequests(capture);
         assertThat(requests)
-                .extracting(request -> request.path("method").asText())
+                .extracting(request -> request.path("method").asString())
                 .containsExactly("thread/start", "turn/start");
-        assertThat(requests.getFirst().path("params").path("model").asText()).isEqualTo("gpt-5.5");
-        assertThat(requests.get(1).path("params").path("model").asText()).isEqualTo("gpt-5.5");
-        assertThat(requests.get(1).path("params").path("effort").asText()).isEqualTo("xhigh");
+        assertThat(requests.getFirst().path("params").path("model").asString()).isEqualTo("gpt-5.5");
+        assertThat(requests.get(1).path("params").path("model").asString()).isEqualTo("gpt-5.5");
+        assertThat(requests.get(1).path("params").path("effort").asString()).isEqualTo("xhigh");
     }
 
     @Test
@@ -527,7 +528,7 @@ final class CodexAppServerClientTest {
         assertThat(result).isEqualTo(AgentRunResult.ok());
         List<JsonNode> requests = capturedRequests(capture);
         assertThat(requests)
-                .extracting(request -> request.path("method").asText())
+                .extracting(request -> request.path("method").asString())
                 .containsExactly("thread/start", "turn/start");
         assertThat(requests)
                 .satisfiesExactly(
@@ -604,10 +605,10 @@ final class CodexAppServerClientTest {
                 .toList();
         assertThat(turns).hasSize(2);
         assertThat(turns)
-                .extracting(turn -> turn.path("params").path("threadId").asText())
+                .extracting(turn -> turn.path("params").path("threadId").asString())
                 .containsExactly("thread-shared", "thread-shared");
         assertThat(turns)
-                .extracting(turn -> turn.at("/params/input/0/text").asText())
+                .extracting(turn -> turn.at("/params/input/0/text").asString())
                 .containsExactly("first turn", "second turn");
     }
 
@@ -964,7 +965,7 @@ final class CodexAppServerClientTest {
         assertThat(publishedRateLimits).hasSize(2);
         JsonNode canonical = publishedRateLimits.getFirst();
         assertThat(canonical.path("primary").path("resetsAt").asLong()).isEqualTo(reset.getEpochSecond());
-        assertThat(canonical.path("planType").asText()).isEqualTo("team");
+        assertThat(canonical.path("planType").asString()).isEqualTo("team");
         assertThat(publishedRateLimits.get(1)).isEqualTo(canonical);
     }
 
@@ -1042,14 +1043,14 @@ final class CodexAppServerClientTest {
         assertThat(merged.path("primary").path("resetsAt").asLong()).isEqualTo(laterPrimaryReset.getEpochSecond());
         assertThat(merged.path("secondary").path("resetsAt").asLong())
                 .isEqualTo(earlierSecondaryReset.getEpochSecond());
-        assertThat(merged.path("credits").path("balance").asText()).isEqualTo("7");
-        assertThat(merged.path("planType").asText()).isEqualTo("team");
-        assertThat(merged.path("limitId").asText()).isEqualTo("limit-a");
-        assertThat(merged.path("limitName").asText()).isEqualTo("Updated limit");
-        assertThat(merged.path("individualLimit").path("used").asText()).isEqualTo("75");
-        assertThat(merged.path("rateLimitReachedType").asText()).isEqualTo("rate_limit_reached");
-        assertThat(merged.path("futureMetadata").path("opaque").asText()).isEqualTo("preserve-me");
-        assertThat(merged.path("futureAdded").asText()).isEqualTo("available");
+        assertThat(merged.path("credits").path("balance").asString()).isEqualTo("7");
+        assertThat(merged.path("planType").asString()).isEqualTo("team");
+        assertThat(merged.path("limitId").asString()).isEqualTo("limit-a");
+        assertThat(merged.path("limitName").asString()).isEqualTo("Updated limit");
+        assertThat(merged.path("individualLimit").path("used").asString()).isEqualTo("75");
+        assertThat(merged.path("rateLimitReachedType").asString()).isEqualTo("rate_limit_reached");
+        assertThat(merged.path("futureMetadata").path("opaque").asString()).isEqualTo("preserve-me");
+        assertThat(merged.path("futureAdded").asString()).isEqualTo("available");
     }
 
     @Test
@@ -1461,7 +1462,7 @@ final class CodexAppServerClientTest {
     private static boolean isTypedUsageFailure(AgentEvent event) {
         return event.event().equals("turn/completed")
                 && event.payload() != null
-                && event.payload().at("/turn/error/codexErrorInfo").asText().equals("usageLimitExceeded");
+                && event.payload().at("/turn/error/codexErrorInfo").asString().equals("usageLimitExceeded");
     }
 
     /// Shell setup that sets `session` from the fixture process's working directory: `role` for the workspace of

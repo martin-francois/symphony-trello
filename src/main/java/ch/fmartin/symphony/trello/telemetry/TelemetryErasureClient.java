@@ -3,10 +3,7 @@ package ch.fmartin.symphony.trello.telemetry;
 import ch.fmartin.symphony.trello.telemetry.BoundedHttp.BodyRead;
 import ch.fmartin.symphony.trello.telemetry.BoundedHttp.Exchange;
 import ch.fmartin.symphony.trello.telemetry.BoundedHttp.Failure;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.core.Response.Status;
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -15,11 +12,15 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.jboss.logging.Logger;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Bounded HTTPS transport for ownership operations. Request bodies and raw errors are never logged.
 final class TelemetryErasureClient implements AutoCloseable {
     private static final Logger LOG = Logger.getLogger(TelemetryErasureClient.class);
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
     // The erasure handler (infra/posthog/erasure-service.hog.tftpl) rejects longer validity windows.
     static final Duration SIGNATURE_LIFETIME = Duration.ofSeconds(900);
@@ -69,14 +70,14 @@ final class TelemetryErasureClient implements AutoCloseable {
     TelemetryCredential issue() {
         JsonNode result = post(ISSUE_PAYLOAD, NOT_CONFIRMED);
         try {
-            if (!"issued".equals(result.path("status").asText())) {
+            if (!"issued".equals(result.path("status").asString(""))) {
                 throw new IllegalArgumentException("unexpected issuance response");
             }
             return new TelemetryCredential(
                     UUID.fromString(result.path(TelemetryCredential.INSTALLATION_ID_FIELD)
-                            .asText()),
-                    result.path(TelemetryCredential.KEY_VERSION_FIELD).asText(),
-                    result.path(TelemetryCredential.SECRET_FIELD).asText());
+                            .asString("")),
+                    result.path(TelemetryCredential.KEY_VERSION_FIELD).asString(""),
+                    result.path(TelemetryCredential.SECRET_FIELD).asString(""));
         } catch (IllegalArgumentException exception) {
             throw new TelemetryStateException("ownership issuance did not return a valid credential");
         }
@@ -126,7 +127,7 @@ final class TelemetryErasureClient implements AutoCloseable {
         if (response.path("errorsWhileComputingFlags").asBoolean(true)) {
             throw new TelemetryStateException("erasure status is temporarily unavailable");
         }
-        String variant = response.path("flags").path(key).path("variant").asText();
+        String variant = response.path("flags").path(key).path("variant").asString("");
         return WireVocabulary.fromWireName(TelemetryOwnership.Phase.class, variant)
                 .filter(phase -> phase != TelemetryOwnership.Phase.REQUESTED);
     }
@@ -164,7 +165,7 @@ final class TelemetryErasureClient implements AutoCloseable {
                 throw new TelemetryStateException("erasure service returned an unrecognized response");
             }
             return result;
-        } catch (IOException exception) {
+        } catch (JacksonException exception) {
             throw new TelemetryStateException("erasure service returned an unreadable response");
         }
     }

@@ -2,7 +2,6 @@ package ch.fmartin.symphony.trello.workflow;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -13,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
 
 @ApplicationScoped
 @NullMarked
@@ -63,7 +63,7 @@ public class WorkflowLoader {
             return parsed;
         } catch (WorkflowFrontMatterYaml.RuleViolation e) {
             throw new WorkflowException("workflow_parse_error", e.getOriginalMessage(), e);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             if (e.getMessage() != null && e.getMessage().contains("Cannot deserialize")) {
                 throw new WorkflowException(
                         "workflow_front_matter_not_a_map", "Workflow front matter must be a YAML map", e);

@@ -80,7 +80,7 @@ final class ArchitectureTest {
             .that(setupClassesOutsideWorkflowConfigAndInitialGenerator())
             .should()
             .dependOnClassesThat()
-            .haveFullyQualifiedName("com.fasterxml.jackson.dataformat.yaml.YAMLFactory")
+            .haveFullyQualifiedName("tools.jackson.dataformat.yaml.YAMLFactory")
             .because("workflow YAML parsing and front matter editing should stay in WorkflowConfigEditor");
 
     @ArchTest

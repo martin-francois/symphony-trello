@@ -3,8 +3,6 @@ package ch.fmartin.symphony.trello.testsupport;
 import static ch.fmartin.symphony.trello.TestHttpExchange.query;
 
 import ch.fmartin.symphony.trello.TestHttpExchange;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -17,6 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /// Stateful stand-in for the Trello REST calls that board setup and the guided tutorial make.
 ///
@@ -24,7 +25,7 @@ import java.util.function.Consumer;
 /// and comments, so a test can act as the person moving cards in the Trello UI while the code under
 /// test polls the board. Routes it does not model answer HTTP 404.
 public final class StatefulFakeTrello implements AutoCloseable {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
     private static final String MEMBER_ID = "000000000000000000000099";
 
     // Trello lists boards, lists, and comments in creation order, so the fake keeps insertion order.
@@ -354,7 +355,7 @@ public final class StatefulFakeTrello implements AutoCloseable {
     private static Reply ok(Object body) {
         try {
             return new Reply(200, JSON.writeValueAsString(body));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

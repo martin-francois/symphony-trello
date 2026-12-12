@@ -11,9 +11,6 @@ import static org.mockito.Mockito.when;
 import ch.fmartin.symphony.trello.telemetry.HeartbeatReporter.CheckResult;
 import ch.fmartin.symphony.trello.telemetry.TelemetryStateStore.Update;
 import ch.fmartin.symphony.trello.testsupport.MutableClock;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -36,9 +33,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 final class HeartbeatReporterTest {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new JsonMapper();
     private static final Duration ONE_MINUTE = Duration.ofMinutes(1);
 
     @TempDir
@@ -114,10 +115,10 @@ final class HeartbeatReporterTest {
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         verify(client).capture(body.capture());
         JsonNode sent = JSON.readTree(body.getValue());
-        assertThat(sent.get("distinct_id").asText())
+        assertThat(sent.get("distinct_id").asString())
                 .isEqualTo(state.installationId().toString());
-        assertThat(sent.get("timestamp").asText()).isEqualTo("2026-09-22T12:05:00Z");
-        assertThat(sent.get("properties").get("app_version").asText()).isEqualTo(TelemetryFixture.INSTALLED_VERSION);
+        assertThat(sent.get("timestamp").asString()).isEqualTo("2026-09-22T12:05:00Z");
+        assertThat(sent.get("properties").get("app_version").asString()).isEqualTo(TelemetryFixture.INSTALLED_VERSION);
         assertThat(sent.get("properties").get("connected_board_count").asInt()).isEqualTo(3);
         assertThat(state.lastReportedDate()).isEqualTo(LocalDate.of(2026, 9, 22));
         assertThat(state.pendingReport()).isNull();
@@ -144,8 +145,8 @@ final class HeartbeatReporterTest {
 
         // then
         assertThat(result).isEqualTo(CheckResult.DISPATCHED);
-        assertThat(sent.get("properties").get("registered_on").asText()).isEqualTo("2026-09-22");
-        assertThat(sent.get("distinct_id").asText())
+        assertThat(sent.get("properties").get("registered_on").asString()).isEqualTo("2026-09-22");
+        assertThat(sent.get("distinct_id").asString())
                 .isEqualTo(store.read().stateOrInitial().installationId().toString());
     }
 
@@ -225,10 +226,10 @@ final class HeartbeatReporterTest {
         assertThat(thirdAttempt).isEqualTo(CheckResult.DISPATCHED);
         List<String> sent = bodies.getAllValues();
         assertThat(sent)
-                .extracting(body -> parse(body).get("uuid").asText())
-                .containsOnly(parse(sent.getFirst()).get("uuid").asText());
+                .extracting(body -> parse(body).get("uuid").asString())
+                .containsOnly(parse(sent.getFirst()).get("uuid").asString());
         assertThat(sent)
-                .extracting(body -> parse(body).get("timestamp").asText())
+                .extracting(body -> parse(body).get("timestamp").asString())
                 .containsOnly("2026-09-22T12:05:00Z");
         assertThat(store.read().stateOrInitial().lastReportedDate()).isEqualTo(LocalDate.of(2026, 9, 22));
     }
@@ -259,15 +260,15 @@ final class HeartbeatReporterTest {
                 .isEmpty();
         assertThat(afterFailure.pending())
                 .map(pending -> pending.eventUuid().toString())
-                .hasValue(parse(sent.getFirst()).get("uuid").asText());
+                .hasValue(parse(sent.getFirst()).get("uuid").asString());
         assertThat(afterFailure.retry()).satisfies(retry -> {
             assertThat(retry.reason()).isEqualTo("response body unreadable");
             assertThat(retry.attempts()).isOne();
             assertThat(retry.notBefore()).isEqualTo(firstAttempt.plus(HeartbeatReporter.RETRY_BACKOFF.getFirst()));
         });
         assertThat(sent)
-                .extracting(body -> parse(body).get("uuid").asText())
-                .containsOnly(parse(sent.getFirst()).get("uuid").asText());
+                .extracting(body -> parse(body).get("uuid").asString())
+                .containsOnly(parse(sent.getFirst()).get("uuid").asString());
         assertThat(afterRetry.lastReportedDate()).isEqualTo(LocalDate.of(2026, 9, 22));
         assertThat(afterRetry.pending()).isEmpty();
     }
@@ -297,12 +298,12 @@ final class HeartbeatReporterTest {
                     assertThat(retry.attempts()).isOne();
                     assertThat(retry.reason()).isEqualTo("HTTP 503");
                 });
-        assertThat(fresh.get("timestamp").asText()).isEqualTo("2026-09-23T08:00:00Z");
+        assertThat(fresh.get("timestamp").asString()).isEqualTo("2026-09-23T08:00:00Z");
         assertThat(fresh.get("properties").get("board_imports_total").asInt()).isEqualTo(9);
-        assertThat(fresh.get("uuid").asText())
+        assertThat(fresh.get("uuid").asString())
                 .isNotEqualTo(JSON.readTree(bodies.getAllValues().getFirst())
                         .get("uuid")
-                        .asText());
+                        .asString());
     }
 
     @Test
@@ -783,7 +784,7 @@ final class HeartbeatReporterTest {
     private static JsonNode parse(String body) {
         try {
             return JSON.readTree(body);
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("captured body is not JSON: " + body, exception);
         }
     }
