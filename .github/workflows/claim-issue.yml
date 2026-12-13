@@ -5,11 +5,14 @@ on:
 permissions: {}
 jobs:
   claim:
-    uses: martinfrancois/.github/.github/workflows/claim-issue.yml@a41c22c08596066340b960ffbd97ecf14515ad14 # v1.4.1
+    uses: martinfrancois/.github/.github/workflows/claim-issue.yml@cb051d7888d6079fdab98e0b81c24a08a579bd27 # v1.5.0
     permissions:
       issues: write
       pull-requests: read
     with:
+      max-open-claims: 3
+      # Without this, work awaiting review takes up a slot. See docs/adr/0163-count-only-issues-without-an-open-pr.md
+      exclude-open-prs: true
       claim-labels: help wanted
       blocking-labels: blocked,not ready,needs triage,needs human review,idea,already implemented
       available-issues-url: https://github.com/martin-francois/symphony-trello/issues?q=is%3Aissue%20is%3Aopen%20status%3ATodo%20label%3A%22help%20wanted%22%20no%3Aassignee
