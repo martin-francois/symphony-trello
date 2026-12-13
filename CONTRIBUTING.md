@@ -546,6 +546,11 @@ Use the issue templates and include enough detail for another person to reproduc
 evaluate the proposal. Do not include Trello credentials, Codex auth files, GitHub tokens, private
 Trello board links, or unrelated host paths.
 
+If you want to work on a bug or feature you're reporting, tick **Implementation** on the issue
+form. Wait for a maintainer to assign you before starting. We check the scope and whether the
+issue is available during triage. You don't need to repeat the offer with `/take`. We review
+each pull request separately.
+
 ## Pull Requests
 
 Create pull requests from a topic branch and fill out the template. Link the issue with `Fixes #123`

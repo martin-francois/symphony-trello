@@ -173,6 +173,17 @@ body:
       label: Additional context
       description: Add recent changes, network/proxy details, time zone, or anything else that may affect reproduction.
   - type: checkboxes
+    id: implementation-interest
+    attributes:
+      label: Implementation
+      description: |
+        We accept offers only when the issue is available to contributors and
+        you meet the claim rules. Wait for assignment before starting.
+        Assignment does not guarantee a merge.
+      options:
+        - label: "I'd like to work on this. If it's accepted, a maintainer will assign it to me."
+          required: false
+  - type: checkboxes
     id: ai-assistance
     attributes:
       label: AI Assistance (if used)

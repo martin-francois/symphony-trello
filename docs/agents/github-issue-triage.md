@@ -15,11 +15,27 @@ When closing as Duplicate, link the canonical issue and explain the overlap. Whe
 Not planned, explain the decision. If you need more information, ask specific questions and
 leave the report in Backlog until the reporter answers.
 
-On acceptance, record the size, priority and blockers, then remove `needs triage`. GitHub
-Actions moves ready, unassigned issues to Todo. Apply `help wanted` only if outside
-contributors can implement and verify the work with accessible inputs. Keep it off work
-requiring private files or maintainer accounts. Keep the label through assignment so that
-inactivity releases return eligible work to the contributor queue.
+On acceptance, record the size, priority and blockers. Work qualifies for `help wanted`
+only when outside contributors can implement and verify it without private files or
+maintainer accounts.
+
+Treat a reporter's checked **Implementation** box or a clear offer in a comment as a request
+for assignment. Never tick the box for someone else. After acceptance, check current
+assignees, earlier offers, blockers, competing pull requests and the claim limit under
+the [claim workflow](../../.github/workflows/claim-issue.yml). Check the timeline for
+withdrawals and expired claims so an old offer never renews an assignment.
+
+For available work that qualifies for `help wanted`, assign the first eligible volunteer
+and verify the assignment on GitHub. No second request via `/take` is needed. On a new
+report, keep `needs triage` until this check is complete to prevent competing claims.
+Then remove `needs triage` and add any applicable pickup labels in one update.
+The status workflow removes pickup labels while `needs triage` is present. Keep
+`help wanted` on assigned work so an inactivity release returns it to the queue.
+
+Tag and thank the confirmed assignee. State that the issue was accepted and explain
+the scope they can start. If the bot already confirmed it, skip the duplicate reply.
+If the issue is unavailable, explain why and link to other available work.
+The issue timeline and reply are the evidence for these manual steps.
 
 Assign yourself when you start. Ready assignments enter In progress. A closing pull request
 moves an assigned issue to In review. When the last assignee leaves, ready work returns to

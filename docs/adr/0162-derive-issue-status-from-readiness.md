@@ -25,6 +25,7 @@ find work they can start and verify?
 
 * Derive status from readiness and let maintainers decide eligibility.
 * Offer every unassigned ready issue.
+* Assign a reporter immediately when they volunteer.
 
 ## Decision Outcome
 
@@ -33,6 +34,10 @@ GitHub Actions updates the native issue status from triage, blockers, assignment
 closing pull requests. A triager decides whether to accept an outside report and whether
 outside contributors have the access to finish it. Only `help wanted` allows a claim.
 The claim workflow checks current labels, blockers and assignments before accepting it.
+
+The issue forms record an offer to implement the change. Maintainers consider that offer
+after triage, using the same eligibility checks as a claim. Reporters can volunteer
+without returning to repeat the request. They wait for assignment before starting.
 
 ### Consequences
 
@@ -50,6 +55,8 @@ duplicate, its original issue link. [GitHub issue mutations](https://docs.github
 
 The issue label audit tests cover readiness, assignment and open closing pull requests.
 The Actions job runs the same reconciliation command as a fresh checkout.
+`scripts/issue-forms.test.ts` checks that both forms keep the offer optional and start
+with `needs triage`. The issue timeline shows whether assignment followed acceptance.
 
 ## Pros and Cons of the Options
 
@@ -61,6 +68,12 @@ The status tracks work a maintainer can start. A contributor finds eligible work
 
 Adding the label mechanically saves a triage decision but invites claims on work that
 requires the maintainer's accounts.
+
+### Assign a reporter immediately when they volunteer
+
+An issue-opened workflow would assign the reporter as soon as it saw a checked box.
+The reporter would get an immediate answer, but they could start work before anyone
+checked for duplicates, competing claims or missing access.
 
 ## More Information
 
