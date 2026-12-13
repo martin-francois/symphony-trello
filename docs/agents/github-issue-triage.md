@@ -21,6 +21,17 @@ contributors can implement and verify the work with accessible inputs. Keep it o
 requiring private files or maintainer accounts. Keep the label through assignment so that
 inactivity releases return eligible work to the contributor queue.
 
+Treat a reporter's checked **Implementation** box or a clear offer in a comment as a request
+for assignment. Never tick the box for someone else. Wait for acceptance, then check the
+current assignees, earlier offers, blockers, competing pull requests and claim limit under
+the [claim workflow](../../.github/workflows/claim-issue.yml). For available `help wanted`
+work, assign the first eligible volunteer without requiring a second request via `/take`.
+Verify the assignment on GitHub before tagging and thanking them. Confirm acceptance and
+the scope they can start. If the bot already confirmed it, skip the duplicate reply.
+If the issue is unavailable, explain why and link to other available work. Check the
+timeline for withdrawals and expired claims so an old offer never renews an assignment.
+The issue timeline and reply are the evidence for these manual steps.
+
 Assign yourself when you start. Ready assignments enter In progress. A closing pull request
 moves an assigned issue to In review. When the last assignee leaves, ready work returns to
 Todo. A blocker or an unowned closing pull request keeps the issue in Backlog. When changing
