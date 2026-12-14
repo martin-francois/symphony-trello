@@ -1288,6 +1288,7 @@ test("Renovate offers each OSS-Fuzz base image's newest v1 build past the cooldo
     [...(ossFuzzSchedule?.matchDatasources ?? [])].sort(),
     [...ossFuzzDatasources].sort(),
   );
+  assert.equal(ossFuzzSchedule?.groupName, "OSS-Fuzz images");
   assert.deepEqual(ossFuzzSchedule?.schedule, RENOVATE_CONFIG.lockFileMaintenance?.schedule);
   assert.equal(ossFuzzSchedule?.automerge, undefined, "the digest updates keep automerge");
 });
