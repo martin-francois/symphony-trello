@@ -19,12 +19,12 @@ informed: [Future maintainers, Contributors]
 
 ## Context and Problem Statement
 
-Three `FROM` lines pin images that OSS-Fuzz publishes on `gcr.io`:
+When this decision was first made, three `FROM` lines pinned images from `gcr.io`:
 
-* `.clusterfuzzlite/Dockerfile` and `oss-fuzz/Dockerfile` pin
+* `.clusterfuzzlite/Dockerfile` and `oss-fuzz/Dockerfile` pinned
   `gcr.io/oss-fuzz-base/base-builder-jvm@sha256:...` by digest, without a tag. The digest is a
   build OSS-Fuzz pushed on 2026-07-13 and tagged `v1` and `latest`.
-* `.clusterfuzzlite/coverage-runner.Dockerfile` pins
+* `.clusterfuzzlite/coverage-runner.Dockerfile` pinned
   `gcr.io/oss-fuzz-base/clusterfuzzlite-run-fuzzers:v1@sha256:...`, a build from 2026-08-30.
 
 Renovate looked both images up through its docker datasource, which has release timestamps only for
@@ -45,10 +45,9 @@ push can be treated as a release with its own date.
 * Renovate must move each pin to a build that is at least seven days old.
 * The seven-day cooldown from ADR 0008 must apply to these images, with no exemption.
 * The timestamp must be the registry's record of the push, not a field of the image.
-* The pin must stay on the build `v1` stands for. OSS-Fuzz pushes other builds of the same images
-  every day: `base-builder-jvm` also gets an `ubuntu-20-04` and an `ubuntu-24-04` build, and
-  `clusterfuzzlite-run-fuzzers` an `ubuntu-24-04` build. The pinned runner is Ubuntu 20.04, and an
-  Ubuntu 24.04 builder would build fuzzers against newer system libraries than the runner has.
+* The pins must follow the builds OSS-Fuzz tags `v1`. The builder and runner should move together
+  when the Ubuntu base changes. A builder with newer system libraries than the runner risks
+  producing fuzzers that the runner cannot load.
 * Renovate must change only the digest. The builder keeps its untagged `FROM` line and the runner
   its `:v1` tag.
 * The new digest must be the same kind as the pinned one: a single-platform image manifest, not an
@@ -80,29 +79,22 @@ reports for the same digest.
 
 The transform keeps image manifests (`application/vnd.docker.distribution.manifest.v2+json`), the
 kind both pins are. That leaves out the build-provenance attachments Cloud Build pushes beside the
-runner. It then selects the `v1` builds:
+runner. In October 2026 the lookup inferred the `v1` builds from tag movement times and pairs
+of nearby pushes. In December neither pattern identified the current images. OSS-Fuzz now tags
+its Ubuntu 24.04 builds as `v1` and leaves a build-specific tag on each manifest.
 
-* `base-builder-jvm`: OSS-Fuzz pushes the `ubuntu-20-04` and `ubuntu-24-04` builds with one tag
-  each. When the push moves that tag, Artifact Registry stamps the previous build's `updateTime`
-  with the new build's `createTime`, equal to the microsecond. The `v1` build carries `v1` and `latest`, and the second tag moves minutes after the
-  push. The `v1` builds are therefore the image manifests whose `createTime` is no other version's
-  `updateTime`.
-* `clusterfuzzlite-run-fuzzers`: both builds carry two tags, so the update times do not separate
-  them. OSS-Fuzz's Cloud Build lists the `v1` images before the `ubuntu-24-04` ones, and every
-  build pushed them 0.5 to 2 seconds apart, with at least 8 seconds to the next build. The `v1`
-  builds are the image manifests that start such a pair: the previous image manifest is more than
-  5 seconds older and the next one at most 5 seconds newer.
+Both transforms require a SHA-256 digest in the expected package and one build tag starting
+with `infrastructure-public-image-ubuntu-24-04-`. The suffix comes from the upstream build:
 
-Images that carry any tag other than `v1` or `latest`, such as OSS-Fuzz's `testing-*` builds, are
-left out. The rules were checked against the image configurations, whose Ubuntu version label and
-build-script names identify the lineage. For `base-builder-jvm` all 87 image manifests since
-2026-07-13 matched; OSS-Fuzz pushed none between 2026-07-30 and 2026-09-20. For
-`clusterfuzzlite-run-fuzzers` all 286 since 2026-08-22 matched.
+* The [builder](https://github.com/google/oss-fuzz/blob/9ee3f0b0708c70596200910939338bc9eebbaae2/infra/build/functions/base_images.py)
+  appends its 14-digit UTC timestamp. The aliases are `ubuntu-24-04`, `latest` and `v1`.
+* The [runner](https://github.com/google/oss-fuzz/blob/9ee3f0b0708c70596200910939338bc9eebbaae2/infra/cifuzz/cloudbuild.yaml#L61-L67)
+  appends the Cloud Build UUID and also uses the alias `ubuntu-24-04-v1`.
 
-The newest selected build must be the one tagged `v1`. If it is not, the transform raises an error,
-the Dependency Dashboard reports a failed lookup for the datasource, and no update is offered. A
-change in how OSS-Fuzz tags or pushes these images therefore stops the updates instead of moving
-the pin to another lineage.
+The transforms skip images with other tags. They reject ties at the newest or eligible build
+time and require exactly one manifest tagged `v1`, the newest build in the selected family.
+A change to the current tag or an ambiguous digest produces a failed lookup on the Dependency
+Dashboard. If the entire family is younger than seven days, the lookup returns no releases.
 
 From the selected builds the transform takes the newest one pushed at least seven days ago and
 returns it as release `v1`, with `createTime` as the release timestamp and its digest. The custom
@@ -117,14 +109,17 @@ The built-in dockerfile manager also extracts these `FROM` lines. A package rule
 the two images, because its docker datasource lookup would add a second digest update that stays
 pending forever.
 
-A new `v1` build passes the seven days every day, so Renovate would open an automerged digest pull
-request for each image every day. A second package rule, scoped to the two datasources, gives them
+The two images moved from Ubuntu 20.04 to 24.04 together. Renovate groups their eligible digest
+updates so a single pull request tests the builder and runner together. The group uses
 the `lockFileMaintenance` window, `schedule: ["* * * * 5"]` (Friday, 00:00 to 23:59 UTC), which the
 maintainer's other repositories also use for dependency work. This
 is the one exception to this repository's rule that ordinary updates have no weekly schedule
 ([ADR 0076](0076-separate-major-updates-from-the-automergeable-bundle.md)). The rule only decides
 when Renovate opens the pull request. The seven-day wait and automerge apply as to any digest
 update, and automerge is not limited to the window.
+
+On 2026-12-14 the transforms selected builder `576d8a553c8c` from December 7 and runner
+`729cd282b38b` from December 6. Both configurations reported Ubuntu 24.04 and amd64.
 
 A Renovate 44.116.1 lookup dry run on 2026-10-05 at 19:02 UTC read the live feeds:
 
@@ -145,15 +140,12 @@ Renovate marked both updates `pendingChecks`.
 * Good, because the update changes only the digest in the `FROM` line.
 * Good, because a change in OSS-Fuzz's tagging stops the updates and shows a failed lookup on the
   Dependency Dashboard instead of switching lineage.
-* Good, because the Friday window turns a daily automerged pull request per image into a weekly
-  one. The build it proposes is still the newest one at least seven days old on that Friday.
+* Good, because the Friday window groups the newest eligible builds in a weekly pull request.
 * Bad, because a build that passed the cooldown on Saturday waits up to six more days. A security
   rebuild of these images has no vulnerability alert to bypass the window, so it also waits for
   Friday.
-* Bad, because the lineage rules depend on how OSS-Fuzz tags and pushes the images and on how
-  Artifact Registry records tag moves, none of which is a documented contract. The check on the
-  newest build catches a change once it reaches the newest build. A one-off push under a new tag
-  that is later removed could still pass as a `v1` build.
+* Bad, because OSS-Fuzz controls the build tags. When the tag format or Ubuntu family changes,
+  a maintainer needs to verify the new build definitions and adjust both selectors.
 * Bad, because the cooldown appears twice: in `renovate.json` and as `$minimumAgeMs` in both
   transforms. The script test ties them together.
 * Bad, because each lookup reads up to 1,000 version records, about 700 KB. For the runner that
@@ -219,8 +211,8 @@ This decision remains implemented when:
 
 ## More Information
 
-To recheck the lineage rules, fetch each image manifest's configuration from
-`https://gcr.io/v2/oss-fuzz-base/<image>/blobs/<config digest>`. The `v1` builds carry the label
-`org.opencontainers.image.version` with value `20.04`, and the `base-builder-jvm` `v1` build runs
-`checkout_build_install_llvm.sh` and `install_deps.sh`, where the `ubuntu-20-04` build runs
-`checkout_build_install_llvm_ubuntu_20_04.sh` and `install_deps_ubuntu-20-04.sh`.
+To recheck the family, inspect the upstream build definitions and each manifest's configuration
+at `https://gcr.io/v2/oss-fuzz-base/<image>/blobs/<config digest>`. Confirm that the builder and
+runner agree on `org.opencontainers.image.version`. Run
+`node --test scripts/oss-fuzz-renovate.test.ts` to exercise both transforms against registry
+fixtures, including the seven-day boundary and ambiguous tags.
