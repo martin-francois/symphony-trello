@@ -330,17 +330,6 @@
       ]
     },
     {
-      "description": "Picnic error-prone-support 0.30.0 loads com.google.errorprone.SubContext, which Error Prone 2.51.0 removed, so the build fails to compile with that pair. Error Prone stays below 2.51 until a Picnic release supports it; see https://github.com/martin-francois/symphony-trello/issues/1277.",
-      "matchDatasources": [
-        "maven"
-      ],
-      "matchPackageNames": [
-        "com.google.errorprone:error_prone_core",
-        "com.google.errorprone:error_prone_annotations"
-      ],
-      "allowedVersions": "(,2.51.0)"
-    },
-    {
       "description": "Quarkus REST and the schema validator share one Jackson node type. Upgrade their majors together so the Trello tool handler compiles against the same Jackson API.",
       "matchDatasources": [
         "maven"
