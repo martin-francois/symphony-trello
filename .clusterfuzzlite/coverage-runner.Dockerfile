@@ -1,4 +1,4 @@
-FROM gcr.io/oss-fuzz-base/clusterfuzzlite-run-fuzzers:v1@sha256:74f2895924e74f023829ec9345184f67c995b7f930ee4d7c5a708989cdd4f654
+FROM gcr.io/oss-fuzz-base/clusterfuzzlite-run-fuzzers:v1@sha256:729cd282b38b0d4256f123996dad248fd99b26f1d7ca25482c34908e608b2ea1
 
 ARG JACOCO_VERSION
 
