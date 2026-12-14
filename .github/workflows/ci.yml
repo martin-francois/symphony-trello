@@ -103,7 +103,7 @@ jobs:
         if: ${{ env.ISOLATE_OPENREWRITE != 'true' }}
         with:
           distribution: temurin
-          java-version: "25.0.4+7.0.LTS"
+          java-version: "25.0.5+100000002.0.LTS"
           cache: maven
       - name: Apply curated OpenRewrite recipes
         if: ${{ env.ISOLATE_OPENREWRITE != 'true' }}
@@ -141,7 +141,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "25.0.4+7.0.LTS"
+          java-version: "25.0.5+100000002.0.LTS"
           cache: maven
       - name: PowerShell installer dry runs
         shell: pwsh
@@ -188,7 +188,7 @@ jobs:
         if: steps.wrapper.outputs.changed == 'true'
         with:
           distribution: temurin
-          java-version: "25.0.4+7.0.LTS"
+          java-version: "25.0.5+100000002.0.LTS"
           cache: maven
       - name: PowerShell installer checks through the pinned image
         if: steps.wrapper.outputs.changed == 'true'

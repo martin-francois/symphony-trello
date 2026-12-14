@@ -297,7 +297,7 @@ jobs:
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "25.0.4+7.0.LTS"
+          java-version: "25.0.5+100000002.0.LTS"
           # No cache: the next step holds the storage token, so Maven downloads from a clean
           # runner (docs/agents/github-actions-security.md).
       - name: Generate and publish Java 25 fuzzing coverage
