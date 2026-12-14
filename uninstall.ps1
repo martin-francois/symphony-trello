@@ -503,7 +503,7 @@ function Assert-AppPaths {
   $normalizedSymphonyHome = [System.IO.Path]::GetFullPath($SymphonyHome)
   $normalizedPrefix = [System.IO.Path]::GetFullPath($Prefix)
   $trimmedPrefix = $normalizedPrefix.TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
-  if ((Test-BroadSystemPath $trimmedPrefix) -or (Test-BroadSystemPath $normalizedSymphonyHome)) {
+  if ((Test-BroadSystemPath $normalizedPrefix) -or (Test-BroadSystemPath $normalizedSymphonyHome)) {
     throw "--prefix must point to a dedicated app checkout directory."
   }
   $homeValue = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
