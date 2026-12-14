@@ -7,8 +7,10 @@ compiler, static-analysis, and test gates; it does not replace them. The normal
 The reviewed allowlist is the `ch.fmartin.symphony.trello.OpenRewriteMaintenance` composite in
 [`rewrite.yml`](../rewrite.yml). The recipe-specific positive and zero-result decisions are in the
 [recipe decision record](openrewrite-recipe-decisions.md) and its linked audit appendix. The
-composite contains 436 exact entries: the previous 405-entry reviewed state plus 31 application
-maintenance guards selected by the issue #600 re-evaluation.
+composite contains 432 exact entries. [Picnic 0.31.0](https://github.com/PicnicSupermarket/error-prone-support/pull/2281)
+changed the null and identity templates to avoid invalid `assertThat(null)` expressions. The
+published recipes JAR omits four previously selected AssertJ object transformations. The audit
+appendix records each retirement. The JUnit-to-AssertJ conversions remain active.
 
 ## Accepted Ordered State
 
