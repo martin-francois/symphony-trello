@@ -65,12 +65,11 @@ evidence.
 | Status | Rows | Meaning |
 | --- | ---: | --- |
 | Active before review | 7 | Already selected in the 31-entry composite; another audit can also have positive evidence. |
-| Retired | 4 | Picnic 0.31.0 no longer publishes these transformations in its recipes JAR. |
 | Activate | 400 | Compatible improvement or useful recurrence guard for the repository's existing language, build, or dependency stack. |
 | Breaking-release candidate | 0 | No audited recipe currently requires a breaking application release. |
 | Contingent | 386 | Requires an absent capability or an explicit migration/version target; includes all 141 Quarkus declarations. |
 | Parent/configured primitive | 105 | Select reviewed children or a configured wrapper instead of the bare ID. |
-| Rejected | 201 | Has a recipe-specific safety, context, readability, diagnostics, source-defect, or ownership problem. |
+| Rejected | 205 | Has a recipe-specific safety, context, readability, diagnostics, source-defect, or ownership problem. |
 | **Total** | **1,103** | One row per distinct audited or discovered recipe ID. |
 
 The 400 `Activate` IDs map to 401 exact allowlist entries because
@@ -824,10 +823,10 @@ reducing the accepted Guava migration coverage.
 | `tech.picnic.errorprone.refasterrules.AssertJObjectRulesRecipes$AssertThatIsEqualToRecipe` | Activate | `global-zero:assertj` | Type-specific AssertJ/JUnit-to-AssertJ simplification for existing repository test APIs. |
 | `tech.picnic.errorprone.refasterrules.AssertJObjectRulesRecipes$AssertThatIsInstanceOfRecipe` | Activate | `global-zero:assertj` | Type-specific AssertJ/JUnit-to-AssertJ simplification for existing repository test APIs. |
 | `tech.picnic.errorprone.refasterrules.AssertJObjectRulesRecipes$AssertThatIsNotEqualToRecipe` | Activate | `global-zero:assertj` | Type-specific AssertJ/JUnit-to-AssertJ simplification for existing repository test APIs. |
-| `tech.picnic.errorprone.refasterrules.AssertJObjectRulesRecipes$AssertThatIsNotNullRecipe` | Retired | `global-zero:assertj` | Picnic 0.31.0 removed this template to prevent invalid assertThat(null) expressions. |
-| `tech.picnic.errorprone.refasterrules.AssertJObjectRulesRecipes$AssertThatIsNotSameAsRecipe` | Retired | `global-zero:assertj` | Picnic 0.31.0 restricts this template to exclude null literals and no longer ships its generated OpenRewrite recipe. |
-| `tech.picnic.errorprone.refasterrules.AssertJObjectRulesRecipes$AssertThatIsNullRecipe` | Retired | `global-zero:assertj` | Picnic 0.31.0 removed this template to prevent invalid assertThat(null) expressions. |
-| `tech.picnic.errorprone.refasterrules.AssertJObjectRulesRecipes$AssertThatIsSameAsRecipe` | Retired | `global-zero:assertj` | Picnic 0.31.0 restricts this template to exclude null literals and no longer ships its generated OpenRewrite recipe. |
+| `tech.picnic.errorprone.refasterrules.AssertJObjectRulesRecipes$AssertThatIsNotNullRecipe` | Rejected | `global-zero:assertj` | Picnic 0.31.0 removed this template to prevent invalid assertThat(null) expressions. |
+| `tech.picnic.errorprone.refasterrules.AssertJObjectRulesRecipes$AssertThatIsNotSameAsRecipe` | Rejected | `global-zero:assertj` | The old recipe accepts null literals and produces invalid assertions. Picnic 0.31.0 restricts the template and no longer ships this generated recipe. |
+| `tech.picnic.errorprone.refasterrules.AssertJObjectRulesRecipes$AssertThatIsNullRecipe` | Rejected | `global-zero:assertj` | Picnic 0.31.0 removed this template to prevent invalid assertThat(null) expressions. |
+| `tech.picnic.errorprone.refasterrules.AssertJObjectRulesRecipes$AssertThatIsSameAsRecipe` | Rejected | `global-zero:assertj` | The old recipe accepts null literals and produces invalid assertions. Picnic 0.31.0 restricts the template and no longer ships this generated recipe. |
 | `tech.picnic.errorprone.refasterrules.AssertJOptionalRulesRecipes$AbstractOptionalAssertContainsSameRecipe` | Activate | `global-zero:assertj` | Type-specific AssertJ/JUnit-to-AssertJ simplification for existing repository test APIs. |
 | `tech.picnic.errorprone.refasterrules.AssertJOptionalRulesRecipes$AbstractOptionalAssertIsEmptyRecipe` | Activate | `global-zero:assertj` | Type-specific AssertJ/JUnit-to-AssertJ simplification for existing repository test APIs. |
 | `tech.picnic.errorprone.refasterrules.AssertJOptionalRulesRecipes$AbstractOptionalAssertIsPresentRecipe` | Activate | `global-zero:assertj` | Type-specific AssertJ/JUnit-to-AssertJ simplification for existing repository test APIs. |
