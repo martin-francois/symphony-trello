@@ -479,7 +479,7 @@ public final class WorkflowFrontMatterYaml {
     }
 
     // One part of the recorded events: an event read from the document, or the copy an alias made.
-    private sealed interface Piece permits Read, Copy {}
+    private sealed interface Piece permits Copy, Read {}
 
     private record Read(Event event) implements Piece {}
 

@@ -21,6 +21,7 @@ import ch.fmartin.symphony.trello.time.ApplicationClock;
 import com.google.common.base.Ascii;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Splitter;
+import com.google.errorprone.annotations.MustBeClosed;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -350,6 +351,7 @@ final class SetupDiagnosticReporter {
 
     @FunctionalInterface
     interface RecentLogLister {
+        @MustBeClosed
         Stream<Path> list(Path stateHome) throws IOException;
     }
 
