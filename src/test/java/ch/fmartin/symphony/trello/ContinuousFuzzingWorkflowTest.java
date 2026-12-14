@@ -288,7 +288,7 @@ final class ContinuousFuzzingWorkflowTest {
                 .containsSubsequence(
                         "uses: actions/setup-java@",
                         "distribution: temurin",
-                        "java-version: \"25.0.4+7.0.LTS\"",
+                        "java-version: \"25.0.5+100000002.0.LTS\"",
                         "scripts/run-clusterfuzzlite-coverage");
     }
 
