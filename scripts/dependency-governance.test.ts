@@ -197,20 +197,32 @@ test("Renovate groups Quarkus and validator majors that share Jackson nodes", ()
   assert.deepEqual(allowedVersionsHoldsFor(validator), []);
 });
 
-function pomElement(name: string, value: string): RegExp {
+function pomElementValue(xml: string, name: "artifactId" | "groupId" | "scope"): string | undefined {
   // Maven trims element values, so surrounding whitespace does not change the coordinates.
-  return new RegExp(`<${name}>\\s*${value.replaceAll(".", "\\.")}\\s*</${name}>`, "u");
+  return new RegExp(`<${name}>([^<]*)</${name}>`, "u").exec(xml)?.[1]?.trim();
+}
+
+/** The POM without its comments, which cannot nest in XML, so a commented-out element never counts. */
+function pomOutsideComments(): string {
+  let text = "";
+  let position = 0;
+  for (let start = POM.indexOf("<!--"); start !== -1; start = POM.indexOf("<!--", position)) {
+    text += POM.slice(position, start);
+    const end = POM.indexOf("-->", start + "<!--".length);
+    if (end === -1) {
+      return text;
+    }
+    position = end + "-->".length;
+  }
+  return text + POM.slice(position);
 }
 
 function pomImportsBom(groupId: string, artifactId: string): boolean {
-  const activePom = POM.replace(/<!--[\s\S]*?-->/gu, "");
-  const importElements = [
-    pomElement("groupId", groupId),
-    pomElement("artifactId", artifactId),
-    pomElement("scope", "import"),
-  ];
-  return [...activePom.matchAll(/<dependency>[\s\S]*?<\/dependency>/gu)].some(([dependency]) =>
-    importElements.every((element) => element.test(dependency)),
+  return [...pomOutsideComments().matchAll(/<dependency>[\s\S]*?<\/dependency>/gu)].some(
+    ([dependency]) =>
+      pomElementValue(dependency, "groupId") === groupId &&
+      pomElementValue(dependency, "artifactId") === artifactId &&
+      pomElementValue(dependency, "scope") === "import",
   );
 }
 
