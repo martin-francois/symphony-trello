@@ -9,7 +9,7 @@
     "verify:scripts": "pnpm run check:scripts && pnpm run test:scripts"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "conventional-commits-parser": "7.1.4",
     "jsonata": "2.3.1",
     "typescript": "7.0.2",
