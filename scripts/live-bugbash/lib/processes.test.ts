@@ -11,12 +11,19 @@ const LINUX_ONLY = {skip: process.platform !== "linux"};
 const SHELL = spawnSync("sh", ["-c", "command -v sh"], {encoding: "utf8"}).stdout.trim();
 
 /**
- * Starts a shell under the given program name whose command line ends with a run-root path. The
- * trailing `:` keeps the shell from replacing itself with `sleep`.
+ * Starts a shell under the given program name whose command line ends with a run-root path. It
+ * waits in the `read` builtin on the stdin pipe that the test keeps open, so it never forks: a
+ * forked child keeps the parent's command line until it execs and would be a second match.
  */
 async function sleeper(program: string, runRoot: string): Promise<ChildProcess> {
-  const child = spawn(program, ["-c", "sleep 30; :", join(runRoot, "progress.md")]);
-  await waitFor("the child command line", () => commandLine(child.pid).includes(runRoot), 5_000, 20);
+  const child = spawn(program, ["-c", "read -r line", join(runRoot, "progress.md")]);
+  try {
+    await waitFor("the child command line", () => commandLine(child.pid).includes(runRoot), 5_000, 20);
+  } catch (error) {
+    // The shell waits for stdin without a time limit, so a failed start must not leave it running.
+    child.kill("SIGKILL");
+    throw error;
+  }
   return child;
 }
 
