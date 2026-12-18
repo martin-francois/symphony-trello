@@ -1,4 +1,5 @@
 import {readFileSync} from "node:fs";
+import {isDeepStrictEqual} from "node:util";
 
 export interface RenovateRegexManager {
   readonly currentValueTemplate?: string;
@@ -15,6 +16,7 @@ export interface RenovatePackageRule {
   readonly automerge?: boolean;
   readonly branchTopic?: string;
   readonly dependencyDashboardApproval?: boolean;
+  readonly description?: string;
   readonly enabled?: boolean;
   readonly groupName?: string | null;
   readonly groupSlug?: string;
@@ -63,12 +65,28 @@ export interface RenovateConfig {
   };
   readonly vulnerabilityAlerts?: {
     readonly enabled?: boolean;
+    readonly minimumReleaseAge?: string | null;
   };
 }
 
 export const RENOVATE_CONFIG = JSON.parse(
   readFileSync(new URL("../../renovate.json", import.meta.url), "utf8"),
 ) as RenovateConfig;
+
+// Renovate dates a Maven release by the Last-Modified time of its POM on Maven Central. For Apache
+// projects that is the staging upload before the release vote, so Apache artifacts wait 10 days
+// instead of the global 7 (ADR 0165). This rule, with exactly these settings, is the only package
+// rule that may set minimumReleaseAge.
+export const APACHE_RELEASE_AGE_RULE = {
+  matchDatasources: ["maven"],
+  matchPackageNames: ["org.apache.**"],
+  minimumReleaseAge: "10 days",
+} as const;
+
+export function isApacheReleaseAgeRule(rule: RenovatePackageRule): boolean {
+  const {description: _description, ...settings} = rule;
+  return isDeepStrictEqual(settings, APACHE_RELEASE_AGE_RULE);
+}
 
 // Renovate applies a package rule to every update type unless matchUpdateTypes
 // restricts it. An omitted matchUpdateTypes therefore matches majors AND non-majors,

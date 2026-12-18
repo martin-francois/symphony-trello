@@ -5,7 +5,13 @@ import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import test from "node:test";
 import {parse} from "yaml";
-import {matchesMajor, matchesNonMajor, RENOVATE_CONFIG} from "./test-support/renovate-config.ts";
+import {
+  APACHE_RELEASE_AGE_RULE,
+  isApacheReleaseAgeRule,
+  matchesMajor,
+  matchesNonMajor,
+  RENOVATE_CONFIG,
+} from "./test-support/renovate-config.ts";
 import {loadWorkflowScript, withEnvironment, workflowScriptPath} from "./test-support/workflow-script.ts";
 
 interface PullRequest {
@@ -1120,7 +1126,9 @@ test("Renovate enforces the repository-wide seven-day dependency cooldown", () =
   assert.equal(RENOVATE_CONFIG.statusCheckWhen?.minimumReleaseAge, "never");
   assert.equal(RENOVATE_CONFIG.pinDigests, true);
   for (const rule of RENOVATE_CONFIG.packageRules) {
-    assert.equal(rule.minimumReleaseAge, undefined);
+    if (!isApacheReleaseAgeRule(rule)) {
+      assert.equal(rule.minimumReleaseAge, undefined);
+    }
     assert.equal(rule.minimumReleaseAgeBehaviour, undefined);
     assert.equal(rule.internalChecksFilter, undefined);
   }
@@ -1134,6 +1142,26 @@ test("Renovate enforces the repository-wide seven-day dependency cooldown", () =
       `${immutableUpdateType} updates must remain enabled`,
     );
   }
+});
+
+test("Apache artifacts wait longer than the global cooldown, because Renovate dates them before the release vote", () => {
+  // given
+  const days = (value: string | undefined) => Number(/^(\d+) days$/u.exec(value ?? "")?.[1]);
+
+  // when
+  const apacheRules = RENOVATE_CONFIG.packageRules.filter(isApacheReleaseAgeRule);
+
+  // then
+  assert.equal(apacheRules.length, 1, "renovate.json needs exactly one Apache release-age rule");
+  assert.ok(apacheRules[0]?.description, "the Apache release-age rule must say why it exists");
+  assert.ok(
+    days(APACHE_RELEASE_AGE_RULE.minimumReleaseAge) > days(RENOVATE_CONFIG.minimumReleaseAge),
+    "the Apache rule may only lengthen the cooldown",
+  );
+
+  // Renovate copies vulnerabilityAlerts into the force block of every alert rule, and force beats
+  // package rules, so a security fix skips the Apache wait as well as the global one.
+  assert.equal(RENOVATE_CONFIG.vulnerabilityAlerts?.minimumReleaseAge, null);
 });
 
 test("Renovate owns immutable tool-image declarations", () => {
@@ -1652,12 +1680,15 @@ test("Nothing quietly exempts a package from the seven-day cooldown", () => {
   // 1. A packageRule that lowers or drops the cooldown for a subset of packages. This is the
   //    Renovate-side bypass, and it is easy to miss in review because the top-level setting
   //    still reads "7 days".
+  //    The one rule that sets it, for Apache artifacts, lengthens the wait (see the Apache test).
   for (const rule of RENOVATE_CONFIG.packageRules) {
-    assert.equal(
-      rule.minimumReleaseAge,
-      undefined,
-      "no packageRule may weaken the global seven-day cooldown",
-    );
+    if (!isApacheReleaseAgeRule(rule)) {
+      assert.equal(
+        rule.minimumReleaseAge,
+        undefined,
+        "no packageRule may weaken the global seven-day cooldown",
+      );
+    }
     assert.equal(
       rule.minimumReleaseAgeBehaviour,
       undefined,

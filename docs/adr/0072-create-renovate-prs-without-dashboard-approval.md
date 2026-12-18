@@ -100,7 +100,8 @@ This decision remains implemented when:
   matched-version release timestamp pending;
 * `pin` and `pinDigest` remain enabled because they freeze already selected code;
 * no package rule overrides the repository-wide minimum release age, its `timestamp-required`
-  behavior, or the strict internal checks filter;
+  behavior, or the strict internal checks filter, except that
+  [ADR 0165](0165-wait-10-days-for-apache-artifacts.md) lengthens the age for Apache artifacts;
 * the major-update package rule has `automerge: false`;
 * Quarkus update recipe and Tessl tile updates retain their existing manual-merge policy; and
 * repository tests reject any package-specific dashboard-approval setting.
