@@ -197,6 +197,43 @@ test("Renovate groups Quarkus and validator majors that share Jackson nodes", ()
   assert.deepEqual(allowedVersionsHoldsFor(validator), []);
 });
 
+function pomElement(name: string, value: string): RegExp {
+  // Maven trims element values, so surrounding whitespace does not change the coordinates.
+  return new RegExp(`<${name}>\\s*${value.replaceAll(".", "\\.")}\\s*</${name}>`, "u");
+}
+
+function pomImportsBom(groupId: string, artifactId: string): boolean {
+  const activePom = POM.replace(/<!--[\s\S]*?-->/gu, "");
+  const importElements = [
+    pomElement("groupId", groupId),
+    pomElement("artifactId", artifactId),
+    pomElement("scope", "import"),
+  ];
+  return [...activePom.matchAll(/<dependency>[\s\S]*?<\/dependency>/gu)].some(([dependency]) =>
+    importElements.every((element) => element.test(dependency)),
+  );
+}
+
+test("Renovate keeps the Jackson 3 security override on the Quarkus BOM's 3.1 line", () => {
+  // given
+  const overrideImported = pomImportsBom("tools.jackson", "jackson-bom");
+
+  // when
+  const holds = allowedVersionsHoldsFor("tools.jackson:jackson-bom");
+
+  // then
+  // The hold lives exactly as long as the override that SecurityOverrideExpiryTest guards.
+  assert.deepEqual(
+    holds,
+    overrideImported ? ["(,3.2)"] : [],
+    overrideImported
+      ? "pom.xml imports the tools.jackson:jackson-bom security override, so renovate.json must hold it below 3.2"
+      : "pom.xml no longer imports tools.jackson:jackson-bom: remove its Renovate hold, this test, and its note in " +
+          "docs/agents/dependency-updates.md, then follow the remaining steps in " +
+          "https://github.com/martin-francois/symphony-trello/issues/1520",
+  );
+});
+
 test("the OpenTofu version is pinned once per owner and the owners agree", () => {
   // given
   const ciWorkflow = parse(CI_WORKFLOW) as {

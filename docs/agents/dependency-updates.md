@@ -121,7 +121,10 @@ requirements.
   listed range contains in full. That test fails once the Quarkus BOM manages a release outside
   every listed range, so the override goes with the Quarkus upgrade that makes it unnecessary. It
   also fails when the import no longer precedes the Quarkus BOM or pins a release inside a listed
-  range.
+  range. The Jackson 3 override also has an `allowedVersions` hold below 3.2 in `renovate.json`,
+  because the Quarkus BOM manages Jackson 3 on the 3.1 line and Renovate would otherwise offer
+  3.3. The hold goes with the override, and the script test `Renovate keeps the Jackson 3 security
+  override on the Quarkus BOM's 3.1 line` fails when they disagree.
 - Keep Quarkus BOM, Maven plugin and `com.networknt:json-schema-validator` major upgrades in one
   Renovate group. The handler passes Jackson nodes from Quarkus to the validator. Both must use
   the same Jackson API. Review the migration guide and run the tool argument and YAML tests
