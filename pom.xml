@@ -44,7 +44,7 @@
     <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
     <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
     <quarkus.platform.version>4.0.2.1</quarkus.platform.version>
-    <opentelemetry.version>1.68.0</opentelemetry.version>
+    <opentelemetry.version>1.69.0</opentelemetry.version>
     <assertj.version>3.27.7</assertj.version>
     <pebble.version>4.2.0</pebble.version>
     <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
@@ -91,7 +91,11 @@
 
   <dependencyManagement>
     <dependencies>
-      <!-- Keep the stable OpenTelemetry modules aligned while the Quarkus BOM trails the security fix. -->
+      <!--
+        Security override (#1519): GHSA-rhhp-9w3f-775x affects opentelemetry-api from 1.64.0 up to, but excluding,
+        1.69.0, and the Quarkus BOM still manages a release in that range. Remove this import and opentelemetry.version
+        once the Quarkus platform BOM manages opentelemetry-api 1.69.0 or later; SecurityOverrideExpiryTest fails then.
+      -->
       <dependency>
         <groupId>io.opentelemetry</groupId>
         <artifactId>opentelemetry-bom</artifactId>
@@ -427,6 +431,8 @@
             <junit.jupiter.execution.parallel.mode.classes.default>concurrent</junit.jupiter.execution.parallel.mode.classes.default>
             <junit.jupiter.execution.parallel.mode.default>concurrent</junit.jupiter.execution.parallel.mode.default>
             <maven.home>${maven.home}</maven.home>
+            <!-- SecurityOverrideExpiryTest reads the imported Quarkus BOM from here. -->
+            <symphony.maven.local-repository>${settings.localRepository}</symphony.maven.local-repository>
           </systemPropertyVariables>
         </configuration>
       </plugin>
