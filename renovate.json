@@ -407,6 +407,16 @@
       "groupName": "OpenTofu",
       "extractVersion": "^v(?<version>.+)$",
       "pinDigests": false
+    },
+    {
+      "description": "Keep the Jackson 3 security override in pom.xml on 3.1, the Jackson line the Quarkus BOM manages, so Renovate never moves it to 3.2 or later. SecurityOverrideExpiryTest fails once the Quarkus BOM manages a patched Jackson release, and this rule goes with the override; see https://github.com/martin-francois/symphony-trello/issues/1520.",
+      "matchDatasources": [
+        "maven"
+      ],
+      "matchPackageNames": [
+        "tools.jackson:jackson-bom"
+      ],
+      "allowedVersions": "(,3.2)"
     }
   ]
 }

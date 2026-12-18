@@ -197,6 +197,55 @@ test("Renovate groups Quarkus and validator majors that share Jackson nodes", ()
   assert.deepEqual(allowedVersionsHoldsFor(validator), []);
 });
 
+function pomElementValue(xml: string, name: "artifactId" | "groupId" | "scope"): string | undefined {
+  // Maven trims element values, so surrounding whitespace does not change the coordinates.
+  return new RegExp(`<${name}>([^<]*)</${name}>`, "u").exec(xml)?.[1]?.trim();
+}
+
+/** The POM without its comments, which cannot nest in XML, so a commented-out element never counts. */
+function pomOutsideComments(): string {
+  let text = "";
+  let position = 0;
+  for (let start = POM.indexOf("<!--"); start !== -1; start = POM.indexOf("<!--", position)) {
+    text += POM.slice(position, start);
+    const end = POM.indexOf("-->", start + "<!--".length);
+    if (end === -1) {
+      return text;
+    }
+    position = end + "-->".length;
+  }
+  return text + POM.slice(position);
+}
+
+function pomImportsBom(groupId: string, artifactId: string): boolean {
+  return [...pomOutsideComments().matchAll(/<dependency>[\s\S]*?<\/dependency>/gu)].some(
+    ([dependency]) =>
+      pomElementValue(dependency, "groupId") === groupId &&
+      pomElementValue(dependency, "artifactId") === artifactId &&
+      pomElementValue(dependency, "scope") === "import",
+  );
+}
+
+test("Renovate keeps the Jackson 3 security override on the Quarkus BOM's 3.1 line", () => {
+  // given
+  const overrideImported = pomImportsBom("tools.jackson", "jackson-bom");
+
+  // when
+  const holds = allowedVersionsHoldsFor("tools.jackson:jackson-bom");
+
+  // then
+  // The hold lives exactly as long as the override that SecurityOverrideExpiryTest guards.
+  assert.deepEqual(
+    holds,
+    overrideImported ? ["(,3.2)"] : [],
+    overrideImported
+      ? "pom.xml imports the tools.jackson:jackson-bom security override, so renovate.json must hold it below 3.2"
+      : "pom.xml no longer imports tools.jackson:jackson-bom: remove its Renovate hold, this test, and its note in " +
+          "docs/agents/dependency-updates.md, then follow the remaining steps in " +
+          "https://github.com/martin-francois/symphony-trello/issues/1520",
+  );
+});
+
 test("the OpenTofu version is pinned once per owner and the owners agree", () => {
   // given
   const ciWorkflow = parse(CI_WORKFLOW) as {
