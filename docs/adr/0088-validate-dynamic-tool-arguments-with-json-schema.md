@@ -151,7 +151,8 @@ an independent regression input for the handler.
   failure.
 * Check the runtime graph with
   `./mvnw dependency:tree -Dscope=runtime -Dincludes='com.fasterxml.jackson*,tools.jackson*'`.
-  Quarkus 4 manages the Jackson 3 core, databind and YAML modules. Jackson annotations keep their
+  Quarkus 4 manages the Jackson 3 core, databind and YAML modules, except while a Jackson BOM
+  security override in `pom.xml` precedes the Quarkus BOM (#1520). Jackson annotations keep their
   `com.fasterxml.jackson.annotation` imports.
 * The row for `json-schema-validator` in
   [Dependency upgrade confidence](../testing/dependency-upgrade-confidence.md) names the tests that

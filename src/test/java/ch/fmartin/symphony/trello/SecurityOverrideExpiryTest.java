@@ -30,8 +30,9 @@ final class SecurityOverrideExpiryTest {
     // Ranges compare plain releases only, so a qualifier such as -rc.1 fails instead of passing as the release.
     private static final Pattern PLAIN_RELEASE = Pattern.compile("^\\d+(?:\\.\\d+)*$");
 
-    /// Versions from `introduced` (inclusive) up to `fixed` (exclusive) are vulnerable. List every advisory for
-    /// the guarded artifact, so the override cannot drop to a release that an older advisory affects.
+    /// Versions from `introduced` (inclusive) up to `fixed` (exclusive) are vulnerable. The ranges of an entry
+    /// cover every advisory for the guarded artifact, so the override cannot drop to a release that an older
+    /// advisory affects. An advisory whose range a listed range contains in full may be left out.
     record VulnerableRange(String advisory, String introduced, String fixed) {
         boolean contains(String version) {
             int[] release = releaseNumbers(version);
@@ -62,16 +63,33 @@ final class SecurityOverrideExpiryTest {
     record ImportedBom(String coordinates, String version) {}
 
     static List<SecurityOverride> securityOverrides() {
-        return List.of(new SecurityOverride(
-                "io.opentelemetry",
-                "opentelemetry-bom",
-                "io.opentelemetry",
-                "opentelemetry-api",
-                "#1519",
-                List.of(
-                        new VulnerableRange("GHSA-rcgg-9c38-7xpx", "0", "1.62.0"),
-                        new VulnerableRange("GHSA-ccrj-gw8r-854m", "0", "1.67.0"),
-                        new VulnerableRange("GHSA-rhhp-9w3f-775x", "1.64.0", "1.69.0"))));
+        return List.of(
+                new SecurityOverride(
+                        "io.opentelemetry",
+                        "opentelemetry-bom",
+                        "io.opentelemetry",
+                        "opentelemetry-api",
+                        "#1519",
+                        List.of(
+                                new VulnerableRange("GHSA-rcgg-9c38-7xpx", "0", "1.62.0"),
+                                new VulnerableRange("GHSA-ccrj-gw8r-854m", "0", "1.67.0"),
+                                new VulnerableRange("GHSA-rhhp-9w3f-775x", "1.64.0", "1.69.0"))),
+                // The December 2026 ranges contain those of every earlier Jackson 3 advisory.
+                jacksonOverride(
+                        "jackson-core",
+                        new VulnerableRange("GHSA-qfgh-52x5-cx93", "3.0.0", "3.1.10"),
+                        new VulnerableRange("GHSA-qfgh-52x5-cx93", "3.2.0", "3.3.1")),
+                jacksonOverride(
+                        "jackson-databind",
+                        new VulnerableRange("GHSA-6rrf-47c2-6jh9", "3.0.0", "3.1.10"),
+                        new VulnerableRange("GHSA-6rrf-47c2-6jh9", "3.2.0", "3.3.1"),
+                        new VulnerableRange("GHSA-wvjw-39xc-4jxc", "3.0.0", "3.1.10"),
+                        new VulnerableRange("GHSA-wvjw-39xc-4jxc", "3.2.0", "3.3.1")));
+    }
+
+    private static SecurityOverride jacksonOverride(String artifactId, VulnerableRange... vulnerableRanges) {
+        return new SecurityOverride(
+                "tools.jackson", "jackson-bom", "tools.jackson.core", artifactId, "#1520", List.of(vulnerableRanges));
     }
 
     @MethodSource("securityOverrides")
