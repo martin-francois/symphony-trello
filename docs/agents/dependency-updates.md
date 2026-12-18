@@ -57,6 +57,13 @@ requirements.
   [ADR 0127](../adr/0127-run-powershell-tests-on-the-pinned-dotnet-sdk-image.md).
 - Apply a seven-day minimum release age to ordinary dependency updates. Renovate security updates
   retain their documented cooldown bypass so disclosed vulnerabilities can be fixed immediately.
+- Apache artifacts (`org.apache.**` on the maven datasource) wait 10 days. Renovate dates a Maven
+  release by its POM's `Last-Modified` time on Maven Central, which for Apache projects is the
+  staging upload before a release vote that normally runs at least 72 hours. This is the only package rule that may
+  set `minimumReleaseAge`, and only to lengthen the wait. If the repository adds an Apache artifact
+  with a group outside `org.apache`, add the group to the rule. The script test `Apache artifacts
+  wait longer than the global cooldown, because Renovate dates them before the release vote`
+  asserts the rule; see [ADR 0165](../adr/0165-wait-10-days-for-apache-artifacts.md).
 - The seven-day release age MUST hold on every path that can move a version, including the paths
   Renovate does not resolve itself. Renovate's `minimumReleaseAge` governs the updates Renovate
   computes; it does not govern `lockFileMaintenance`, which runs the package manager and commits

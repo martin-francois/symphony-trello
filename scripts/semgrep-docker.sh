@@ -44,7 +44,8 @@ if [[ "$git_common_dir" != "$repo_root/.git" && "$git_common_dir" != "$git_dir" 
 fi
 
 # The registry rule requires minimumReleaseAge in every package rule and does not model the
-# inherited repository-level policy. The Renovate workflow test enforces one strict global value.
+# inherited repository-level policy. The Renovate workflow test enforces one strict global value
+# and allows only the longer Apache wait from ADR 0165 in a package rule.
 exec "$container_runtime" "${docker_args[@]}" "$image" \
   semgrep scan \
   --config p/owasp-top-ten \

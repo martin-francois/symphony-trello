@@ -22,6 +22,12 @@ manager updates a `corepack prepare pnpm@... --activate` pin. Each CI job that r
 with a SHA-pinned `pnpm/action-setup` step, which reads the exact version from `packageManager` in
 `package.json`. Renovate's npm manager updates that field.
 
+The release-age part of this decision is amended by
+[ADR 0165](0165-wait-10-days-for-apache-artifacts.md). Apache artifacts (`org.apache.**` on the
+maven datasource) wait 10 days, because Renovate dates them by their staging upload before the
+release vote. That package rule is the only package rule that sets a release age, and it may only
+lengthen the wait.
+
 ## Context and Problem Statement
 
 The project should keep dependencies current with low maintenance overhead, but GitHub Actions tags
@@ -104,8 +110,8 @@ suppresses the redundant branch status; strict filtering decides eligibility bef
 ### Confirmation
 
 Run `pnpm dlx --package renovate renovate-config-validator renovate.json` and
-`./mvnw -q spotless:check verify`. Repository tests confirm that the only release-age policy is the
-repository-wide seven-day cooldown, timestamp-less releases remain ineligible, and strict internal
+`./mvnw -q spotless:check verify`. Repository tests confirm that the repository-wide seven-day
+cooldown applies to every ordinary update except the longer Apache wait from ADR 0165, timestamp-less releases remain ineligible, and strict internal
 checks prevent early branch creation. Tests also confirm that digest updates and security-improving
 pins remain enabled, executable tool images use Renovate-owned digests, and Renovate does not publish
 a redundant minimum-release-age status. A separate test confirms that the OpenTofu version pins turn
@@ -164,7 +170,7 @@ seven-day cooldown is a supply-chain observation window, not an assertion that r
 after seven days. The upstream Semgrep supply-chain rule requires a repeated release age inside every
 package rule and does not account for Renovate's inherited repository-level setting. The Semgrep
 wrapper excludes that rule; the repository test instead enforces the stronger single global policy
-and rejects package-level overrides. Renovate resolves a digest update's matched version and uses
+and rejects package-level overrides other than the longer Apache wait from ADR 0165. Renovate resolves a digest update's matched version and uses
 that version's timestamp when the datasource provides one. The `timestamp-required` behavior keeps
 updates pending for registries without that evidence. Publisher-controlled OCI creation annotations
 are not accepted as release-age evidence. Pins remain enabled because they make the currently
