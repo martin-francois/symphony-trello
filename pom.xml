@@ -45,6 +45,7 @@
     <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
     <quarkus.platform.version>4.0.2.1</quarkus.platform.version>
     <opentelemetry.version>1.69.0</opentelemetry.version>
+    <jackson.version>3.1.10</jackson.version>
     <assertj.version>3.27.7</assertj.version>
     <pebble.version>4.2.0</pebble.version>
     <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
@@ -100,6 +101,19 @@
         <groupId>io.opentelemetry</groupId>
         <artifactId>opentelemetry-bom</artifactId>
         <version>${opentelemetry.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <!--
+        Security override (#1520): GHSA-qfgh-52x5-cx93, GHSA-6rrf-47c2-6jh9 and GHSA-wvjw-39xc-4jxc affect Jackson 3
+        core and databind from 3.0.0 before 3.1.10 and from 3.2.0 before 3.3.1, and the Quarkus BOM still manages
+        3.1.9. Remove this import and jackson.version once the Quarkus platform BOM manages a release outside those
+        ranges, such as 3.1.10 or later on the 3.1 line; SecurityOverrideExpiryTest fails then.
+      -->
+      <dependency>
+        <groupId>tools.jackson</groupId>
+        <artifactId>jackson-bom</artifactId>
+        <version>${jackson.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>

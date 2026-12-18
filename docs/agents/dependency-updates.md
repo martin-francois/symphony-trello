@@ -116,11 +116,12 @@ requirements.
   [ADR 0133](../adr/0133-re-upload-the-readme-video-only-after-a-visible-change.md).
 - A security override imports the patched dependency BOM in `pom.xml` ahead of the Quarkus BOM
   while the Quarkus BOM manages a vulnerable release. Its comment names the advisory, the tracking
-  issue, and the removal condition, and `SecurityOverrideExpiryTest` gets an entry with the
-  vulnerable range of every advisory for the guarded artifact. That test fails once the Quarkus BOM
-  manages a release outside every listed range, so the override goes with the Quarkus upgrade that
-  makes it unnecessary. It also fails when the import no longer precedes the Quarkus BOM or pins a
-  release inside a listed range.
+  issue, and the removal condition, and `SecurityOverrideExpiryTest` gets an entry whose ranges
+  cover every advisory for the guarded artifact. List each advisory's range, or leave out one that a
+  listed range contains in full. That test fails once the Quarkus BOM manages a release outside
+  every listed range, so the override goes with the Quarkus upgrade that makes it unnecessary. It
+  also fails when the import no longer precedes the Quarkus BOM or pins a release inside a listed
+  range.
 - Keep Quarkus BOM, Maven plugin and `com.networknt:json-schema-validator` major upgrades in one
   Renovate group. The handler passes Jackson nodes from Quarkus to the validator. Both must use
   the same Jackson API. Review the migration guide and run the tool argument and YAML tests
