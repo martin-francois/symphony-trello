@@ -15,8 +15,8 @@ importers:
         specifier: 7.1.5
         version: 7.1.5
       jsonata:
-        specifier: 2.3.1
-        version: 2.3.1
+        specifier: 2.3.3
+        version: 2.3.3
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -162,8 +162,8 @@ packages:
     engines: {node: '>=22'}
     hasBin: true
 
-  jsonata@2.3.1:
-    resolution: {integrity: sha512-ge3YNxpyy8fxBoRXTLWB1NQ5xyYOYXSLZY/j0ujoTFgUG0CmvClSgQN7umB2IKaDv6LCO6WW47/4ytxxTP0I/A==}
+  jsonata@2.3.3:
+    resolution: {integrity: sha512-F7YHWbFEsv0ar9Azybz7H//PnFeLxlTSPaHymY+UkH1CrF/KxDDFMogQuuTPzdkrn9fku/NI9K0K6rk3gb0tVQ==}
     engines: {node: '>= 8'}
 
   typescript@7.0.2:
@@ -254,7 +254,7 @@ snapshots:
       '@simple-libs/stream-utils': 2.0.0
       argue-cli: 3.2.1
 
-  jsonata@2.3.1: {}
+  jsonata@2.3.3: {}
 
   typescript@7.0.2:
     optionalDependencies:
