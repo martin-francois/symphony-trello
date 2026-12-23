@@ -65,7 +65,7 @@ test("--dry-run reports gating without creating a run root", () => {
 test("a run executes selected rows against the fake Trello API and writes public reports", () => {
   // given
   const runId = `harness-test-${process.pid}`;
-  const scanner = createFakeCommandEnvironment("live-bugbash-scan-", {betterleaks: "#!/bin/bash\nexit 0\n"});
+  const scanner = createFakeCommandEnvironment("live-bugbash-scan-", {betterleaks: "#!/bin/bash\necho --analyze\n"});
   const args = ["--scenario", "uninstall-dry-run-custom-prefix-safety", "--scenario", "interim-real-trello-board-cleanup", "--run-id", runId];
 
   try {

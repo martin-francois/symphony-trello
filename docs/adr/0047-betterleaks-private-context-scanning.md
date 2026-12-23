@@ -15,6 +15,7 @@ consulted:
   - "[GitHub Secret Scanning custom pattern documentation](https://docs.github.com/code-security/secret-scanning/defining-custom-patterns-for-secret-scanning)"
   - "[GitHub Secret Protection docs](https://docs.github.com/en/get-started/learning-about-github/about-github-advanced-security)"
   - "[BetterLeaks](https://github.com/betterleaks/betterleaks)"
+  - "[BetterLeaks v2 migration guide](https://github.com/betterleaks/betterleaks/blob/v2.0.3/docs/v2_migration.md)"
   - "[Kingfisher](https://github.com/mongodb/kingfisher)"
   - "[Gitleaks](https://github.com/gitleaks/gitleaks)"
   - "[TruffleHog](https://github.com/trufflesecurity/trufflehog)"
@@ -149,6 +150,35 @@ scanner because this problem is closer to secret scanning than static code patte
 
 The hand-rolled scanner is rejected. It would put parsing, redaction, rule tuning, and future
 scanner behavior on this repository instead of using a maintained engine.
+
+### BetterLeaks 1 And 2
+
+BetterLeaks 2 renames `dir` to `fs`, rejects unknown config fields and changes `-v`. In version 1,
+`-v` prints findings. In version 2, it sends detected credentials to their providers to check them.
+The scan of a pull request runs the base branch's scripts and rules, and the
+`pinned-betterleaks-image` check runs them with the image the pull request pins
+([ADR 0124](0124-look-up-betterleaks-through-the-github-package-feed.md)). The base branch must
+therefore support both major versions before the pin can move, and contributors can have either
+version installed.
+
+`scripts/check-private-context` reads the options that `betterleaks stdin --help` lists and picks the
+matching arguments. For version 2 it always passes `--validate=false --analyze=false`, so no scan
+contacts a provider, even when the environment enables validation. It stops with exit code 2 when it
+recognizes neither version. `config/betterleaks/private-context.toml` uses only syntax that both
+versions accept. It no longer sets `betterleaksMinVersion`, because version 2 rejects that field.
+Support for version 1 is temporary and ends with
+[GitHub issue #1560](https://github.com/martin-francois/symphony-trello/issues/1560).
+
+These alternatives were rejected:
+
+* Change the scripts in the pull request that changes the image. The required check runs the base
+  branch's scripts, so it would still fail.
+* Compare the output of `betterleaks version`. Builds from source report `dev`, so the script could
+  not tell whether `-v` is safe.
+* Keep one rule file per major version. Every rule change would have to be made twice, and one syntax
+  works in both versions.
+* Drop version 1 now. The pinned image is still version 1, and scans with an installed version 1
+  would stop working without notice.
 
 ### Consequences
 
