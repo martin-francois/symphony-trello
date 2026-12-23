@@ -185,6 +185,9 @@ final class InstallerScriptFixture {
         Map<String, String> processEnvironment = processBuilder.environment();
         processEnvironment.keySet().removeIf(InstallerScriptFixture::isRepositoryEnvironmentControl);
         processEnvironment.keySet().removeIf(InstallerScriptFixture::isOutputColorControl);
+        if (isWindows()) {
+            renameInheritedPathVariable(processEnvironment);
+        }
         if (!environment.containsKey("PATH")) {
             String inheritedPath = processEnvironment.getOrDefault("PATH", "");
             String javaBin = Path.of(System.getProperty("java.home"), "bin").toString();
@@ -258,6 +261,16 @@ final class InstallerScriptFixture {
             return Path.of(value);
         } catch (InvalidPathException e) {
             return null;
+        }
+    }
+
+    /// Windows usually calls the variable `Path` and ignores case, but this map does not. Under one
+    /// name, a test's `PATH` replaces the inherited value instead of being added next to it.
+    private static void renameInheritedPathVariable(Map<String, String> processEnvironment) {
+        for (String name : List.copyOf(processEnvironment.keySet())) {
+            if (name.equalsIgnoreCase("PATH")) {
+                processEnvironment.put("PATH", processEnvironment.remove(name));
+            }
         }
     }
 
