@@ -62,6 +62,8 @@ final class WindowsConsoleProofFixture {
         Map<String, String> environment = process.environment();
         environment.keySet().removeIf(InstallerScriptFixture::isRepositoryEnvironmentControl);
         JavaLauncherEnvironment.removeLauncherOptions(environment);
+        // Windows names the variable Path; drop every spelling so the fake tools come first.
+        environment.keySet().removeIf(name -> name.equalsIgnoreCase("PATH"));
         environment.put("PATH", tools + File.pathSeparator + System.getenv("PATH"));
         environment.put("HOME", home.toString());
         environment.put("USERPROFILE", home.toString());
