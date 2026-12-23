@@ -47,6 +47,12 @@ discards `user:password@example.invalid` as synthetic. Other pairs on that host,
 `token:secret@example.invalid`, can still be reported at low confidence. When a test needs such a
 pair, end the line with a `betterleaks:allow` comment.
 
+The scanner supports BetterLeaks 1.x and 2.x and runs offline with both. BetterLeaks 2 can send
+detected credentials to their providers to check them, and its `-v` option turns that on.
+`scripts/check-private-context` always passes `--validate=false --analyze=false` to version 2, which
+also overrides `BETTERLEAKS_VALIDATE` and `BETTERLEAKS_ANALYZE`. If you run BetterLeaks 2 directly,
+never pass `-v`, `--validate`, `-a` or `--analyze`.
+
 Renovate updates the BetterLeaks image. When a pull request pins a different image than its base
 branch, the required `pinned-betterleaks-image` job runs the trusted base-branch scanner against the
 pull request worktree with the new image. That job reads the image from the wrapper's single

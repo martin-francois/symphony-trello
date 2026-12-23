@@ -13,6 +13,8 @@ import java.util.Arrays;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class PrivateContextScannerScriptTest {
     private static final String PRIVATE_TRELLO_URL = "https://trello.com/b/" + "AbCd" + "1234/private-board";
@@ -52,6 +54,45 @@ final class PrivateContextScannerScriptTest {
         assertThat(result.output())
                 .contains("trello-url-private-context")
                 .doesNotContain(PRIVATE_TRELLO_URL, "AbCd1234");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void scansOfflineWithTheArgumentsOfEachBetterLeaksMajorVersion(int majorVersion) throws Exception {
+        // given
+        assumeToolsAvailable();
+        assumeTrue(commandExists("git"));
+        initializeGitRepository();
+        Files.writeString(tempDir.resolve("note.md"), "board " + PRIVATE_TRELLO_URL + "\n");
+        Map<String, String> environment = Map.of(
+                "BETTERLEAKS_COMMAND",
+                PrivateContextScriptFixture.installFakeBetterLeaks(tempDir, majorVersion)
+                        .toString());
+
+        // when
+        ProcessResult worktree = run(environment, tempDir, scanner().toString(), "--worktree");
+        ProcessResult stdin = runScannerWithEnvironment(environment, "clean\n", "--stdin");
+
+        // then
+        assertThat(worktree.exitCode()).isOne();
+        assertThat(worktree.output()).contains("trello-url-private-context");
+        stdin.assertSuccess();
+    }
+
+    @Test
+    void failsClosedWhenTheScannerIsNoSupportedBetterLeaksVersion() throws Exception {
+        // given
+        assumeToolsAvailable();
+        Path command = tempDir.resolve("betterleaks");
+        InstallerScriptFixture.writeExecutable(command, "#!/usr/bin/env bash\nexit 0\n");
+
+        // when
+        ProcessResult result =
+                runScannerWithEnvironment(Map.of("BETTERLEAKS_COMMAND", command.toString()), "clean\n", "--stdin");
+
+        // then
+        assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.output()).contains("Unsupported BetterLeaks version");
     }
 
     @Test

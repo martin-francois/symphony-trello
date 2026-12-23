@@ -82,7 +82,29 @@ else
   betterleaks_command=("$script_dir/betterleaks-docker.sh")
 fi
 
-common_args=(--redact --no-banner --no-color --log-level=warn --exit-code=1 -v)
+common_args=(--redact --no-banner --no-color --log-level=warn --exit-code=1)
+files_command=""
+
+# BetterLeaks 1 needs -v to print findings. BetterLeaks 2 prints them by default, and its -v sends
+# detected credentials to their providers to check them. Scans must stay local, so choose the
+# arguments by the options the scanner offers; development builds report no usable version.
+scanner_help="$("${betterleaks_command[@]}" stdin --help </dev/null 2>&1)" ||
+  die "Could not run BetterLeaks: $scanner_help"
+case "$scanner_help" in
+*--analyze*)
+  files_command=fs
+  common_args+=(--validate=false --analyze=false)
+  ;;
+*--verbose*)
+  # BetterLeaks 1 support ends with https://github.com/martin-francois/symphony-trello/issues/1560.
+  files_command=dir
+  common_args+=(-v)
+  ;;
+*)
+  die "Unsupported BetterLeaks version: its help offers neither --analyze (2.x) nor --verbose (1.x)"
+  ;;
+esac
+
 temporary_files=()
 finding_status=0
 
@@ -237,7 +259,7 @@ if [ "$worktree" = true ]; then
       )"
       if [ "${#worktree_files[@]}" -gt 0 ] &&
         [ "$((worktree_batch_bytes + worktree_file_bytes + 1))" -gt "$worktree_batch_limit" ]; then
-        run_scan_pair dir "${worktree_files[@]}"
+        run_scan_pair "$files_command" "${worktree_files[@]}"
         worktree_files=()
         worktree_batch_bytes=0
       fi
@@ -246,7 +268,7 @@ if [ "$worktree" = true ]; then
     fi
   done <"$worktree_file_list"
   if [ "${#worktree_files[@]}" -gt 0 ]; then
-    run_scan_pair dir "${worktree_files[@]}"
+    run_scan_pair "$files_command" "${worktree_files[@]}"
   fi
 fi
 

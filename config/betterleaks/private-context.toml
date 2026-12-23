@@ -1,5 +1,4 @@
 title = "Symphony for Trello private-context BetterLeaks rules"
-betterleaksMinVersion = "v1.4.1"
 
 [[rules]]
 id = "trello-url-private-context"
@@ -7,7 +6,7 @@ description = "Trello board or card URL with a non-synthetic short link. Replace
 regex = '''https?://(?:www\.)?trello\.com/[bc]/([A-Za-z0-9]{8})(?:[^A-Za-z0-9_-]|$)'''
 keywords = ["trello.com"]
 filter = '''
-filter.matchesAny(finding["secret"], [r"""^SYNTH[0-9]{3}$"""])
+matchesAny(finding["secret"], ["^SYNTH[0-9]{3}$"])
 '''
 
 [[rules]]
@@ -15,7 +14,7 @@ id = "trello-id-private-context"
 description = "Live-looking 24-character Trello id. Replace it with a synthetic same-shape fixture such as 000000000000000000000001."
 regex = '''(?:^|[^0-9a-f])([0-9a-f]{24})(?:[^0-9a-f]|$)'''
 filter = '''
-filter.matchesAny(finding["secret"], [r"""^0{20}[0-9]{4}$"""])
+matchesAny(finding["secret"], ["^0{20}[0-9]{4}$"])
 '''
 
 [[rules]]
@@ -42,5 +41,5 @@ description = "Private host path. Redact private host paths or use HOME-based ex
 regex = '''(/home/[A-Za-z0-9._-]+/git-projects/[A-Za-z0-9._/-]*|/root/\.local/share/symphony-trello/[A-Za-z0-9._/-]*)'''
 keywords = ["/home/", "/root/.local/share/symphony-trello/"]
 filter = '''
-attributes[?"path"].orValue("") == "config/betterleaks/private-context.toml"
+attributes["path"] == "config/betterleaks/private-context.toml"
 '''
