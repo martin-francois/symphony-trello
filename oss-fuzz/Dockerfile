@@ -12,7 +12,7 @@
 
 FROM eclipse-temurin:25.0.5.1_2-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS jdk
 
-FROM gcr.io/oss-fuzz-base/base-builder-jvm@sha256:576d8a553c8c4b4fc5c31228bced79c3f0550877644024837258ae03ad064ac6
+FROM gcr.io/oss-fuzz-base/base-builder-jvm@sha256:5c6be8666d498c3b7bc7ae51383d11ad92790e30d2e657659289013a072c1aeb
 
 ARG SYMPHONY_TRELLO_REPO=https://github.com/martin-francois/symphony-trello.git
 ARG SYMPHONY_TRELLO_REF=main
