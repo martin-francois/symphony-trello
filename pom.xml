@@ -62,8 +62,8 @@
     <junit.parallel.config.fixed.parallelism>4</junit.parallel.config.fixed.parallelism>
     <junit.parallel.enabled>true</junit.parallel.enabled>
     <exec-maven-plugin.version>3.8.0</exec-maven-plugin.version>
-    <error-prone.version>2.53.0</error-prone.version>
-    <error-prone-support.version>0.31.0</error-prone-support.version>
+    <error-prone.version>2.54.0</error-prone.version>
+    <error-prone-support.version>0.32.0</error-prone-support.version>
     <picnic-refaster.namePattern>(CollectionRules[$]Collection(AddAllToCollectionBlock|Contains)|NullRules[$]RequireNonNullElseGet|PreconditionsRules[$]Check(Argument|State)WithMessage|PrimitiveRules[$]MathClampInt|StreamRules[$]StreamNoneMatch|StringBuilderRules[$]StringBuilderRepeat)</picnic-refaster.namePattern>
     <jacoco.version>0.8.16</jacoco.version>
     <mockito.version>5.25.0</mockito.version>
@@ -78,7 +78,7 @@
     <maven-central.staging-directory>${project.build.directory}/staging-deploy</maven-central.staging-directory>
     <rewrite-maven-plugin.version>6.46.1</rewrite-maven-plugin.version>
     <rewrite-maven.version>8.90.4</rewrite-maven.version>
-    <rewrite-error-prone-support.version>0.31.0</rewrite-error-prone-support.version>
+    <rewrite-error-prone-support.version>0.32.0</rewrite-error-prone-support.version>
     <rewrite-migrate-java.version>3.42.1</rewrite-migrate-java.version>
     <openrewrite.recipe.group-id>org.openrewrite.recipe</openrewrite.recipe.group-id>
     <rewrite-static-analysis.version>2.41.1</rewrite-static-analysis.version>
