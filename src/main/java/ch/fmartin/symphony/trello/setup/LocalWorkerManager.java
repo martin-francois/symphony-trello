@@ -288,6 +288,20 @@ final class LocalWorkerManager {
         ManagedProcessStore.ManagedProcessFiles files = store.files(board.workflowPath());
         Files.createDirectories(paths.stateHome());
         startWithProcessLock(paths, board, envPath, explicitEnvOverride, out, store, files, workflowEnvironment);
+        settleUpdateRestart(paths, board, out);
+    }
+
+    /// The worker already runs or stopped as asked, so a record that cannot be updated is reported
+    /// instead of failing the command.
+    private static void settleUpdateRestart(LocalWorkerPaths paths, ConnectedBoard board, PrintStream out) {
+        try {
+            new UpdateRestartRecord(paths.configDir()).forget(board.workflowPath());
+        } catch (IOException e) {
+            out.println(SetupFailureCauses.withCause(
+                    "cannot update " + UpdateRestartRecord.FILE_NAME
+                            + ": the next installer update may start this worker again; delete the file in the config directory",
+                    e));
+        }
     }
 
     private static void validateWorkerEnvPath(Path envPath) {
@@ -1007,9 +1021,12 @@ final class LocalWorkerManager {
         ManagedProcessStore.ManagedProcessFiles files = store.files(board.workflowPath());
         if (!Files.isDirectory(paths.stateHome())) {
             stopLocked(paths, store, board, out, files);
-            return;
+        } else {
+            stopWithProcessLock(paths, store, board, out, files);
         }
-        stopWithProcessLock(paths, store, board, out, files);
+        if (!UpdateRestartRecord.STOP_FOR_UPDATE.equals(environment.get(UpdateRestartRecord.INSTALLER_UPDATE_ENV))) {
+            settleUpdateRestart(paths, board, out);
+        }
     }
 
     private void stopLocked(

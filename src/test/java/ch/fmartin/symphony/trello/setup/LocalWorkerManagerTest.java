@@ -2596,6 +2596,77 @@ final class LocalWorkerManagerTest {
     }
 
     @Test
+    void startingABoardRemovesItFromTheRestartRecordOfAnUpdate() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        ConnectedBoard board = fixture.connectedBoard("board-1", "Queue");
+        fixture.save(board);
+        fixture.stubHealthyStartedWorker(board, 42);
+        Path restartRecord = writeRestartRecord(fixture, board);
+
+        // when
+        WorkerRunResult result = fixture.start(fixture.startRequest("Queue"));
+
+        // then
+        result.assertSuccess();
+        assertThat(restartRecord).doesNotExist();
+    }
+
+    @Test
+    void stoppingABoardRemovesItFromTheRestartRecordOfAnUpdate() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        ConnectedBoard board = fixture.connectedBoard("board-1", "Queue");
+        fixture.save(board);
+        Path restartRecord = writeRestartRecord(fixture, board);
+
+        // when
+        WorkerRunResult result = fixture.stop(fixture.stopRequest("Queue"));
+
+        // then
+        result.assertSuccess();
+        assertThat(restartRecord).doesNotExist();
+    }
+
+    @Test
+    void stoppingABoardForAnUpdateKeepsTheRestartRecord() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir, Map.of("SYMPHONY_TRELLO_INSTALLER_UPDATE", "stop"));
+        ConnectedBoard board = fixture.connectedBoard("board-1", "Queue");
+        fixture.save(board);
+        Path restartRecord = writeRestartRecord(fixture, board);
+
+        // when
+        WorkerRunResult result = fixture.stop(fixture.stopAllRequest());
+
+        // then
+        result.assertSuccess();
+        assertThat(restartRecord).exists();
+    }
+
+    @Test
+    void anUnreadableRestartRecordIsReportedWithoutFailingTheStop() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        fixture.save(fixture.connectedBoard("board-1", "Queue"));
+        // This byte is never valid UTF-8, so reading the record fails on every platform.
+        Files.write(fixture.paths.configDir().resolve(UpdateRestartRecord.FILE_NAME), new byte[] {(byte) 0xff});
+
+        // when
+        WorkerRunResult result = fixture.stop(fixture.stopRequest("Queue"));
+
+        // then
+        result.assertSuccess().stdoutContains("cannot update " + UpdateRestartRecord.FILE_NAME);
+    }
+
+    private static Path writeRestartRecord(LocalWorkerManagerTestFixture fixture, ConnectedBoard board)
+            throws IOException {
+        return Files.write(
+                fixture.paths.configDir().resolve(UpdateRestartRecord.FILE_NAME),
+                List.of(board.workflowPath().toString()));
+    }
+
+    @Test
     void stopWithoutSelectorStopsAllConnectedManagedWorkers() throws Exception {
         // given
         var fixture = new LocalWorkerManagerTestFixture(tempDir);

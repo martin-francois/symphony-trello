@@ -4405,7 +4405,7 @@ that a second formatting pass leaves the source unchanged.
   replaced at newly tracked paths, the older-Git fallback, a collision-free update beside untracked
   files with worker stop and restart, temporary directories containing path-list separators or
   quoting characters, inherited alternate object directories, filenames containing blank lines,
-  app-directory builds, failed help probes, and rejected
+  staged builds, failed help probes, and rejected
   migrations before restart. They also cover BOM-prefixed root POMs, clean and modified
   index-flagged paths, failed index inspection, and sibling staging for archive replacement.
   PowerShell POM tests use real Git output under non-UTF-8 console encodings and verify encoding
@@ -4480,6 +4480,11 @@ that a second formatting pass leaves the source unchanged.
 - installer-managed setup forwards the configured state home to managed worker startup
 - installer updates stop workers tracked in configured and legacy state roots, restart them in the
   configured root, and leave legacy logs available as history
+- installer updates that fail to download or build leave the app and its workers alone; an update that
+  is killed after the stop or during the replacement is finished by a retry, which restarts the
+  recorded board, keeps a stopped board stopped, and keeps worker logs; a worker that starts after the
+  stop or during the replacement keeps the previous app
+- `start` and `stop` remove their workflow from the restart record, and an installer stop keeps it
 
 ### 17.8 Trello Workflow Conformance
 
@@ -5131,6 +5136,24 @@ When this profile is used:
   and their state files in the shared legacy directory. A live worker with the selected app-home
   marker MUST also match a workflow in the selected configuration's manifest. Otherwise,
   the installer MUST refuse the update before stopping workers or replacing application files
+- an update MUST download, verify, and unpack the release, or finish the source build, before it stops
+  a worker. After the stop it MUST check worker ownership again and MUST take the installed app
+  offline before a last check for live workers, so a worker that starts during the update never has
+  its app replaced. When the update fails between the stop and the replacement, the installer MUST put
+  the previous app back and start its workers again
+- before the first stop, an update MUST record the connected workflows that have a managed PID file in
+  `update-restart-workflows.txt` in the config directory, one path per line. It MUST restart exactly
+  those workflows, MUST leave boards that were stopped before the update stopped, and MUST delete the
+  record once they run. When it cannot tell which of several workflows with the same file name a PID
+  file belongs to, it MUST say so. A guided run without a recorded workflow starts every connected
+  board
+- a later installer run MUST restart the workflows an interrupted update left in the record and MUST
+  restore an app that update had taken offline. An update that fails after the replacement MUST name
+  each recorded workflow that may still be stopped and the command that starts it
+- `start` and `stop` MUST remove the workflow they handled from that record after success, so an old
+  record never overrides a later choice. A failure to update the record MUST be reported and MUST NOT
+  fail the command. A stop with `SYMPHONY_TRELLO_INSTALLER_UPDATE=stop`, which only the installers
+  set, MUST keep the record
 - on openSUSE MicroOS-like Linux hosts, and on other Linux hosts with the same storage topology,
   where the user's home is on the small root-backed filesystem and `/var` is a separate larger
   mutable filesystem, the POSIX installer SHOULD place heavy Symphony app, workspace, state, config,
@@ -5467,8 +5490,10 @@ Installers:
   Selected inputs MUST retain their exact index spelling; an unrecorded case-only rename MUST stop
   preflight with instructions to restore the recorded spelling. Inventory and Git inspection errors
   MUST stop preflight. Unchanged tracked links remain part of the selected repository's input
-  contract. Preflight MUST NOT remove local files. Source builds MUST run from the app checkout,
-  and PowerShell MUST restore the caller's location after the build.
+  contract. Preflight MUST NOT remove local files. Source builds MUST run from the staged checkout of
+  the checked commit, and PowerShell MUST restore the caller's location after the build. Updating an
+  existing checkout MUST replace only its packaged app in `target/quarkus-app` and MUST keep other
+  untracked local files.
   Source preflight MUST detect, against the checked commit and before workers stop or files
   change, every untracked local path over which Git would refuse the checkout, including file and
   directory collisions. It MUST name a conflicting path and tell the operator to move or back up

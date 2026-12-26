@@ -48,8 +48,10 @@ runtime contract.
 
 During an update, each installer checks the configured state home and the former
 `parent(config directory)/state` location for managed worker PID files. It stops workers tracked in
-either location through the existing lifecycle command, installs the update, and starts connected
-boards with the configured state home. New PID files and logs use only the configured root.
+either location through the existing lifecycle command, installs the update, and starts the boards that
+were running with the configured state home.
+[ADR 0166](0166-replace-the-app-only-after-the-update-is-ready.md) describes the order of these steps
+and which boards start again. New PID files and logs use only the configured root.
 
 The legacy root is shared with other applications. Only names emitted by the managed process store,
 with a workflow filename and a twelve-digit hexadecimal hash, are candidates for migration. A live

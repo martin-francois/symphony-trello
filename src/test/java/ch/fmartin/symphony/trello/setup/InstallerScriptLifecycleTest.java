@@ -376,7 +376,8 @@ final class InstallerScriptLifecycleTest {
                         "--workspace-root relative workspaces",
                         "dotenv=" + configDirectory.resolve(".env"),
                         "definitely-not-a-command",
-                        "mvnw -q -f " + installPrefix.resolve("pom.xml") + " -DskipTests clean package",
+                        "mvnw -q -f " + installPrefix.resolveSibling(".symphony-source."),
+                        "pom.xml -DskipTests clean package",
                         "completion_mode=defer",
                         "jar-start",
                         "app-present-before-exit",
@@ -556,6 +557,47 @@ final class InstallerScriptLifecycleTest {
                 """.formatted(powerShellLiteral(Path.of(script).toAbsolutePath().toString()), selected);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"pwsh", "powershell.exe"})
+    void powershellUpdateSwapsTheAppOrPutsThePreviousOneBackOnWindows(String launcher) throws Exception {
+        // given
+        assumeTrue(isWindows());
+        Path script = temporaryDirectory.resolve("app-swap.ps1");
+        Path app = Files.createDirectories(temporaryDirectory.resolve("swap [x]/app"));
+        Files.writeString(app.resolve("version.txt"), "old");
+        Path staged = Files.createDirectories(temporaryDirectory.resolve("swap [x]/staged"));
+        Files.writeString(staged.resolve("version.txt"), "new");
+        Files.writeString(script, """
+                %s
+                function Assert-NoWorkerStartedDuringUpdate {}
+                function Write-Status {}
+                function Invoke-Step($Label, $Action) { & $Action }
+                $InstallSource = 'release-archive'
+                $Prefix = %s
+                Initialize-AppSwapPaths
+                $StagedApp = Join-Path (Split-Path $Prefix) 'missing'
+                try { Install-StagedApp } catch { $failed = $true }
+                $restored = Restore-PreviousApp
+                $versions = @([IO.File]::ReadAllText((Join-Path $Prefix 'version.txt')))
+                $AppTakenOffline = $false
+                $StagedApp = %s
+                Install-StagedApp
+                $versions += [IO.File]::ReadAllText((Join-Path $Prefix 'version.txt'))
+                Write-Output "failed=$failed restored=$restored versions=$($versions -join ',')"
+                """.formatted(
+                scriptFunctions("install.ps1", "Initialize-AppSwapPaths", "Install-StagedApp", "Restore-PreviousApp"),
+                powerShellLiteral(app.toString()),
+                powerShellLiteral(staged.toString())));
+
+        // when
+        ProcessResult result = runWindowsPowerShellScript(launcher, script);
+
+        // then
+        result.assertSuccess();
+        assertThat(result.output()).contains("failed=True restored=True versions=old,new");
+        assertThat(regularFilesUnder(app.getParent())).containsExactly(app.resolve("version.txt"));
+    }
+
     @Test
     void powershellInstallerStartsWorkersWithoutWaitingForAScheduledTaskOnWindows() throws Exception {
         // given
@@ -578,7 +620,11 @@ final class InstallerScriptLifecycleTest {
                 $BinDir = %s
                 Start-ManagedWorkers
                 """.formatted(
-                        scriptFunctions("install.ps1", "Enable-WindowsAutostart", "Start-ManagedWorkers"),
+                        scriptFunctions(
+                                "install.ps1",
+                                "Enable-WindowsAutostart",
+                                "Test-SomeWorkersStayStopped",
+                                "Start-ManagedWorkers"),
                         powerShellLiteral(bin.toString())));
 
         // when
@@ -632,15 +678,19 @@ final class InstallerScriptLifecycleTest {
                 try { Stop-LegacyManagedWorkers $Legacy } catch { Write-Output $_.Exception.Message; exit 0 }
                 throw 'cannot validate migration: expected refusal before invoking stop'
                 """.formatted(
-                scriptFunctions(
-                        "install.ps1", "Test-LegacyPidOwnership", "Get-ManagedPidFiles", "Stop-LegacyManagedWorkers"),
-                powerShellLiteral(proof.toString()),
-                powerShellLiteral(temporaryDirectory.toString()),
-                normalizedCommand ? "$true" : "$false",
-                powerShellLiteral(temporaryDirectory.toString()),
-                powerShellLiteral(temporaryDirectory.toString()),
-                powerShellLiteral(temporaryDirectory.toString()),
-                powerShellLiteral(temporaryDirectory.toString())));
+                        scriptFunctions(
+                                "install.ps1",
+                                "Test-CommandLineRunsWorkflow",
+                                "Test-LegacyPidOwnership",
+                                "Get-ManagedPidFiles",
+                                "Stop-LegacyManagedWorkers"),
+                        powerShellLiteral(proof.toString()),
+                        powerShellLiteral(temporaryDirectory.toString()),
+                        normalizedCommand ? "$true" : "$false",
+                        powerShellLiteral(temporaryDirectory.toString()),
+                        powerShellLiteral(temporaryDirectory.toString()),
+                        powerShellLiteral(temporaryDirectory.toString()),
+                        powerShellLiteral(temporaryDirectory.toString())));
 
         // when
         ProcessResult result = runWindowsPowerShellScript(launcher, script);
@@ -692,6 +742,7 @@ final class InstallerScriptLifecycleTest {
                 """.formatted(
                         scriptFunctions(
                                 "install.ps1",
+                                "Test-CommandLineRunsWorkflow",
                                 "Test-LegacyPidOwnership",
                                 "Get-ManagedPidFiles",
                                 "Stop-LegacyManagedWorkers",
@@ -1134,7 +1185,10 @@ final class InstallerScriptLifecycleTest {
         assertThat(eventArguments(setupCliEvent(fakeLogContent, "start", "--env")))
                 .contains(".env $value & (demo)", "--workflow", "WORKFLOW $value & (demo).md");
         assertThat(fakeLogContent)
-                .contains("mvnw.cmd -q -f", "-DskipTests clean package", "build-cwd=" + canonicalInstallPrefix);
+                .contains(
+                        "mvnw.cmd -q -f",
+                        "-DskipTests clean package",
+                        "build-cwd=" + canonicalInstallPrefix.resolveSibling(".symphony-source-"));
     }
 
     private static Map<String, Object> setupCliEvent(String log, String... requiredFragments) throws IOException {

@@ -27,6 +27,7 @@ Can this machine open a browser for Codex login? [Y/n] n<CR>
 <ESC>[1;38;5;32m[2/4] Installing Symphony<ESC>[0m<CR>
   <ESC>[1;38;5;64mOK<ESC>[0m  Source checked out<CR>
   <ESC>[1;38;5;64mOK<ESC>[0m  App built with Maven wrapper<CR>
+  <ESC>[1;38;5;64mOK<ESC>[0m  App installed<CR>
   <ESC>[1;38;5;64mOK<ESC>[0m  Command installed<CR>
   <ESC>[1;38;5;64mOK<ESC>[0m  Codex skill installed: <TEMP>/user-home/.codex/skills/symphony-trello-board-cards<CR>
   <ESC>[1;38;5;64mOK<ESC>[0m  Added <TEMP>/bin to PATH in <TEMP>/user-home/.bashrc<CR>

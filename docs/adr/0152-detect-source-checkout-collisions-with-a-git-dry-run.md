@@ -35,6 +35,10 @@ How should preflight find out, before workers stop, that the checkout would fail
 * Bash and PowerShell use the same mechanism, so they cannot drift apart.
 * Local files are never deleted or overwritten to make the update pass.
 
+[ADR 0166](0166-replace-the-app-only-after-the-update-is-ready.md) later moved the build before the
+worker stop and restarts the workers when the checkout after the stop fails. This check still refuses
+a collision before the build.
+
 ## Considered Options
 
 * A dry-run two-way merge with `git read-tree -n -m -u` that reads the target commit from the staged
