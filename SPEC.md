@@ -1187,12 +1187,13 @@ lengths. Code spans and fenced blocks keep their bytes.
 
 The diagnostics command MUST be safe for public issue reports by default. It MUST redact Trello API
 keys and tokens, Codex auth files or session data, GitHub tokens, private Trello board/card URLs,
-account names, private host paths, deployment-specific paths, and environment values that look like
-secrets. It SHOULD include setup/onboarding choices when available, such as new or existing Trello
-board path, GitHub integration, additional writable path count, `dangerFullAccess`, install/run
-context, workflow and state summaries, local loopback health, and recent sanitized logs. It MUST NOT
-call Trello, GitHub, or Codex network APIs by default. `--deep` is explicit because it may run Codex
-and GitHub auth-status commands. `--deep` output MUST remain public-safe unless combined with
+Trello board names, the list and label names that its own messages contain, account names, private
+host paths, deployment-specific paths, and environment values that look like secrets. It SHOULD
+include setup/onboarding choices when available, such as new or existing Trello board path, GitHub
+integration, additional writable path count, `dangerFullAccess`, install/run context, workflow and
+state summaries, local loopback health, and recent sanitized logs. It MUST NOT call Trello, GitHub,
+or Codex network APIs by default. `--deep` is explicit because it may run Codex and GitHub
+auth-status commands. `--deep` output MUST remain public-safe unless combined with
 `--show-private-context`.
 
 `diagnostics --show-private-context` is an explicit exception to the public-safe diagnostics contract.
@@ -4704,6 +4705,9 @@ that a second formatting pass leaves the source unchanged.
   in Trello error text and connected board names with quotes, backslashes, control characters, or
   bidirectional control characters, both as Trello returned them and as messages show them, and a
   board name that is part of a private path leaves no other part of that path readable
+- diagnostics hide a board name completely when another board name is part of it, and hide the list
+  and label names in messages about overlapping list roles, duplicate list selectors, and duplicate
+  workflow keys
 - `setup-local check` quotes the board in its suggested `repair-port` command for the user's shell,
   uses the first of name, key, and id that is safe in a command and selects only that board, and
   explains the repair in words when there is none
