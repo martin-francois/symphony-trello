@@ -151,34 +151,31 @@ scanner because this problem is closer to secret scanning than static code patte
 The hand-rolled scanner is rejected. It would put parsing, redaction, rule tuning, and future
 scanner behavior on this repository instead of using a maintained engine.
 
-### BetterLeaks 1 And 2
+### Only BetterLeaks 2
 
-BetterLeaks 2 renames `dir` to `fs`, rejects unknown config fields and changes `-v`. In version 1,
-`-v` prints findings. In version 2, it sends detected credentials to their providers to check them.
-The scan of a pull request runs the base branch's scripts and rules, and the
-`pinned-betterleaks-image` check runs them with the image the pull request pins
-([ADR 0124](0124-look-up-betterleaks-through-the-github-package-feed.md)). The base branch must
-therefore support both major versions before the pin can move, and contributors can have either
-version installed.
-
-`scripts/check-private-context` reads the options that `betterleaks stdin --help` lists and picks the
-matching arguments. For version 2 it always passes `--validate=false --analyze=false`, so no scan
-contacts a provider, even when the environment enables validation. It stops with exit code 2 when it
-recognizes neither version. `config/betterleaks/private-context.toml` uses only syntax that both
-versions accept. It no longer sets `betterleaksMinVersion`, because version 2 rejects that field.
-Support for version 1 is temporary and ends with
+`scripts/check-private-context` supports BetterLeaks 2 and no other major version. BetterLeaks 2
+renames `dir` to `fs`, rejects unknown config fields and changes `-v`. In version 1, `-v` prints
+findings. In version 2, it sends detected credentials to their providers to check them. Support for
+both versions was temporary. It let the base branch's scripts scan with the new image, so that the
+`pinned-betterleaks-image` check could pass before the pin moved
+([ADR 0124](0124-look-up-betterleaks-through-the-github-package-feed.md)). The pin is now a 2.x image,
+so version 1 support ended with
 [GitHub issue #1560](https://github.com/martin-francois/symphony-trello/issues/1560).
+
+The script reads the options that `betterleaks stdin --help` lists. Without `--analyze`, which only
+version 2 has, it stops with exit code 2 before it scans and asks for BetterLeaks 2. Every scan passes
+`--validate=false --analyze=false`, so no scan contacts a provider, even when the environment enables
+validation. `config/betterleaks/private-context.toml` does not set `betterleaksMinVersion`, because
+version 2 rejects that field.
 
 These alternatives were rejected:
 
-* Change the scripts in the pull request that changes the image. The required check runs the base
-  branch's scripts, so it would still fail.
+* Support both major versions permanently. Every change to the scanner arguments would have to stay
+  correct for two opposite meanings of `-v`, for a version that upstream has replaced.
 * Compare the output of `betterleaks version`. Builds from source report `dev`, so the script could
   not tell whether `-v` is safe.
-* Keep one rule file per major version. Every rule change would have to be made twice, and one syntax
-  works in both versions.
-* Drop version 1 now. The pinned image is still version 1, and scans with an installed version 1
-  would stop working without notice.
+* Remove the version check together with version 1. An installed version 1 would then fail with an
+  unknown-option error that does not tell the contributor what to do.
 
 ### Consequences
 
@@ -198,6 +195,8 @@ These alternatives were rejected:
 * Good, because the rejected hand-rolled and generic `gh` wrapper directions are recorded for future
   maintainers.
 * Bad, because CI now depends on another external Docker image.
+* Bad, because contributors with their own BetterLeaks 1 installation must update it, uninstall it, or
+  select the pinned image.
 * Bad, because BetterLeaks behavior can change when the pinned version is updated.
 * Bad, because the wrapper still owns glue code for local modes and redacted reporting.
 * Bad, because GitHub-hosted scanning does not cover Symphony-specific private context without

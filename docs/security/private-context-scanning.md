@@ -47,11 +47,19 @@ discards `user:password@example.invalid` as synthetic. Other pairs on that host,
 `token:secret@example.invalid`, can still be reported at low confidence. When a test needs such a
 pair, end the line with a `betterleaks:allow` comment.
 
-The scanner supports BetterLeaks 1.x and 2.x and runs offline with both. BetterLeaks 2 can send
-detected credentials to their providers to check them, and its `-v` option turns that on.
-`scripts/check-private-context` always passes `--validate=false --analyze=false` to version 2, which
-also overrides `BETTERLEAKS_VALIDATE` and `BETTERLEAKS_ANALYZE`. If you run BetterLeaks 2 directly,
-never pass `-v`, `--validate`, `-a` or `--analyze`.
+The scanner needs BetterLeaks 2.x. With an installed 1.x it stops with exit code 2 before it scans
+anything. Update the installed BetterLeaks, uninstall it so the scanner uses the pinned container
+image, or select that image while 1.x stays installed:
+
+```bash
+BETTERLEAKS_COMMAND=scripts/betterleaks-docker.sh scripts/check-private-context --worktree
+```
+
+Scans run offline. BetterLeaks can send detected credentials to their providers to check them, and
+its `-v` option turns that on. `scripts/check-private-context` always passes
+`--validate=false --analyze=false`, which also overrides `BETTERLEAKS_VALIDATE` and
+`BETTERLEAKS_ANALYZE`. If you run BetterLeaks directly, never pass `-v`, `--validate`, `-a` or
+`--analyze`.
 
 Renovate updates the BetterLeaks image. When a pull request pins a different image than its base
 branch, the required `pinned-betterleaks-image` job runs the trusted base-branch scanner against the
