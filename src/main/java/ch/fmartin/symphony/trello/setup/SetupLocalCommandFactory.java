@@ -392,12 +392,15 @@ final class SetupLocalCommandFactory {
         Optional<Boolean> githubMode = Optional.empty();
 
         CommonOptions merge(CommonOptions child) {
+            // A value after the subcommand must not hide an empty one before it.
+            CliInputValidation.rejectBlankCredentials(apiKey, apiToken);
             return OptionMerger.merge(this, child);
         }
 
         LocalSetupRequest request(Action action) {
             validateLifecycleSharedOptions(action);
             rejectUnsupportedOptions(action);
+            CliInputValidation.rejectBlankCredentials(apiKey, apiToken);
             validateCliPaths();
             CliInputValidation.rejectBlankText("--board-name", boardName);
             CliInputValidation.rejectBlankBoardSelector(board);

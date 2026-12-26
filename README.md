@@ -436,7 +436,8 @@ Common setup command options:
 - `--force`: replace an existing workflow file. Use this only when you are fine losing the current
   generated workflow content.
 - `--key` and `--token`: pass Trello credentials directly for this one command instead of reading
-  them from `.env` or environment variables.
+  them from `.env` or environment variables. An empty value, for example from an unset shell
+  variable, is an error.
 - `--workspace-id ID`: choose the Trello Workspace for a new board when your token can access more
   than one Workspace.
 - `--active NAME`: during `import-board`, choose an exact Trello list name that Symphony may poll
