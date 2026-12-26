@@ -30,7 +30,7 @@ public final class FakeTrelloBoard implements HttpHandler {
     private final List<FakeCard> cards = new CopyOnWriteArrayList<>();
     private final List<Label> labels = new CopyOnWriteArrayList<>();
     private final List<String> requests = new CopyOnWriteArrayList<>();
-    private final Map<String, Integer> failures = new LinkedHashMap<>();
+    private final Map<String, InjectedFailure> failures = new LinkedHashMap<>();
     private int idCounter = 1;
 
     public FakeTrelloBoard(String boardId) {
@@ -39,6 +39,11 @@ public final class FakeTrelloBoard implements HttpHandler {
 
     public synchronized FakeTrelloBoard list(String id, String name) {
         lists.add(new BoardList(id, name, false));
+        return this;
+    }
+
+    public synchronized FakeTrelloBoard archivedList(String id, String name) {
+        lists.add(new BoardList(id, name, true));
         return this;
     }
 
@@ -64,7 +69,12 @@ public final class FakeTrelloBoard implements HttpHandler {
     /// Makes the next `count` requests whose `METHOD /path` starts with `requestPrefix` fail with
     /// HTTP 500 before any state changes.
     public synchronized FakeTrelloBoard failNext(String requestPrefix, int count) {
-        failures.put(requestPrefix, count);
+        return failNext(requestPrefix, count, 500);
+    }
+
+    /// Like [#failNext(String, int)], with the HTTP status Trello would answer.
+    public synchronized FakeTrelloBoard failNext(String requestPrefix, int count, int status) {
+        failures.put(requestPrefix, new InjectedFailure(status, count));
         return this;
     }
 
@@ -113,10 +123,11 @@ public final class FakeTrelloBoard implements HttpHandler {
         String path = exchange.getRequestURI().getPath().substring("/1/".length());
         String request = method + " /" + path;
         requests.add(request);
-        for (Map.Entry<String, Integer> failure : failures.entrySet()) {
-            if (request.startsWith(failure.getKey()) && failure.getValue() > 0) {
-                failure.setValue(failure.getValue() - 1);
-                TestHttpExchange.respond(exchange, 500, "{\"message\":\"injected failure\"}");
+        for (Map.Entry<String, InjectedFailure> entry : failures.entrySet()) {
+            InjectedFailure failure = entry.getValue();
+            if (request.startsWith(entry.getKey()) && failure.remaining() > 0) {
+                entry.setValue(new InjectedFailure(failure.status(), failure.remaining() - 1));
+                TestHttpExchange.respond(exchange, failure.status(), "{\"message\":\"injected failure\"}");
                 return;
             }
         }
@@ -490,6 +501,8 @@ public final class FakeTrelloBoard implements HttpHandler {
             return json;
         }
     }
+
+    private record InjectedFailure(int status, int remaining) {}
 
     private record Comment(String id, String text) {}
 

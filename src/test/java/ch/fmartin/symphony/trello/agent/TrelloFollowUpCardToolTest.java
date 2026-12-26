@@ -59,6 +59,7 @@ final class TrelloFollowUpCardToolTest {
     private static final String IN_PROGRESS_ID = "list-progress";
     private static final String BLOCKED_ID = "list-blocked";
     private static final String FOLLOW_UP_TITLE = "Cache board labels between polls";
+    private static final String ARCHIVED_SHORT_LINK_PREFIX = "OLDER2";
     private static final String MANAGED_FOOTER_PREFIX =
             "_Written by Symphony · Follow-up of [the source card](" + SOURCE_URL + ") · ";
 
@@ -731,6 +732,155 @@ final class TrelloFollowUpCardToolTest {
                 .containsEntry("status", TrelloFollowUpCardTool.STATUS_EXISTS)
                 .containsEntry("relationship", "unknown");
         assertThat(board.createdCards()).isEmpty();
+    }
+
+    @MethodSource("relationships")
+    @ParameterizedTest
+    void archivedFollowUpIsReturnedWithoutCreatingItAgainOrWritingToTrello(FollowUpRelationship recorded) {
+        // given
+        EffectiveConfig config = config(Map.of(), Map.of());
+        call(config, arguments(FOLLOW_UP_TITLE, recorded.value()));
+        FakeTrelloBoard.FakeCard followUp =
+                board.cardByName(FOLLOW_UP_TITLE).orElseThrow().archive();
+        List<String> writesBeforeRepeatedCall = board.writeRequests();
+
+        // when
+        ObjectNode result =
+                call(config, arguments("  cache BOARD labels between polls ", "current_waits_for_follow_up"));
+
+        // then
+        assertThat(successPayload(result))
+                .containsEntry("status", TrelloFollowUpCardTool.STATUS_ARCHIVED)
+                .containsEntry("follow_up_card_id", followUp.id())
+                .containsEntry("follow_up_card_url", followUp.url())
+                .containsEntry("follow_up_card_title", FOLLOW_UP_TITLE)
+                .containsEntry("list_name", ConfigDefaults.DEFAULT_FOLLOW_UP_LIST_NAME)
+                .containsEntry("relationship", recorded.value())
+                .containsEntry("current_card_must_wait", "false")
+                .containsEntry("current_card_moved_to", "");
+        assertThat(board.writeRequests()).containsExactlyElementsOf(writesBeforeRepeatedCall);
+    }
+
+    @Test
+    void archivedLinkedCardWithTheSameTitleButNoFooterPreventsCreationWithoutRelationshipMeaning() {
+        // given
+        board.archivedList("list-ideas", "Old ideas");
+        FakeTrelloBoard.FakeCard archived = board.card("card-manual", "SYNTH202", FOLLOW_UP_TITLE, "list-ideas")
+                .archive();
+        linkFromSource("Decided against this", archived);
+        EffectiveConfig config = config(Map.of(), Map.of());
+
+        // when
+        ObjectNode result = call(config, arguments(FOLLOW_UP_TITLE, "related"));
+
+        // then
+        assertThat(successPayload(result))
+                .containsEntry("status", TrelloFollowUpCardTool.STATUS_ARCHIVED)
+                .containsEntry("list_name", "Old ideas")
+                .containsEntry("relationship", "unknown");
+        assertThat(board.writeRequests()).isEmpty();
+    }
+
+    @Test
+    void archivedCardLookupsStayBoundedAndSkipOpenCards() {
+        // given
+        FakeTrelloBoard.FakeCard open = board.card("card-open", "SYNTH202", "Open linked card", INBOX_ID);
+        linkFromSource("Open linked card", open);
+        linkArchivedCardsFromSource(TrelloFollowUpCardTool.MAX_ARCHIVED_CARD_LOOKUPS + 1);
+        EffectiveConfig config = config(Map.of(), Map.of());
+
+        // when
+        ObjectNode result = call(config, arguments(FOLLOW_UP_TITLE, "related"));
+
+        // then
+        assertThat(successPayload(result)).containsEntry("status", TrelloFollowUpCardTool.STATUS_CREATED);
+        assertThat(board.requests())
+                .filteredOn(request -> request.startsWith("GET /cards/" + ARCHIVED_SHORT_LINK_PREFIX))
+                .hasSize(TrelloFollowUpCardTool.MAX_ARCHIVED_CARD_LOOKUPS);
+        assertThat(board.requests()).doesNotContain("GET /cards/" + open.shortLink());
+    }
+
+    @Test
+    void archivedFollowUpIsFoundBehindMoreArchivedLinksThanTheLookupLimit() {
+        // given
+        linkArchivedCardsFromSource(TrelloFollowUpCardTool.MAX_ARCHIVED_CARD_LOOKUPS + 1);
+        EffectiveConfig config = config(Map.of(), Map.of());
+        call(config, arguments(FOLLOW_UP_TITLE, "related"));
+        board.cardByName(FOLLOW_UP_TITLE).orElseThrow().archive();
+
+        // when
+        ObjectNode result = call(config, arguments(FOLLOW_UP_TITLE, "related"));
+
+        // then
+        assertThat(successPayload(result)).containsEntry("status", TrelloFollowUpCardTool.STATUS_ARCHIVED);
+        assertThat(board.createdCards()).hasSize(1);
+    }
+
+    @Test
+    void archivedCardOnAnotherBoardDoesNotCountAsTheFollowUp() {
+        // given
+        linkFromSource(
+                "Follow-up: " + FOLLOW_UP_TITLE,
+                board.foreignCard("card-foreign", "SYNTH202", FOLLOW_UP_TITLE, "board-2")
+                        .archive());
+        EffectiveConfig config = config(Map.of(), Map.of());
+
+        // when
+        ObjectNode result = call(config, arguments(FOLLOW_UP_TITLE, "related"));
+
+        // then
+        assertThat(successPayload(result)).containsEntry("status", TrelloFollowUpCardTool.STATUS_CREATED);
+    }
+
+    @ParameterizedTest(name = "HTTP {0}")
+    @ValueSource(ints = {401, 403, 404})
+    void linkedCardThatTheTokenCannotReadDoesNotStopCreation(int status) {
+        // given
+        FakeTrelloBoard.FakeCard unreadable = board.card("card-private", "SYNTH202", FOLLOW_UP_TITLE, INBOX_ID)
+                .archive();
+        linkFromSource("Private card", unreadable);
+        board.failNext("GET /cards/" + unreadable.shortLink(), 1, status);
+        EffectiveConfig config = config(Map.of(), Map.of());
+
+        // when
+        ObjectNode result = call(config, arguments(FOLLOW_UP_TITLE, "related"));
+
+        // then
+        assertThat(successPayload(result)).containsEntry("status", TrelloFollowUpCardTool.STATUS_CREATED);
+    }
+
+    @Test
+    void failedArchivedCardLookupFailsInsteadOfRiskingADuplicate() {
+        // given
+        FakeTrelloBoard.FakeCard archived = board.card("card-archived", "SYNTH202", FOLLOW_UP_TITLE, INBOX_ID)
+                .archive();
+        linkFromSource("Follow-up: " + FOLLOW_UP_TITLE, archived);
+        board.failNext("GET /cards/" + archived.shortLink(), 1);
+        EffectiveConfig config = config(Map.of(), Map.of());
+
+        // when
+        ObjectNode result = call(config, arguments(FOLLOW_UP_TITLE, "related"));
+
+        // then
+        assertFailure(result, "trello_api_status");
+        assertThat(board.writeRequests()).isEmpty();
+    }
+
+    private void linkArchivedCardsFromSource(int count) {
+        for (int index = 0; index < count; index++) {
+            linkFromSource(
+                    "Older work " + index,
+                    board.card(
+                                    "card-older-" + index,
+                                    ARCHIVED_SHORT_LINK_PREFIX + "%02d".formatted(index),
+                                    "Older work " + index,
+                                    INBOX_ID)
+                            .archive());
+        }
+    }
+
+    private void linkFromSource(String attachmentName, FakeTrelloBoard.FakeCard linked) {
+        board.cardByName(SOURCE_TITLE).orElseThrow().attachment(attachmentName, linked.url());
     }
 
     @Test

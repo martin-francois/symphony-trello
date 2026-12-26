@@ -1,6 +1,7 @@
 package ch.fmartin.symphony.trello.agent;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.config.FollowUpRelationship;
@@ -17,6 +18,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
@@ -49,9 +52,14 @@ final class TrelloFollowUpCardTool {
     static final String NEW_LABEL_COLOR = "sky";
     static final String STATUS_CREATED = "follow_up_card_created";
     static final String STATUS_EXISTS = "follow_up_card_exists";
+    static final String STATUS_ARCHIVED = "follow_up_card_archived";
+    // The limit counts cards; a lookup that Trello rate-limits is retried like any other read. ADR 0123 records why the
+    // number is bounded and why this value.
+    static final int MAX_ARCHIVED_CARD_LOOKUPS = 10;
     // Card roles named in prerequisite checklist conflict messages.
     static final String CURRENT_CARD_ROLE = "current card";
     static final String FOLLOW_UP_CARD_ROLE = "follow-up card";
+    private static final String UNKNOWN_RELATIONSHIP = "unknown";
     private static final Set<String> ARGUMENT_NAMES =
             Set.of("title", "description", "acceptance_criteria", "relationship");
 
@@ -114,7 +122,8 @@ final class TrelloFollowUpCardTool {
         }
 
         synchronized (creationLock) {
-            List<TrelloClient.BoardList> openLists = TrelloCardWrites.openLists(trello.fetchBoardLists(config));
+            List<TrelloClient.BoardList> boardLists = trello.fetchBoardLists(config);
+            List<TrelloClient.BoardList> openLists = TrelloCardWrites.openLists(boardLists);
             Checked<TrelloClient.BoardList> destination = destinationList(config, policy, openLists);
             Checked<Optional<TrelloClient.BoardList>> blockedTarget =
                     blockedTarget(config, policy, request.relationship(), allowedMoveTarget);
@@ -122,7 +131,7 @@ final class TrelloFollowUpCardTool {
                     .failure()
                     .or(blockedTarget::failure)
                     .orElseGet(() -> createOrRepair(new Plan(
-                            config, policy, card, request, destination.value(), blockedTarget.value(), openLists)));
+                            config, policy, card, request, destination.value(), blockedTarget.value(), boardLists)));
         }
     }
 
@@ -135,9 +144,23 @@ final class TrelloFollowUpCardTool {
                 .filter(followUp -> StateNames.normalize(followUp.card().name()).equals(normalizedTitle))
                 .findAny()
                 .map(followUp -> repair(plan, followUp))
-                .orElseGet(() -> linkedCardWithTitle(plan, boardCards, normalizedTitle)
-                        .map(candidate -> plainReferenceResult(plan, candidate))
-                        .orElseGet(() -> sourcePrerequisiteConflict(plan).orElseGet(() -> create(plan, existing))));
+                .orElseGet(() -> reportLinkedCardOrCreate(plan, boardCards, existing, normalizedTitle));
+    }
+
+    /// Handles a title that no open follow-up of the current card records in its footer.
+    private Outcome reportLinkedCardOrCreate(
+            Plan plan,
+            List<TrelloClient.BoardCard> openCards,
+            List<ExistingFollowUp> existing,
+            String normalizedTitle) {
+        List<TrelloClient.LinkAttachment> sourceLinks =
+                trello.fetchLinkAttachments(plan.config(), plan.card().id());
+        return linkedCardWithTitle(plan, openCards, sourceLinks, normalizedTitle)
+                .map(candidate -> plainReferenceResult(plan, candidate))
+                .or(() -> archivedCardWithTitle(plan, openCards, sourceLinks, normalizedTitle)
+                        .map(archived -> archivedResult(plan, archived)))
+                .or(() -> sourcePrerequisiteConflict(plan))
+                .orElseGet(() -> create(plan, existing));
     }
 
     private Outcome repair(Plan plan, ExistingFollowUp followUp) {
@@ -200,7 +223,7 @@ final class TrelloFollowUpCardTool {
     /// A follow-up in a terminal list is finished and no longer counts toward the per-card limit;
     /// a card in an archived list is effectively archived and does not count either.
     private static boolean unfinished(Plan plan, TrelloClient.BoardCard followUp) {
-        return plan.openLists().stream()
+        return TrelloCardWrites.openLists(plan.boardLists()).stream()
                 .anyMatch(list ->
                         list.id().equals(followUp.listId()) && !TrelloClient.isTerminalList(plan.config(), list));
     }
@@ -211,12 +234,12 @@ final class TrelloFollowUpCardTool {
         FollowUpRelationship relationship = plan.request().relationship();
         String followUpUrl = FollowUpCardMetadata.cardUrl(followUp.shortLink());
         String sourceUrl = FollowUpCardMetadata.cardUrl(card.shortLink());
-        ensureCardLink(config, followUp.id(), sourceUrl, SOURCE_ATTACHMENT_PREFIX + oneLine(card.title()));
+        ensureCardLink(config, followUp.id(), sourceUrl, sourceAttachmentName(card));
         ensureCardLink(
                 config,
                 card.id(),
                 followUpUrl,
-                FOLLOW_UP_ATTACHMENT_PREFIX + plan.request().title());
+                followUpAttachmentName(plan.request().title()));
         Optional<TrelloClient.BoardList> movedTo = switch (relationship.prerequisiteSide()) {
             case FOLLOW_UP_CARD -> {
                 trello.addChecklistItemIfMissing(config, followUp.id(), PREREQUISITE_CHECKLIST_NAME, sourceUrl);
@@ -261,11 +284,17 @@ final class TrelloFollowUpCardTool {
     }
 
     private void ensureCardLink(EffectiveConfig config, String cardId, String targetUrl, String name) {
-        boolean linked = trello.fetchAttachmentUrls(config, cardId).stream()
-                .anyMatch(url -> url.equals(targetUrl) || url.startsWith(targetUrl + "/"));
-        if (!linked) {
-            trello.addUrlAttachment(config, cardId, targetUrl, truncate(name, MAX_TITLE_CODE_POINTS));
+        if (!hasLink(trello.fetchLinkAttachments(config, cardId), targetUrl)) {
+            trello.addUrlAttachment(config, cardId, targetUrl, name);
         }
+    }
+
+    private static String followUpAttachmentName(String title) {
+        return truncate(FOLLOW_UP_ATTACHMENT_PREFIX + title, MAX_TITLE_CODE_POINTS);
+    }
+
+    private static String sourceAttachmentName(Card source) {
+        return truncate(SOURCE_ATTACHMENT_PREFIX + oneLine(source.title()), MAX_TITLE_CODE_POINTS);
     }
 
     private Optional<Outcome> sourcePrerequisiteConflict(Plan plan) {
@@ -296,51 +325,114 @@ final class TrelloFollowUpCardTool {
     }
 
     private Optional<TrelloClient.BoardCard> linkedCardWithTitle(
-            Plan plan, List<TrelloClient.BoardCard> boardCards, String normalizedTitle) {
-        List<String> sourceLinks =
-                trello.fetchAttachmentUrls(plan.config(), plan.card().id());
-        return boardCards.stream()
+            Plan plan,
+            List<TrelloClient.BoardCard> openCards,
+            List<TrelloClient.LinkAttachment> sourceLinks,
+            String normalizedTitle) {
+        return openCards.stream()
                 .filter(candidate -> !candidate.id().equals(plan.card().id()))
                 .filter(candidate -> StateNames.normalize(candidate.name()).equals(normalizedTitle))
                 .filter(candidate -> hasCardLink(sourceLinks, candidate.shortLink())
                         || hasCardLink(
-                                trello.fetchAttachmentUrls(plan.config(), candidate.id()),
+                                trello.fetchLinkAttachments(plan.config(), candidate.id()),
                                 plan.card().shortLink()))
                 .findAny();
     }
 
-    private static boolean hasCardLink(List<String> urls, String shortLink) {
-        String target = FollowUpCardMetadata.cardUrl(shortLink);
-        return urls.stream().anyMatch(url -> url.equals(target) || url.startsWith(target + "/"));
+    /// The open-card read leaves archived cards out, so this looks up the cards the current card links
+    /// to that are not open. A link that Symphony named for this title is looked up first, so it is
+    /// found even when the current card links to more archived cards than the lookup limit.
+    private Optional<TrelloClient.BoardCard> archivedCardWithTitle(
+            Plan plan,
+            List<TrelloClient.BoardCard> openCards,
+            List<TrelloClient.LinkAttachment> sourceLinks,
+            String normalizedTitle) {
+        Set<String> readCards = openCards.stream()
+                .flatMap(card -> Stream.of(card.id(), card.shortLink()))
+                .collect(toImmutableSet());
+        String symphonyName = followUpAttachmentName(plan.request().title());
+        return sourceLinks.stream()
+                // false sorts before true, and the sort keeps the order of equal elements.
+                .sorted(Comparator.comparing(link -> !sameName(link.name(), symphonyName)))
+                .map(TrelloClient.LinkAttachment::linkedCardId)
+                .flatMap(Optional::stream)
+                .filter(cardId -> !readCards.contains(cardId))
+                .distinct()
+                .limit(MAX_ARCHIVED_CARD_LOOKUPS)
+                .map(cardId -> trello.fetchArchivedBoardCard(plan.config(), cardId))
+                .flatMap(Optional::stream)
+                .filter(archived -> StateNames.normalize(archived.name()).equals(normalizedTitle))
+                .findAny();
+    }
+
+    private static boolean sameName(String first, String second) {
+        return StateNames.normalize(first).equals(StateNames.normalize(second));
+    }
+
+    private static boolean hasCardLink(List<TrelloClient.LinkAttachment> links, String shortLink) {
+        return hasLink(links, FollowUpCardMetadata.cardUrl(shortLink));
+    }
+
+    private static boolean hasLink(List<TrelloClient.LinkAttachment> links, String targetUrl) {
+        return links.stream()
+                .map(TrelloClient.LinkAttachment::url)
+                .anyMatch(url -> url.equals(targetUrl) || url.startsWith(targetUrl + "/"));
     }
 
     /// An attachment prevents duplicate creation but gives no permission to reconstruct a relationship.
     private static Outcome plainReferenceResult(Plan plan, TrelloClient.BoardCard card) {
-        String listName = plan.openLists().stream()
+        return unchangedCardResult(
+                plan,
+                card,
+                STATUS_EXISTS,
+                UNKNOWN_RELATIONSHIP,
+                "A linked card with this title already exists. Its relationship footer is missing or changed; review it manually.");
+    }
+
+    /// Archiving is a person's decision, so an archived follow-up is reported and never repaired,
+    /// restored, or replaced, whatever relationship this call asks for.
+    private static Outcome archivedResult(Plan plan, TrelloClient.BoardCard card) {
+        String relationship = FollowUpCardMetadata.parse(card.description())
+                .filter(metadata ->
+                        metadata.sourceShortLink().equals(plan.card().shortLink()))
+                .map(metadata -> metadata.relationship().value())
+                .orElse(UNKNOWN_RELATIONSHIP);
+        return unchangedCardResult(
+                plan,
+                card,
+                STATUS_ARCHIVED,
+                relationship,
+                "The follow-up card with this title is archived, so Symphony did not create it again. Do not file the same work under another title; a person can restore the card.");
+    }
+
+    private static Outcome unchangedCardResult(
+            Plan plan, TrelloClient.BoardCard card, String status, String relationship, String note) {
+        String listName = plan.boardLists().stream()
                 .filter(list -> list.id().equals(card.listId()))
                 .map(TrelloClient.BoardList::name)
                 .findAny()
                 .orElse("");
-        return Outcome.success(
-                Map.of(
-                        "status",
-                        STATUS_EXISTS,
-                        "card_id",
-                        plan.card().id(),
-                        "list_name",
-                        listName,
-                        "follow_up_card_id",
-                        card.id(),
-                        "follow_up_card_url",
-                        FollowUpCardMetadata.cardUrl(card.shortLink()),
-                        "relationship",
-                        "unknown",
-                        "current_card_must_wait",
-                        "false",
-                        "current_card_moved_to",
-                        "",
-                        "note",
-                        "A linked card with this title already exists. Its relationship footer is missing or changed; review it manually."));
+        return Outcome.success(Map.of(
+                "status",
+                status,
+                "card_id",
+                plan.card().id(),
+                "list_name",
+                listName,
+                "follow_up_card_id",
+                card.id(),
+                "follow_up_card_url",
+                FollowUpCardMetadata.cardUrl(card.shortLink()),
+                "follow_up_card_title",
+                card.name(),
+                "relationship",
+                relationship,
+                "current_card_must_wait",
+                "false",
+                "current_card_moved_to",
+                "",
+                "note",
+                note));
     }
 
     private List<String> labelIds(EffectiveConfig config, List<String> labelNames) {
@@ -551,9 +643,9 @@ final class TrelloFollowUpCardTool {
             Request request,
             TrelloClient.BoardList destination,
             Optional<TrelloClient.BoardList> blockedTarget,
-            List<TrelloClient.BoardList> openLists) {
+            List<TrelloClient.BoardList> boardLists) {
         Plan {
-            openLists = List.copyOf(openLists);
+            boardLists = List.copyOf(boardLists);
         }
 
         List<String> labelNames() {
