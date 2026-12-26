@@ -56,18 +56,14 @@ final class PrivateContextScannerScriptTest {
                 .doesNotContain(PRIVATE_TRELLO_URL, "AbCd1234");
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {1, 2})
-    void scansOfflineWithTheArgumentsOfEachBetterLeaksMajorVersion(int majorVersion) throws Exception {
+    @Test
+    void scansOfflineWithTheArgumentsOfBetterLeaks2() throws Exception {
         // given
         assumeToolsAvailable();
         assumeTrue(commandExists("git"));
         initializeGitRepository();
         Files.writeString(tempDir.resolve("note.md"), "board " + PRIVATE_TRELLO_URL + "\n");
-        Map<String, String> environment = Map.of(
-                "BETTERLEAKS_COMMAND",
-                PrivateContextScriptFixture.installFakeBetterLeaks(tempDir, majorVersion)
-                        .toString());
+        Map<String, String> environment = scannerEnvironment();
 
         // when
         ProcessResult worktree = run(environment, tempDir, scanner().toString(), "--worktree");
@@ -79,12 +75,16 @@ final class PrivateContextScannerScriptTest {
         stdin.assertSuccess();
     }
 
-    @Test
-    void failsClosedWhenTheScannerIsNoSupportedBetterLeaksVersion() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"-v, --verbose   show verbose output from scan", ""})
+    void stopsBeforeScanningWhenTheScannerIsNotBetterLeaks2(String scannerHelp) throws Exception {
         // given
         assumeToolsAvailable();
         Path command = tempDir.resolve("betterleaks");
-        InstallerScriptFixture.writeExecutable(command, "#!/usr/bin/env bash\nexit 0\n");
+        InstallerScriptFixture.writeExecutable(command, """
+                #!/usr/bin/env bash
+                if [ "$*" = "stdin --help" ]; then echo '%s'; else echo 'scan started'; fi
+                """.formatted(scannerHelp));
 
         // when
         ProcessResult result =
@@ -92,7 +92,12 @@ final class PrivateContextScannerScriptTest {
 
         // then
         assertThat(result.exitCode()).isEqualTo(2);
-        assertThat(result.output()).contains("Unsupported BetterLeaks version");
+        assertThat(result.output())
+                .contains(
+                        "Unsupported BetterLeaks version",
+                        "Update the installed BetterLeaks to 2.x",
+                        "BETTERLEAKS_COMMAND=")
+                .doesNotContain("scan started");
     }
 
     @Test
