@@ -167,7 +167,7 @@ final class WindowsManagedProcessPlatform extends ProcessHandleManagedProcessPla
     }
 
     private static String powerShellString(String value) {
-        return "'" + value.replace("'", "''") + "'";
+        return ShellCommandRenderer.argument(value, "powershell");
     }
 
     private static String windowsArgument(String argument) {
