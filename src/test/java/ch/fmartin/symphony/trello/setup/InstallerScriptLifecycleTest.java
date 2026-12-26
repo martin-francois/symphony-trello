@@ -563,6 +563,53 @@ final class InstallerScriptLifecycleTest {
                 """.formatted(powerShellLiteral(Path.of(script).toAbsolutePath().toString()), selected);
     }
 
+    /// `java -version` and `codex login status` report success on stderr, and `schtasks.exe` reports a missing task
+    /// there.
+    @ParameterizedTest
+    @ValueSource(strings = {"pwsh", "powershell.exe"})
+    void powershellScriptsAcceptProgramsThatReportOnStderrOnWindows(String launcher) throws Exception {
+        // given
+        assumeTrue(isWindows());
+        Path bin = Files.createDirectories(temporaryDirectory.resolve("stderr-bin"));
+        Files.writeString(bin.resolve("java.cmd"), "@echo openjdk version \"25.0.1\" 2026-04-21 1>&2\r\n");
+        Files.writeString(bin.resolve("javac.cmd"), "@echo javac 25.0.1 1>&2\r\n");
+        Files.writeString(bin.resolve("codex.cmd"), "@echo Logged in using ChatGPT 1>&2\r\n");
+        Files.writeString(bin.resolve("missing-task.cmd"), "@echo ERROR: no such task 1>&2\r\n@exit /b 1\r\n");
+        Path script = temporaryDirectory.resolve("native-stderr.ps1");
+        // Each script brings its own Invoke-NativeCommand, so each gets its own scope.
+        Files.writeString(script, """
+                $env:PATH = %s + ';' + $env:PATH
+                & {
+                %s
+                Write-Output "java=$(Test-Java25) codex=$(Test-CodexAuthenticated)"
+                }
+                & {
+                %s
+                function schtasks.exe { & missing-task.cmd }
+                function Write-Status {}
+                $DryRun = $false
+                $StartupCommandPath = $AutostartScriptPath = $AutostartEnvironmentPath = Join-Path $PSScriptRoot 'missing'
+                Remove-WindowsAutostart
+                Write-Output 'task-removal=done'
+                }
+                """.formatted(
+                        powerShellLiteral(bin.toString()),
+                        scriptFunctions(
+                                "install.ps1",
+                                "Invoke-NativeCommand",
+                                "Test-Command",
+                                "Test-Java25",
+                                "Test-CodexAuthenticated"),
+                        scriptFunctions("uninstall.ps1", "Invoke-NativeCommand", "Remove-WindowsAutostart")));
+
+        // when
+        ProcessResult result = runWindowsPowerShellScript(launcher, script);
+
+        // then
+        result.assertSuccess();
+        assertThat(result.output()).contains("java=True codex=True", "task-removal=done");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"pwsh", "powershell.exe"})
     void powershellUpdateSwapsTheAppOrPutsThePreviousOneBackOnWindows(String launcher) throws Exception {

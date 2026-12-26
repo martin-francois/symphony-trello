@@ -5580,6 +5580,9 @@ When this profile is used:
 - deterministic tests MUST compare `-File` with the call operator for both PowerShell scripts, and
   run both scripts through `Invoke-Expression`. On Windows they cover PowerShell 7 and Windows
   PowerShell 5.1
+- native Windows CI MUST run a complete release-archive install with a real JDK in Windows PowerShell
+  5.1, which the documented install command uses. A program that writes to its error output MUST NOT
+  stop a PowerShell script unless it also fails and the script checks its exit status
 - deterministic CI SHOULD run the PowerShell installer smoke and option paths through
   `scripts/pwsh-docker.sh` when a pull request changes that wrapper, so an update of the container
   image it pins is exercised before merge

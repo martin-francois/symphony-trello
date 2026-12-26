@@ -164,6 +164,16 @@ function Write-Status([string]$Label, [string]$Text) {
 }
 # <<< output style <<<
 
+# Windows PowerShell turns redirected native stderr into a terminating error under "Stop", even when the
+# program succeeds. Every program whose stderr is captured or hidden runs through this function. Its
+# stderr lines arrive as ErrorRecords, and an empty line renders as the exception type name.
+function Invoke-NativeCommand([scriptblock]$NativeCommand) {
+  $ErrorActionPreference = "Continue"
+  & $NativeCommand 2>&1 | ForEach-Object {
+    if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" }
+  }
+}
+
 function Assert-ExplicitPathOptionValue([string]$ParameterName, [string]$OptionName, [string]$Value) {
   if ($ScriptBoundParameters.ContainsKey($ParameterName) -and [string]::IsNullOrWhiteSpace($Value)) {
     throw "$OptionName must not be blank."
@@ -746,7 +756,7 @@ function Get-AppCommandVersion {
     (Join-Path $Prefix "target\quarkus-app\quarkus\*")
   ) -join ";"
   try {
-    $output = @((& java "-Dsymphony.trello.app.home=$Prefix" "-Dsymphony.trello.config.dir=$ConfigDir" -cp $classpath ch.fmartin.symphony.trello.setup.TrelloBoardSetupMain --version) 2>$null)
+    $output = @(Invoke-NativeCommand { & java "-Dsymphony.trello.app.home=$Prefix" "-Dsymphony.trello.config.dir=$ConfigDir" -cp $classpath ch.fmartin.symphony.trello.setup.TrelloBoardSetupMain --version 2>$null })
     if ($LASTEXITCODE -eq 0 -and $output.Count -eq 1 -and $output[0] -match '^symphony-trello\s+(.+)$') {
       return $Matches[1].Trim()
     }
@@ -827,7 +837,8 @@ function Get-InstalledSourceCommit {
     return ""
   }
   try {
-    $commit = (& git -C $Prefix rev-parse --verify HEAD) 2>$null | Select-Object -First 1
+    # Collect first: Select-Object would stop the pipeline before Git sets its exit status.
+    $commit = @(Invoke-NativeCommand { & git -C $Prefix rev-parse --verify HEAD 2>$null }) | Select-Object -First 1
     if ($LASTEXITCODE -eq 0) {
       return $commit
     }
@@ -1195,8 +1206,8 @@ function Test-Java25 {
   if (-not (Test-Command "javac")) {
     return $false
   }
-  $output = (& java -version) 2>&1 | Out-String
-  $javacOutput = (& javac -version) 2>&1 | Out-String
+  $output = Invoke-NativeCommand { & java -version } | Out-String
+  $javacOutput = Invoke-NativeCommand { & javac -version } | Out-String
   return $output -match 'version "([0-9]+)' -and [int]$Matches[1] -ge 25 -and $javacOutput -match 'javac ([0-9]+)' -and [int]$Matches[1] -ge 25
 }
 
@@ -1585,7 +1596,7 @@ function Test-CodexAuthenticated {
   if (-not (Test-Command "codex")) {
     return $false
   }
-  & codex login status *> $null
+  Invoke-NativeCommand { & codex login status } | Out-Null
   return $LASTEXITCODE -eq 0
 }
 
@@ -1705,7 +1716,7 @@ function Assert-ExistingCheckoutSafe {
   }
   $originUrl = ""
   try {
-    $originUrl = (& git -C $Prefix remote get-url origin) 2>$null
+    $originUrl = Invoke-NativeCommand { & git -C $Prefix remote get-url origin 2>$null }
     if ($LASTEXITCODE -ne 0) {
       $originUrl = ""
     }
@@ -1842,7 +1853,7 @@ function Get-SourceBuildInputs([bool]$IgnoreCase) {
 }
 
 function Assert-SourceInputBatch([string[]]$Paths) {
-  & git --literal-pathspecs -C $Prefix ls-files --error-unmatch -- @Paths *> $null
+  Invoke-NativeCommand { & git --literal-pathspecs -C $Prefix ls-files --error-unmatch -- @Paths } | Out-Null
   if ($LASTEXITCODE -ne 0) {
     throw 'cannot update source checkout "build inputs": source checkout has untracked build inputs or unrecorded case-only renames; move local additions outside the app checkout or restore recorded file casing before retrying; ignored files are included and no local files were removed'
   }
@@ -1959,10 +1970,10 @@ function Prepare-SourceCheckout {
 # proves no collision, so the checkout after the worker stop decides, as it did before preflight.
 function Test-CheckoutCollisionIgnored([string]$Kind, [string]$Path) {
   if ($Kind -eq "directory") {
-    $untracked = @(& git --literal-pathspecs -C $Prefix ls-files --others --exclude-standard -- $Path 2>$null)
+    $untracked = @(Invoke-NativeCommand { & git --literal-pathspecs -C $Prefix ls-files --others --exclude-standard -- $Path 2>$null })
     return ($LASTEXITCODE -eq 0) -and ($untracked.Count -eq 0)
   }
-  & git -C $Prefix check-ignore -q -- $Path *> $null
+  Invoke-NativeCommand { & git -C $Prefix check-ignore -q -- $Path } | Out-Null
   return $LASTEXITCODE -eq 0
 }
 
@@ -1973,11 +1984,9 @@ function ConvertTo-GitObjectDirectoryEntry([string]$Path) {
 }
 
 function Assert-SourceCheckoutTargetApplies {
-  # Windows PowerShell turns native stderr into a terminating error under "Stop"; keep Git's output.
-  $ErrorActionPreference = "Continue"
   $trees = @($SourceCommit)
   # A checkout without commits switches from no tree, so Git checks the target tree alone.
-  & git -C $Prefix rev-parse --verify -q HEAD *> $null
+  Invoke-NativeCommand { & git -C $Prefix rev-parse --verify -q HEAD } | Out-Null
   if ($LASTEXITCODE -eq 0) {
     $trees = @("HEAD", $SourceCommit)
   }
@@ -1992,7 +2001,7 @@ function Assert-SourceCheckoutTargetApplies {
   }
   $env:LC_ALL = "C"
   try {
-    $output = & git -C $Prefix read-tree -n -m -u --exclude-per-directory=.gitignore @trees 2>&1
+    $refusal = @(Invoke-NativeCommand { & git -C $Prefix read-tree -n -m -u --exclude-per-directory=.gitignore @trees })
     $applies = $LASTEXITCODE -eq 0
   } finally {
     $env:GIT_ALTERNATE_OBJECT_DIRECTORIES = $previousAlternates
@@ -2001,11 +2010,6 @@ function Assert-SourceCheckoutTargetApplies {
   if ($applies) {
     return
   }
-  # Native stderr lines arrive as ErrorRecords; an empty line renders as the exception type name.
-  $refusal = @(
-    $output |
-      ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } }
-  )
   $gitLines = @($refusal | ForEach-Object { "  git: $_" })
   $kind = $null
   $path = $null
@@ -2329,11 +2333,12 @@ class Sha3File {
     }
 }
 '@ | Set-Content -Encoding ASCII -LiteralPath $helper
-    $output = (& java $helper $Path) 2>&1
+    # Java announces settings such as JAVA_TOOL_OPTIONS on stderr; only stdout holds the checksum.
+    $output = @(Invoke-NativeCommand { & java $helper $Path 2>$null })
     if ($LASTEXITCODE -ne 0) {
       throw "SHA3-256 checksum calculation failed."
     }
-    return ($output | Select-Object -First 1).ToString().Trim()
+    return "$($output | Select-Object -First 1)".Trim()
   } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $helperDir
   }
@@ -2367,14 +2372,14 @@ function Test-GitHubCliAttestationSupport {
     return $false
   }
   try {
-    $versionOutput = @(& gh --version 2>$null)
+    $versionOutput = @(Invoke-NativeCommand { & gh --version 2>$null })
     if ($LASTEXITCODE -ne 0 -or $versionOutput.Count -eq 0 -or $versionOutput[0] -notmatch '^gh version ([0-9]+\.[0-9]+\.[0-9]+)(?:[-+][^ ]*)?(?: |$)') {
       return $false
     }
     if ([version]$Matches[1] -lt [version]"2.65.0") {
       return $false
     }
-    & gh attestation verify --help *> $null
+    Invoke-NativeCommand { & gh attestation verify --help } | Out-Null
     return $LASTEXITCODE -eq 0
   } catch {
     return $false
@@ -2413,21 +2418,19 @@ function Assert-ReleaseArchiveSignature([string]$ArchivePath, [string]$TempDir) 
   } catch {
     throw "Could not download the release signature bundle: $ReleaseBaseUrl/$bundleName`nSymphony for Trello was not installed or updated. Check your network and rerun the installer."
   }
-  # Windows PowerShell turns native stderr into a terminating error under "Stop"; keep gh's output.
-  $ErrorActionPreference = "Continue"
   $previousGitHubHost = $env:GH_HOST
   $env:GH_HOST = "github.com"
   try {
-    $output = & gh attestation verify $ArchivePath --bundle $bundle --repo $ReleaseRepository --cert-identity $ReleaseSignerIdentity 2>&1
+    $output = @(Invoke-NativeCommand {
+        & gh attestation verify $ArchivePath --bundle $bundle --repo $ReleaseRepository --cert-identity $ReleaseSignerIdentity
+      })
     $verified = $LASTEXITCODE -eq 0
   } finally {
     $env:GH_HOST = $previousGitHubHost
   }
   if (-not $verified) {
-    # Native stderr lines arrive as ErrorRecords; an empty line renders as the exception type name.
     $ghLines = @(
       $output |
-        ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } } |
         Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
         ForEach-Object { "  gh: $_" }
     )
@@ -2858,13 +2861,7 @@ $UpdateRecoveryReady = $true
 Ensure-Prerequisites
 
 if (-not $NoOnboard) {
-  try {
-    & codex login status *> $null
-    $codexAuthenticated = $LASTEXITCODE -eq 0
-  } catch {
-    $codexAuthenticated = $false
-  }
-  if (-not $codexAuthenticated) {
+  if (-not (Test-CodexAuthenticated)) {
     Write-Host
     Write-Host "Codex CLI is installed but not logged in."
     $browser = Read-Host "Can this machine open a browser for Codex login? [Y/n]"
@@ -2883,8 +2880,7 @@ if (-not $NoOnboard) {
         throw "Codex login did not complete successfully.`nRun '$loginCommand', then rerun this installer."
       }
     }
-    & codex login status *> $null
-    if ($LASTEXITCODE -ne 0) {
+    if (-not (Test-CodexAuthenticated)) {
       throw "Codex login did not complete successfully.`nRun '$loginCommand', then rerun this installer."
     }
     Write-Status "OK" "  Codex CLI logged in"
@@ -3006,6 +3002,8 @@ function Invoke-SetupCli {
     [Console]::Error.WriteLine("  `$commandPath")
     exit 2
   }
+  # Windows PowerShell stops at the first line on stderr when the caller redirects it under "Stop".
+  `$ErrorActionPreference = "Continue"
   & java "--enable-native-access=ALL-UNNAMED" "-Dsymphony.trello.app.home=`$AppHome" "-Dsymphony.trello.config.dir=`$ConfigDir" "-Dsymphony.trello.installed.app.home=`$InstalledAppHome" "-Dsymphony.trello.installed.config.dir=`$InstalledConfigDir" "-Dsymphony.trello.installed.workspace.root=`$InstalledWorkspaceRoot" "-Dsymphony.trello.installed.state.home=`$InstalledStateHome" "-Dsymphony.trello.shell=`$shell" "-Dsymphony.trello.command=`$commandPath" -cp `$classpath ch.fmartin.symphony.trello.setup.TrelloBoardSetupMain @CliArgs
   exit `$LASTEXITCODE
 }
