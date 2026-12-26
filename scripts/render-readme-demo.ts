@@ -75,6 +75,8 @@ function textRegionSamples(timing: CompositionTiming): TextRegionSample[] {
   const sceneTime = (sceneId: string, offset: number): string =>
     ((timing.sceneStarts.get(sceneId) ?? 0) + offset).toFixed(1);
   return [
+    // The README player shows frame 0 until someone presses play.
+    {label: "opening", time: "0", crop: "crop=1620:500:150:280"},
     {label: "intro", time: "2", crop: "crop=1620:500:150:280"},
     {label: "move explanation", time: sceneTime("s04", 2), crop: "crop=1760:560:80:250"},
     {label: "review caption", time: sceneTime("s08", 2), crop: "crop=1760:230:80:30"},
