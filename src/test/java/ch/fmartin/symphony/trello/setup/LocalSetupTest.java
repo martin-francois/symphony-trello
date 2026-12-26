@@ -17,6 +17,7 @@ import static ch.fmartin.symphony.trello.testsupport.TypographicCharacters.EM_DA
 import static ch.fmartin.symphony.trello.testsupport.TypographicCharacters.RIGHT_SINGLE_QUOTATION_MARK;
 import static ch.fmartin.symphony.trello.testsupport.WorkflowAssertions.assertThatWorkflow;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assumptions.abort;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -5105,6 +5106,405 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                 .content(StandardCharsets.UTF_8)
                 .contains("- \"Ready for Codex\"", "- \"Done\"")
                 .doesNotContain("in_progress_state:", "blocked_state:", "list_name \"Blocked\"");
+    }
+
+    @CsvSource({
+        "--board-name,Repeat Queue,repeat-queue,false",
+        "--board-name,Repeat Queue,repeat-queue,true",
+        "--board,board-1,imported-queue,false",
+        "--board,board-1,imported-queue,true"
+    })
+    @ParameterizedTest
+    void setupKeepsASameNamedBoardConnectedWhileItsWorkflowIsMissing(
+            String boardOption, String board, String slug, boolean linkedSpelling) throws Exception {
+        // given
+        Path config = Files.createDirectories(fixture.configDir());
+        ConnectedBoard other = sameNamedBoard(
+                "other-board", connectedSpelling(config, linkedSpelling).resolve("WORKFLOW." + slug + ".md"));
+        var repository = new ConnectedBoardRepository(fixture.manifestPath());
+        repository.save(new ConnectedBoardManifest(List.of(other)));
+
+        // when
+        SetupRunResult result = runSetupWithoutWorkflow(boardOption, board);
+
+        // then
+        result.assertSuccess();
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId, ConnectedBoard::workflowPath)
+                .containsExactly(
+                        tuple("other-board", other.workflowPath()),
+                        tuple("board-1", config.resolve("WORKFLOW." + slug + "-2.md")));
+        assertThat(commands.stoppedWorkflows).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void reconnectingABoardReusesItsOwnMissingWorkflowPath(boolean linkedSpelling) throws Exception {
+        // given
+        Path config = Files.createDirectories(fixture.configDir());
+        Path connectedDirectory = connectedSpelling(config, linkedSpelling);
+        ConnectedBoard other = sameNamedBoard("other-board", connectedDirectory.resolve("WORKFLOW.imported-queue.md"));
+        ConnectedBoard own = sameNamedBoard("board-1", connectedDirectory.resolve("WORKFLOW.imported-queue-2.md"));
+        var repository = new ConnectedBoardRepository(fixture.manifestPath());
+        repository.save(new ConnectedBoardManifest(List.of(other, own)));
+
+        // when
+        SetupRunResult result = runSetupWithoutWorkflow("--board", "board-1");
+
+        // then
+        result.assertSuccess();
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId, ConnectedBoard::workflowPath)
+                .containsExactly(tuple("other-board", other.workflowPath()), tuple("board-1", own.workflowPath()));
+    }
+
+    @Test
+    void forcedReconnectOfASecondSameNamedBoardRewritesOnlyItsOwnWorkflow() throws Exception {
+        // given
+        Path config = fixture.configDir();
+        ConnectedBoard other = sameNamedBoard("other-board", config.resolve("WORKFLOW.imported-queue.md"));
+        ConnectedBoard own = sameNamedBoard("board-1", config.resolve("WORKFLOW.imported-queue-2.md"));
+        writeWorkflow(other.workflowPath(), "other-board", other.serverPort());
+        writeWorkflow(own.workflowPath(), "board-1", own.serverPort());
+        String otherWorkflow = Files.readString(other.workflowPath());
+        var repository = new ConnectedBoardRepository(fixture.manifestPath());
+        repository.save(new ConnectedBoardManifest(List.of(other, own)));
+
+        // when
+        SetupRunResult result = runSetupWithoutWorkflow("--board", "board-1", "--force");
+
+        // then
+        result.assertSuccess().stdoutDoesNotContain("Replaced the connection");
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId, ConnectedBoard::workflowPath)
+                .containsExactly(tuple("other-board", other.workflowPath()), tuple("board-1", own.workflowPath()));
+        assertThat(other.workflowPath()).hasContent(otherWorkflow);
+        assertThat(own.workflowPath()).content().contains("board_id: \"abc123\"");
+        assertThat(commands.stoppedWorkflows).containsExactly(own.workflowPath().toString());
+    }
+
+    @CsvSource({"--board-name,Repeat Queue,repeat-queue", "--board,board-1,imported-queue"})
+    @ParameterizedTest
+    void forcedSetupOfAnUnconnectedBoardLeavesTheWorkflowOfASameNamedBoardAlone(
+            String boardOption, String board, String slug) throws Exception {
+        // given
+        Path config = fixture.configDir();
+        ConnectedBoard other = sameNamedBoard("other-board", config.resolve("WORKFLOW." + slug + ".md"));
+        writeWorkflow(other.workflowPath(), "other-board", other.serverPort());
+        String otherWorkflow = Files.readString(other.workflowPath());
+        var repository = new ConnectedBoardRepository(fixture.manifestPath());
+        repository.save(new ConnectedBoardManifest(List.of(other)));
+
+        // when
+        SetupRunResult result = runSetupWithoutWorkflow(boardOption, board, "--force");
+
+        // then
+        result.assertSuccess();
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId, ConnectedBoard::workflowPath)
+                .containsExactly(
+                        tuple("other-board", other.workflowPath()),
+                        tuple("board-1", config.resolve("WORKFLOW." + slug + "-2.md")));
+        assertThat(other.workflowPath()).hasContent(otherWorkflow);
+        assertThat(commands.stoppedWorkflows).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void reconnectingABoardKeepsAWorkflowPathThatDoesNotMatchItsName(boolean force) throws Exception {
+        // given
+        ConnectedBoard own = sameNamedBoard("board-1", fixture.configDir().resolve("WORKFLOW.custom.md"));
+        var repository = new ConnectedBoardRepository(fixture.manifestPath());
+        repository.save(new ConnectedBoardManifest(List.of(own)));
+        if (force) {
+            writeWorkflow(own.workflowPath(), "board-1", own.serverPort());
+        }
+
+        // when
+        SetupRunResult result = force
+                ? runSetupWithoutWorkflow("--board", "board-1", "--force")
+                : runSetupWithoutWorkflow("--board", "board-1");
+
+        // then
+        result.assertSuccess();
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId, ConnectedBoard::workflowPath)
+                .containsExactly(tuple("board-1", own.workflowPath()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void setupNamesTheBoardThatAnExplicitWorkflowPathReplaces(boolean force) throws Exception {
+        // given
+        ConnectedBoard other = ConnectedBoardBuilder.from(sameNamedBoard("other-board", fixture.workflowPath()))
+                .withBoardName("Other \"Queue\"")
+                .build();
+        var repository = new ConnectedBoardRepository(fixture.manifestPath());
+        repository.save(new ConnectedBoardManifest(List.of(other)));
+        var args = new ArrayList<>(
+                List.of("--board", "board-1", "--workflow", other.workflowPath().toString()));
+        if (force) {
+            writeWorkflow(other.workflowPath(), "other-board", other.serverPort());
+            args.add("--force");
+        }
+
+        // when
+        SetupRunResult result = runSetupWithoutWorkflow(args.toArray(String[]::new));
+
+        // then
+        result.assertSuccess()
+                .stdoutContains("Replaced the connection of \"Other \\\"Queue\\\"\" (" + other.boardUrl()
+                        + "), because the new connection uses its workflow path.");
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId)
+                .containsExactly("board-1");
+    }
+
+    @Test
+    void forcedDryRunDoesNotValidateAgainstTheModelOfAnotherConnectedBoard() throws IOException {
+        // given
+        ConnectedBoard other = sameNamedBoard("other-board", fixture.configDir().resolve("WORKFLOW.sol-queue.md"));
+        writeWorkflow(other.workflowPath(), "other-board", other.serverPort());
+        Files.writeString(
+                other.workflowPath(),
+                Files.readString(other.workflowPath()).replace("model: gpt-5.2", "model: gpt-5.6-sol"));
+        new ConnectedBoardRepository(fixture.manifestPath()).save(new ConnectedBoardManifest(List.of(other)));
+
+        // when
+        SetupRunResult result = runSetup(
+                setupWithSolReasoningCatalog(),
+                "--dry-run",
+                "--non-interactive",
+                "--force",
+                "--board-name",
+                "Sol Queue",
+                "--codex-reasoning-effort",
+                "ultra");
+
+        // then
+        result.assertFailure(SETUP_FAILURE)
+                .stderrContains("setup_failed code=setup_invalid_choice", "low, medium, high, xhigh.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void setupRejectsThePortOfASameNamedBoardWithAMissingWorkflowBeforeContactingTrello(boolean dryRun)
+            throws Exception {
+        // given
+        Path config = Files.createDirectories(fixture.configDir());
+        ConnectedBoard other = sameNamedBoard("other-board", config.resolve("WORKFLOW.repeat-queue.md"));
+        new ConnectedBoardRepository(fixture.manifestPath()).save(new ConnectedBoardManifest(List.of(other)));
+
+        // when
+        SetupRunResult result = runSetupWithoutWorkflow(
+                dryRun, "--board-name", "Repeat Queue", "--server-port", Integer.toString(other.serverPort()));
+
+        // then
+        result.assertFailure(SETUP_FAILURE).stderrContains("setup_failed code=setup_server_port_conflict");
+        assertThat(trello.memberLookups()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void setupRejectsAnyReservedPortForAnotherBoardBeforeContactingTrello(boolean dryRun) throws Exception {
+        // given
+        ConnectedBoard other = sameNamedBoard("other-board", fixture.configDir().resolve("WORKFLOW.other-queue.md"));
+        var repository = new ConnectedBoardRepository(fixture.manifestPath());
+        repository.save(new ConnectedBoardManifest(List.of(other)));
+
+        // when
+        SetupRunResult result = runSetupWithoutWorkflow(
+                dryRun, "--board", "board-1", "--server-port", Integer.toString(other.serverPort()));
+
+        // then
+        result.assertFailure(SETUP_FAILURE)
+                .stderrContains("setup_failed code=setup_server_port_conflict")
+                .stdoutDoesNotContain("Dry run");
+        assertThat(trello.memberLookups()).isEmpty();
+        assertThat(trello.boardLookups()).isEmpty();
+        assertThat(tempDir.resolve(".env")).doesNotExist();
+        assertThat(repository.loadForLifecycle().boards()).containsExactly(other);
+    }
+
+    @CsvSource({"board-1,false", "board-1,true", "Imported Queue,false", "Imported Queue,true"})
+    @ParameterizedTest
+    void reconnectingABoardAcceptsItsOwnReservedPort(String selector, boolean dryRun) throws Exception {
+        // given
+        ConnectedBoard own = ConnectedBoardBuilder.from(
+                        sameNamedBoard("board-1", fixture.configDir().resolve("custom.md")))
+                .withBoardName("Imported Queue")
+                .build();
+        var repository = new ConnectedBoardRepository(fixture.manifestPath());
+        repository.save(new ConnectedBoardManifest(List.of(own)));
+
+        // when
+        SetupRunResult result = runSetupWithoutWorkflow(
+                dryRun, "--board", selector, "--server-port", Integer.toString(own.serverPort()));
+
+        // then
+        result.assertSuccess();
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId, ConnectedBoard::workflowPath, ConnectedBoard::serverPort)
+                .containsExactly(tuple("board-1", own.workflowPath(), own.serverPort()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void forcedReconnectUsesTheRegisteredWorkflowForItsPreflight(boolean dryRun) throws Exception {
+        // given
+        ConnectedBoard own = sameNamedBoard("board-1", tempDir.resolve("elsewhere/custom.md"));
+        writeWorkflow(own.workflowPath(), "board-1", own.serverPort());
+        Files.writeString(
+                own.workflowPath(),
+                Files.readString(own.workflowPath()).replace("model: gpt-5.2", "model: gpt-5.6-sol"));
+        String registeredWorkflow = Files.readString(own.workflowPath());
+        new ConnectedBoardRepository(fixture.manifestPath()).save(new ConnectedBoardManifest(List.of(own)));
+
+        // when
+        SetupRunResult result = runSetupWithoutWorkflow(
+                setupWithSolReasoningCatalog(),
+                dryRun,
+                "--board",
+                "board-1",
+                "--force",
+                "--codex-reasoning-effort",
+                "ultra");
+
+        // then
+        result.assertSuccess();
+        if (dryRun) {
+            result.stdoutContains("WOULD write workflow: " + own.workflowPath())
+                    .stdoutDoesNotContain("WOULD write workflow under:");
+            assertThat(own.workflowPath()).hasContent(registeredWorkflow);
+        } else {
+            assertThat(own.workflowPath()).content().contains("model: \"gpt-5.6-sol\"", "reasoning_effort: \"ultra\"");
+        }
+    }
+
+    @Test
+    void setupKeepsABoardConnectedWhoseWorkflowLinksToAMissingGeneratedFile() throws Exception {
+        // given
+        Path config = Files.createDirectories(fixture.configDir());
+        Path link = symbolicLink(config.resolve("custom.md"), Path.of("WORKFLOW.imported-queue.md"));
+        ConnectedBoard other = sameNamedBoard("other-board", link);
+        var repository = new ConnectedBoardRepository(fixture.manifestPath());
+        repository.save(new ConnectedBoardManifest(List.of(other)));
+
+        // when
+        SetupRunResult result = runSetupWithoutWorkflow("--board", "board-1");
+
+        // then
+        result.assertSuccess();
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId, ConnectedBoard::workflowPath)
+                .containsExactly(
+                        tuple("other-board", link), tuple("board-1", config.resolve("WORKFLOW.imported-queue-2.md")));
+    }
+
+    @Test
+    void interactiveCreationRejectsAReservedPortBeforeContactingTrello() throws Exception {
+        // given
+        ConnectedBoard other = sameNamedBoard("other-board", fixture.configDir().resolve("WORKFLOW.other-queue.md"));
+        var repository = new ConnectedBoardRepository(fixture.manifestPath());
+        repository.save(new ConnectedBoardManifest(List.of(other)));
+
+        // when
+        SetupRunResult result = runInteractiveSetup("2\n1\n\nNew Queue\n", other.serverPort());
+
+        // then
+        result.assertFailure(SETUP_FAILURE)
+                .stdoutContains("2. Connect another Trello board", "1. Create a new Trello board")
+                .stderrContains("setup_failed code=setup_server_port_conflict");
+        assertThat(fixture.envPath()).doesNotExist();
+        assertThat(trello.memberLookups()).isEmpty();
+        assertThat(trello.workspaceLookups()).isEmpty();
+        assertThat(repository.loadForLifecycle().boards()).containsExactly(other);
+    }
+
+    @Test
+    void interactiveReconnectAcceptsTheReservedPortOfTheBoardNamedAtThePrompt() throws Exception {
+        // given
+        ConnectedBoard own = sameNamedBoard("board-1", fixture.configDir().resolve("custom.md"));
+        var repository = new ConnectedBoardRepository(fixture.manifestPath());
+        repository.save(new ConnectedBoardManifest(List.of(own)));
+
+        // when
+        SetupRunResult result = runInteractiveSetup("2\n2\n\nboard-1\n", own.serverPort());
+
+        // then
+        result.assertSuccess();
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId, ConnectedBoard::workflowPath, ConnectedBoard::serverPort)
+                .containsExactly(tuple("board-1", own.workflowPath(), own.serverPort()));
+    }
+
+    /// Answers every prompt after the given ones with its default.
+    private SetupRunResult runInteractiveSetup(String answers, int serverPort) {
+        return runSetupWithInput(
+                answers + "\n".repeat(12),
+                "--endpoint",
+                endpoint(),
+                "--key",
+                "key",
+                "--token",
+                "token",
+                "--no-github",
+                "--server-port",
+                Integer.toString(serverPort));
+    }
+
+    private SetupRunResult runSetupWithoutWorkflow(String... boardArguments) {
+        return runSetupWithoutWorkflow(false, boardArguments);
+    }
+
+    private SetupRunResult runSetupWithoutWorkflow(boolean dryRun, String... boardArguments) {
+        return runSetup(setupArgumentsWithoutWorkflow(dryRun, boardArguments));
+    }
+
+    private SetupRunResult runSetupWithoutWorkflow(LocalSetup localSetup, boolean dryRun, String... boardArguments) {
+        return runSetup(localSetup, setupArgumentsWithoutWorkflow(dryRun, boardArguments));
+    }
+
+    private String[] setupArgumentsWithoutWorkflow(boolean dryRun, String... boardArguments) {
+        var args = new ArrayList<>(List.of(
+                "--non-interactive",
+                "--endpoint",
+                endpoint(),
+                "--key",
+                "key",
+                "--token",
+                "token",
+                "--env",
+                tempDir.resolve(".env").toString(),
+                "--no-github"));
+        args.addAll(List.of(boardArguments));
+        if (dryRun) {
+            args.add("--dry-run");
+        }
+        return args.toArray(String[]::new);
+    }
+
+    private static ConnectedBoard sameNamedBoard(String boardId, Path workflow) {
+        return ConnectedBoardBuilder.connectedBoard(workflow)
+                .withBoardId(boardId)
+                .withServerPort(availablePort())
+                .build();
+    }
+
+    /// The config directory as the manifest names it: directly, or through a link to it.
+    private Path connectedSpelling(Path config, boolean linked) throws IOException {
+        if (!linked) {
+            return config;
+        }
+        return symbolicLink(tempDir.resolve("linked-config"), config);
+    }
+
+    private static Path symbolicLink(Path link, Path target) {
+        try {
+            return Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException exception) {
+            return abort("symbolic links are not available: " + exception.getMessage());
+        }
     }
 
     @Test

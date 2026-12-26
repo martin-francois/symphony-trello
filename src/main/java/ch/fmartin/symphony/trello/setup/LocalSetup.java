@@ -166,8 +166,10 @@ public final class LocalSetup {
                 options = validatePreflightCodexReasoningEffort(options, prerequisites);
                 rejectInvalidUnconnectedBoardSelector(connectedBoardsUnchecked(options), options);
                 boardConnector.rejectDryRunNewBoardInProgress(options);
+                boardConnector.preflightRequestedServerPort(
+                        options, Optional.empty(), connectedBoardsUnchecked(options));
                 preflightLocalWorkflowWrite(options);
-                printDryRun(out, options, prerequisites);
+                printDryRun(out, options, connectedBoardsUnchecked(options), prerequisites);
                 return 0;
             }
             telemetry(options).prepareForSetup(out);
@@ -215,7 +217,7 @@ public final class LocalSetup {
                         boardConnector.chooseBoardSetup(options, terminal);
                 options = configureRepositoryUrl(options, terminal);
                 options = validatePreflightCodexReasoningEffort(options, prerequisites);
-                boardConnector.preflightRequestedServerPort(options, manifest);
+                boardConnector.preflightRequestedServerPort(options, Optional.of(boardSetupChoice), manifest);
                 codexAuthFlow.ensureAuthenticated(prerequisites, options, terminal);
                 options = validatePreflightCodexReasoningEffort(options);
 
@@ -263,6 +265,7 @@ public final class LocalSetup {
                         localWorkerPaths(options), connectedBoard, registration.replacedBoards());
                 manifest = registration.manifest();
                 boards.save(manifest);
+                registration.printDisconnectedBoards(out);
                 GeneratedWorkflowStore.recordGenerated(
                                 options.manifestPath(), result.workflowPath(), result.bodyInputs())
                         .ifPresent(out::println);
@@ -855,7 +858,8 @@ public final class LocalSetup {
     }
 
     private Options validatePreflightCodexReasoningEffort(Options options, String reasoningEffort) {
-        Optional<Path> workflowPath = TrelloBoardConnector.preflightWorkflowPath(options);
+        Optional<Path> workflowPath =
+                TrelloBoardConnector.preflightWorkflowPath(options, connectedBoardsUnchecked(options));
         if (options.codexModel().isEmpty() && workflowPath.isEmpty() && !preflightUsesCatalogDefaultModel(options)) {
             return options;
         }
@@ -1559,7 +1563,8 @@ public final class LocalSetup {
         return "  " + (ok ? "OK      " : "NEEDED  ") + name;
     }
 
-    private static void printDryRun(PrintStream out, Options options, Prerequisites prerequisites) {
+    private static void printDryRun(
+            PrintStream out, Options options, ConnectedBoardManifest manifest, Prerequisites prerequisites) {
         out.println();
         out.println("Dry run");
         if (!prerequisites.git().available()) {
@@ -1575,7 +1580,11 @@ public final class LocalSetup {
         if (options.workflowPathExplicit()) {
             out.println("  WOULD write workflow: " + plannedWorkflowPath(options));
         } else {
-            out.println("  WOULD write workflow under: " + options.configDir());
+            // A board that is connected again keeps its registered path, which can be anywhere.
+            out.println(TrelloBoardConnector.preflightWorkflowPath(options, manifest)
+                    .filter(path -> manifest.findByWorkflow(path).isPresent())
+                    .map(path -> "  WOULD write workflow: " + path)
+                    .orElseGet(() -> "  WOULD write workflow under: " + options.configDir()));
         }
         out.println("  WOULD update connected-board manifest: " + options.manifestPath());
         if (!options.additionalWritableRoots().isEmpty()) {

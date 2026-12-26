@@ -100,7 +100,7 @@ public final class TrelloBoardSetup {
     private final Optional<String> codexModelOverride;
     private final Optional<String> codexReasoningEffortOverride;
     private final IntPredicate portInUse;
-    private final Optional<Path> replacedWorkflow;
+    private final Connections connections;
 
     static Path defaultWorkspaceRoot(Path configDir, Path appHome) {
         Path config = configDir.toAbsolutePath().normalize();
@@ -136,7 +136,7 @@ public final class TrelloBoardSetup {
                 Optional.empty(),
                 Optional.empty(),
                 LocalHealthChecker::portAcceptsConnections,
-                Optional.empty());
+                Connections.NONE);
     }
 
     TrelloBoardSetup(ObjectMapper json, Supplier<CodexModelSelectionDefaults> codexModelSelectionDefaults) {
@@ -147,7 +147,7 @@ public final class TrelloBoardSetup {
                 Optional.empty(),
                 Optional.empty(),
                 LocalHealthChecker::portAcceptsConnections,
-                Optional.empty());
+                Connections.NONE);
     }
 
     private TrelloBoardSetup(
@@ -157,7 +157,7 @@ public final class TrelloBoardSetup {
             Optional<String> codexModelOverride,
             Optional<String> codexReasoningEffortOverride,
             IntPredicate portInUse,
-            Optional<Path> replacedWorkflow) {
+            Connections connections) {
         this.json = json;
         this.trello = new TrelloSetupApi(json);
         this.codexModelSelectionDefaults =
@@ -168,7 +168,7 @@ public final class TrelloBoardSetup {
         this.codexReasoningEffortOverride =
                 Objects.requireNonNull(codexReasoningEffortOverride, "codexReasoningEffortOverride");
         this.portInUse = Objects.requireNonNull(portInUse, "portInUse");
-        this.replacedWorkflow = Objects.requireNonNull(replacedWorkflow, "replacedWorkflow");
+        this.connections = Objects.requireNonNull(connections, "connections");
     }
 
     /// Returns a copy whose port-availability checks use the given probe. Port-selection behavior
@@ -182,10 +182,13 @@ public final class TrelloBoardSetup {
                 codexModelOverride,
                 codexReasoningEffortOverride,
                 probe,
-                replacedWorkflow);
+                connections);
     }
 
-    TrelloBoardSetup withReplacedConnection(ConnectedBoardManifest manifest, Path workflowPath, boolean force) {
+    /// Returns a copy that avoids the workflow paths and ports of the connected boards when it picks a
+    /// file name or a port. With `force` it also ignores the port in the workflow file of the
+    /// connection that the workflow path replaces.
+    TrelloBoardSetup withConnectedBoards(ConnectedBoardManifest manifest, Path workflowPath, boolean force) {
         Optional<Path> replaced =
                 force ? manifest.selectWorkflow(workflowPath).map(ConnectedBoard::workflowPath) : Optional.empty();
         return new TrelloBoardSetup(
@@ -195,7 +198,7 @@ public final class TrelloBoardSetup {
                 codexModelOverride,
                 codexReasoningEffortOverride,
                 portInUse,
-                replaced);
+                new Connections(manifest, replaced));
     }
 
     /// Whether something on the loopback interface already accepts connections on the port.
@@ -212,7 +215,7 @@ public final class TrelloBoardSetup {
                 codexModelOverride,
                 codexReasoningEffortOverride,
                 portInUse,
-                replacedWorkflow);
+                connections);
     }
 
     TrelloBoardSetup withCodexModelOverrides(
@@ -234,7 +237,7 @@ public final class TrelloBoardSetup {
                 codexModelOverride,
                 codexReasoningEffortOverride,
                 portInUse,
-                replacedWorkflow);
+                connections);
     }
 
     public NewBoardResult createRecommendedBoard(NewBoardRequest request) {
@@ -658,6 +661,12 @@ public final class TrelloBoardSetup {
                 CodexModelDefaults.partial(model, reasoningEffort), !blank(reasoningEffort), blank(reasoningEffort));
     }
 
+    /// The connected boards, and the workflow whose connection a forced setup replaces.
+    private record Connections(ConnectedBoardManifest boards, Optional<Path> replacedWorkflow) {
+        private static final Connections NONE =
+                new Connections(new ConnectedBoardManifest(List.of()), Optional.empty());
+    }
+
     private record WorkflowCodexModelDefaults(
             CodexModelDefaults defaults,
             boolean preserveConfiguredReasoningEffort,
@@ -698,25 +707,15 @@ public final class TrelloBoardSetup {
         }
     }
 
-    private static Path resolveNewBoardWorkflowPath(NewBoardRequest request) {
+    private Path resolveNewBoardWorkflowPath(NewBoardRequest request) {
         Path requested = request.workflowPath();
         if (request.force()
                 || !request.useBoardNameWorkflowFallback()
-                || !Files.exists(requested.toAbsolutePath().normalize())) {
+                || !connections.boards().workflowPathTaken(requested)) {
             return requested;
         }
-
-        Path parent = requested.getParent();
-        Path candidate = resolveSibling(parent, WorkflowFileNames.generatedFileName(request.boardName(), "board", 1));
-        for (int suffix = 2; Files.exists(candidate.toAbsolutePath().normalize()); suffix++) {
-            candidate =
-                    resolveSibling(parent, WorkflowFileNames.generatedFileName(request.boardName(), "board", suffix));
-        }
-        return candidate;
-    }
-
-    private static Path resolveSibling(Path parent, String fileName) {
-        return parent == null ? Path.of(fileName) : parent.resolve(fileName);
+        Path directory = Objects.requireNonNullElse(requested.getParent(), Path.of(""));
+        return connections.boards().freeWorkflowPath(directory, request.boardName(), "board");
     }
 
     private int resolveServerPort(Path workflowPath, Integer requestedPort, boolean force, Path envPath) {
@@ -770,6 +769,11 @@ public final class TrelloBoardSetup {
     }
 
     private Optional<Path> workflowServerPortConflict(Path target, int requestedPort, Path envPath) {
+        for (ConnectedBoard board : connections.boards().withoutWorkflow(target).boards()) {
+            if (board.serverPort() == requestedPort) {
+                return Optional.of(board.workflowPath());
+            }
+        }
         for (Path candidate : siblingWorkflowFiles(target)) {
             if (workflowServerPortReservation(candidate, envPath)
                     .filter(port -> port == requestedPort)
@@ -781,7 +785,8 @@ public final class TrelloBoardSetup {
     }
 
     private int nextAvailableWorkflowServerPort(Path workflowPath, Path envPath) {
-        Set<Integer> reservedPorts = new HashSet<>();
+        Set<Integer> reservedPorts =
+                new HashSet<>(connections.boards().withoutWorkflow(workflowPath).serverPorts());
         for (Path candidate : siblingWorkflowFiles(workflowPath)) {
             workflowServerPortReservation(candidate, envPath).ifPresent(reservedPorts::add);
         }
@@ -817,7 +822,8 @@ public final class TrelloBoardSetup {
     }
 
     private boolean isReplacedWorkflow(Path candidate) {
-        return replacedWorkflow
+        return connections
+                .replacedWorkflow()
                 .map(path -> PathsEqual.samePath(path, candidate))
                 .orElse(false);
     }

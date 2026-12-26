@@ -2,9 +2,14 @@ package ch.fmartin.symphony.trello.setup;
 
 import ch.fmartin.symphony.trello.telemetry.BoardOperation;
 import ch.fmartin.symphony.trello.telemetry.TelemetryService;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 record ConnectedBoardManifest(List<ConnectedBoard> boards) {
@@ -33,12 +38,29 @@ record ConnectedBoardManifest(List<ConnectedBoard> boards) {
     /// replacing only a workflow-path collision or nothing at all is a new registration.
     Registration register(ConnectedBoard board) {
         List<ConnectedBoard> replacedBoards = boardsReplacedBy(board);
-        boolean newRegistration =
-                replacedBoards.stream().noneMatch(replaced -> replaced.boardId().equals(board.boardId()));
-        return new Registration(withBoard(board), replacedBoards, newRegistration);
+        List<ConnectedBoard> disconnectedBoards = replacedBoards.stream()
+                .filter(replaced -> !replaced.boardId().equals(board.boardId()))
+                .toList();
+        boolean newRegistration = disconnectedBoards.size() == replacedBoards.size();
+        return new Registration(withBoard(board), replacedBoards, disconnectedBoards, newRegistration);
     }
 
-    record Registration(ConnectedBoardManifest manifest, List<ConnectedBoard> replacedBoards, boolean newRegistration) {
+    /// @param disconnectedBoards the replaced rows that belong to other Trello boards
+    record Registration(
+            ConnectedBoardManifest manifest,
+            List<ConnectedBoard> replacedBoards,
+            List<ConnectedBoard> disconnectedBoards,
+            boolean newRegistration) {
+        /// Names each other board that lost its connection. The URL tells boards with the same name
+        /// apart.
+        void printDisconnectedBoards(PrintStream out) {
+            for (ConnectedBoard board : disconnectedBoards) {
+                out.println("Replaced the connection of " + DisplayNames.quotedName(board.boardName()) + " ("
+                        + DisplayNames.escapedText(board.boardUrl())
+                        + "), because the new connection uses its workflow path.");
+            }
+        }
+
         /// Counts the operation once, for a board that was not connected before. A re-import or a
         /// regenerated workflow for a connected board counts nothing.
         void count(TelemetryService telemetry, BoardOperation operation) {
@@ -52,6 +74,18 @@ record ConnectedBoardManifest(List<ConnectedBoard> boards) {
         return new ConnectedBoardManifest(boards.stream()
                 .filter(board -> !board.boardId().equals(boardId))
                 .toList());
+    }
+
+    /// The boards that stay connected when a new connection takes the workflow path. Their workflow
+    /// paths and server ports stay reserved, also while a file is missing or a worker is stopped.
+    ConnectedBoardManifest withoutWorkflow(Path workflowPath) {
+        return new ConnectedBoardManifest(boards.stream()
+                .filter(board -> !matchesWorkflow(board, workflowPath))
+                .toList());
+    }
+
+    Set<Integer> serverPorts() {
+        return boards.stream().map(ConnectedBoard::serverPort).collect(Collectors.toUnmodifiableSet());
     }
 
     Optional<ConnectedBoard> findByBoard(String selector) {
@@ -81,11 +115,14 @@ record ConnectedBoardManifest(List<ConnectedBoard> boards) {
     }
 
     private static boolean matchesParsedBoardSelector(ConnectedBoard board, String selector, String parsed) {
-        String boardUrlKey = TrelloBoardIds.parseStoredBoardUrl(board.boardUrl());
-        return equalsIgnoreCase(boardUrlKey, selector)
-                || equalsIgnoreCase(board.boardId(), parsed)
-                || equalsIgnoreCase(board.boardKey(), parsed)
-                || equalsIgnoreCase(boardUrlKey, parsed);
+        return equalsIgnoreCase(TrelloBoardIds.parseStoredBoardUrl(board.boardUrl()), selector)
+                || matchesBoardIdentifier(board, parsed);
+    }
+
+    private static boolean matchesBoardIdentifier(ConnectedBoard board, String identifier) {
+        return equalsIgnoreCase(board.boardId(), identifier)
+                || equalsIgnoreCase(board.boardKey(), identifier)
+                || equalsIgnoreCase(TrelloBoardIds.parseStoredBoardUrl(board.boardUrl()), identifier);
     }
 
     private static boolean equalsIgnoreCase(String actual, String expected) {
@@ -147,6 +184,32 @@ record ConnectedBoardManifest(List<ConnectedBoard> boards) {
         return boards.stream()
                 .filter(board -> matchesWorkflow(board, workflowPath))
                 .toList();
+    }
+
+    /// The connected board that uses the workflow path, unless the Trello board id or short link selects
+    /// that same board.
+    Optional<ConnectedBoard> otherBoardUsingWorkflow(Path workflowPath, String boardIdOrShortLink) {
+        return findAllByWorkflow(workflowPath).stream()
+                .filter(board -> !matchesBoardIdentifier(board, boardIdOrShortLink))
+                .findAny();
+    }
+
+    /// The first generated workflow file name for the board that is free in the directory.
+    Path freeWorkflowPath(Path directory, String boardName, String blankFallback) {
+        int suffix = 1;
+        Path candidate = directory.resolve(WorkflowFileNames.generatedFileName(boardName, blankFallback, suffix));
+        while (workflowPathTaken(candidate)) {
+            suffix++;
+            candidate = directory.resolve(WorkflowFileNames.generatedFileName(boardName, blankFallback, suffix));
+        }
+        return candidate;
+    }
+
+    /// A path that a connected board references stays reserved while its file is missing. Taking it
+    /// would replace that board's connection.
+    boolean workflowPathTaken(Path workflowPath) {
+        return Files.exists(workflowPath.toAbsolutePath().normalize(), LinkOption.NOFOLLOW_LINKS)
+                || findByWorkflow(workflowPath).isPresent();
     }
 
     private static boolean matchesWorkflow(ConnectedBoard board, Path workflowPath) {

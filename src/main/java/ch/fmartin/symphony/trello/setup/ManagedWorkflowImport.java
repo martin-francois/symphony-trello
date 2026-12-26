@@ -244,20 +244,11 @@ final class ManagedWorkflowImport {
     /// instead of gaining a numbered copy.
     private static Path newDestination(
             Path original, Path configDir, String boardName, ConnectedBoardManifest manifest) {
-        return managed(original, configDir) ? original : destination(configDir, boardName, manifest);
-    }
-
-    /// A path that another connected board references stays reserved while its file is missing.
-    /// Taking it would replace that board's registration.
-    private static Path destination(Path configDir, String name, ConnectedBoardManifest manifest) {
-        int suffix = 1;
-        Path destination = configDir.resolve(WorkflowFileNames.generatedFileName(name, "board", suffix));
-        while (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)
-                || manifest.findByWorkflow(destination).isPresent()) {
-            suffix++;
-            destination = configDir.resolve(WorkflowFileNames.generatedFileName(name, "board", suffix));
-        }
-        return destination.toAbsolutePath().normalize();
+        return managed(original, configDir)
+                ? original
+                : manifest.freeWorkflowPath(configDir, boardName, "board")
+                        .toAbsolutePath()
+                        .normalize();
     }
 
     private static TrelloBoardSetup.BoardInfo lookupBoard(EffectiveConfig config) {

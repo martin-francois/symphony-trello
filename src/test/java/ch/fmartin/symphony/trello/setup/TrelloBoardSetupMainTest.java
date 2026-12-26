@@ -15,6 +15,7 @@ import static ch.fmartin.symphony.trello.testsupport.TestRepositoryUrls.HTTPS;
 import static ch.fmartin.symphony.trello.testsupport.TestWorkflows.CODEX_REASONING_EFFORT_KEY_LINE;
 import static ch.fmartin.symphony.trello.testsupport.WorkflowAssertions.assertThatWorkflow;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assumptions.abort;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -5481,6 +5482,202 @@ final class TrelloBoardSetupMainTest {
                             .normalize());
             assertThat(board.envPath()).isEqualTo(env.toAbsolutePath().normalize());
         });
+    }
+
+    @CsvSource({
+        "WORKFLOW.md,WORKFLOW.second-board.md,false",
+        "WORKFLOW.md,WORKFLOW.second-board.md,true",
+        "WORKFLOW.second-board.md,WORKFLOW.second-board-2.md,false",
+        "WORKFLOW.second-board.md,WORKFLOW.second-board-2.md,true"
+    })
+    @ParameterizedTest
+    void newBoardKeepsABoardConnectedWhileItsWorkflowIsMissing(
+            String missingWorkflow, String expectedWorkflow, boolean linkedSpelling) throws Exception {
+        // given
+        Path config = Files.createDirectories(tempDir.resolve("config"));
+        Path connectedDirectory = config;
+        if (linkedSpelling) {
+            connectedDirectory = tempDir.resolve("linked-config");
+            createSymbolicLinkOrSkip(connectedDirectory, config);
+        }
+        ConnectedBoard other = connectedBoard(connectedDirectory.resolve(missingWorkflow), 18082);
+        var repository = new ConnectedBoardRepository(config.resolve(ConnectedBoardManifest.FILE_NAME));
+        repository.save(new ConnectedBoardManifest(List.of(other)));
+        if (!"WORKFLOW.md".equals(missingWorkflow)) {
+            Files.writeString(config.resolve("WORKFLOW.md"), KEPT_WORKFLOW);
+        }
+
+        // when
+        CliRunResult result = runDefaultWorkflowSetup(config, "new-board");
+
+        // then
+        result.assertSuccess();
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId, ConnectedBoard::workflowPath)
+                .containsExactly(
+                        tuple(other.boardId(), other.workflowPath()),
+                        tuple("board-1", config.resolve(expectedWorkflow)));
+    }
+
+    @Test
+    void importBoardRefusesTheDefaultWorkflowOfABoardWhoseFileIsMissing() throws Exception {
+        // given
+        Path config = Files.createDirectories(tempDir.resolve("config"));
+        ConnectedBoard other = connectedBoard(config.resolve("WORKFLOW.md"), 18082);
+        var repository = new ConnectedBoardRepository(config.resolve(ConnectedBoardManifest.FILE_NAME));
+        repository.save(new ConnectedBoardManifest(List.of(other)));
+
+        // when
+        CliRunResult result = runDefaultWorkflowSetup(config, "import-board");
+
+        // then
+        result.assertFailure(SETUP_FAILURE)
+                .stderrContains(
+                        "setup_failed code=setup_workflow_exists",
+                        "Workflow path already belongs to the connected board \"Conflicting Trello Board\": "
+                                + other.workflowPath(),
+                        "Its workflow file is missing.",
+                        "--workflow PATH")
+                .stdoutDoesNotContain("Saving Trello credentials", "Troubleshooting report written");
+        assertThat(boardInfoLookups).hasValue(0);
+        assertThat(repository.loadForLifecycle().boards()).containsExactly(other);
+        assertThat(other.workflowPath()).doesNotExist();
+        assertThat(config.resolve(".env")).doesNotExist();
+    }
+
+    @Test
+    void importBoardRecreatesTheMissingDefaultWorkflowOfTheSameBoard() throws Exception {
+        // given
+        Path config = Files.createDirectories(tempDir.resolve("config"));
+        ConnectedBoard own = ConnectedBoardBuilder.from(connectedBoard(config.resolve("WORKFLOW.md"), 18082))
+                .withBoardId("board-1")
+                .withBoardKey("input")
+                .build();
+        var repository = new ConnectedBoardRepository(config.resolve(ConnectedBoardManifest.FILE_NAME));
+        repository.save(new ConnectedBoardManifest(List.of(own)));
+
+        // when
+        CliRunResult result = runDefaultWorkflowSetup(config, "import-board");
+
+        // then
+        result.assertSuccess().stdoutDoesNotContain("Replaced the connection");
+        assertThat(own.workflowPath()).content().contains("board_id: \"SYNTH001\"");
+    }
+
+    @CsvSource({"new-board,--workflow", "new-board,--force", "import-board,--workflow", "import-board,--force"})
+    @ParameterizedTest
+    void directSetupNamesTheBoardThatTheChosenWorkflowPathReplaces(String command, String option) throws Exception {
+        // given
+        Path config = Files.createDirectories(tempDir.resolve("config"));
+        ConnectedBoard other = connectedBoard(config.resolve("WORKFLOW.md"), 18082);
+        var repository = new ConnectedBoardRepository(config.resolve(ConnectedBoardManifest.FILE_NAME));
+        repository.save(new ConnectedBoardManifest(List.of(other)));
+
+        // when
+        CliRunResult result = "--force".equals(option)
+                ? runDefaultWorkflowSetup(config, command, option)
+                : runDefaultWorkflowSetup(
+                        config, command, option, other.workflowPath().toString());
+
+        // then
+        result.assertSuccess()
+                .stdoutContains("Replaced the connection of \"Conflicting Trello Board\" (" + other.boardUrl()
+                        + "), because the new connection uses its workflow path.");
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId)
+                .containsExactly("board-1");
+    }
+
+    @CsvSource({"new-board,false", "new-board,true", "import-board,false", "import-board,true"})
+    @ParameterizedTest
+    void directSetupAvoidsThePortOfABoardWhoseWorkflowIsMissing(String command, boolean replacesUnconnectedWorkflow)
+            throws Exception {
+        // given
+        ConnectedBoard other =
+                connectedBoard(tempDir.resolve("WORKFLOW.other.md"), TrelloBoardSetup.DEFAULT_SERVER_PORT);
+        Path manifest = tempDir.resolve(ConnectedBoardManifest.FILE_NAME);
+        var repository = new ConnectedBoardRepository(manifest);
+        repository.save(new ConnectedBoardManifest(List.of(other)));
+        Path workflow = tempDir.resolve("WORKFLOW.second.md");
+        if (replacesUnconnectedWorkflow) {
+            Files.writeString(workflow, workflowWithPort("SYNTH002", other.serverPort()));
+        }
+
+        // when
+        CliRunResult result =
+                runCliWithNoBusyPorts(manifestSetupCommand(command, workflow, tempDir.resolve(".env"), manifest)
+                        .build());
+
+        // then
+        result.assertSuccess();
+        Files.writeString(other.workflowPath(), workflowWithPort("SYNTH004", other.serverPort()));
+        var workflowConfig = new WorkflowConfigEditor();
+        int expectedPort = other.serverPort() + 1;
+        assertThat(workflowConfig.serverPort(other.workflowPath())).hasValue(other.serverPort());
+        assertThat(workflowConfig.serverPort(workflow)).hasValue(expectedPort);
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId, ConnectedBoard::serverPort)
+                .containsExactly(tuple(other.boardId(), other.serverPort()), tuple("board-1", expectedPort));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"new-board", "import-board"})
+    void directSetupReusesThePortOfTheConnectionThatItReplaces(String command) throws Exception {
+        // given
+        Path workflow = tempDir.resolve("WORKFLOW.replaced.md");
+        Path manifest = tempDir.resolve(ConnectedBoardManifest.FILE_NAME);
+        var repository = new ConnectedBoardRepository(manifest);
+        repository.save(
+                new ConnectedBoardManifest(List.of(connectedBoard(workflow, TrelloBoardSetup.DEFAULT_SERVER_PORT))));
+
+        // when
+        CliRunResult result =
+                runCliWithNoBusyPorts(manifestSetupCommand(command, workflow, tempDir.resolve(".env"), manifest)
+                        .build());
+
+        // then
+        result.assertSuccess();
+        assertThat(repository.loadForLifecycle().boards())
+                .extracting(ConnectedBoard::boardId, ConnectedBoard::serverPort)
+                .containsExactly(tuple("board-1", TrelloBoardSetup.DEFAULT_SERVER_PORT));
+    }
+
+    private static String workflowWithPort(String boardId, int serverPort) {
+        return """
+                ---
+                tracker:
+                  kind: trello
+                  board_id: "%s"
+                server:
+                  port: %d
+                ---
+                # Test workflow
+                """.formatted(boardId, serverPort);
+    }
+
+    private CliRunResult runDefaultWorkflowSetup(Path config, String command, String... options) {
+        var args = new ArrayList<>(List.of(
+                command,
+                "--endpoint",
+                endpoint(),
+                "--key",
+                "key",
+                "--token",
+                "token",
+                "--env",
+                config.resolve(".env").toString()));
+        args.addAll(
+                "new-board".equals(command)
+                        ? List.of("--name", "Second Board")
+                        : List.of(
+                                "--board",
+                                "https://trello.com/b/input/existing-board",
+                                "--active",
+                                "Queue for Codex",
+                                "--terminal",
+                                "Released"));
+        args.addAll(List.of(options));
+        return runCli(Map.of(CONFIG_DIR_PROPERTY, config.toString()), args.toArray(String[]::new));
     }
 
     @Test

@@ -80,24 +80,44 @@ final class TrelloBoardSetupService {
         return new ConnectedBoardRepository(manifestPath).lock();
     }
 
+    /// `import-board` picks no other name for its default workflow file, so a path that belongs to
+    /// another connected board stops the import like an existing file does.
+    void preflightDefaultImportWorkflow(TrelloBoardSetupMain.BoardSetupOptions options, String board) {
+        if (options.workflowPathExplicit || options.force) {
+            return;
+        }
+        connectedBoards(options.manifestPath(environment))
+                .otherBoardUsingWorkflow(options.workflowPath, TrelloBoardIds.parseImportBoardSelector(board))
+                .ifPresent(owner -> {
+                    throw new TrelloBoardSetupException(
+                            "setup_workflow_exists",
+                            "Workflow path already belongs to the connected board "
+                                    + DisplayNames.quotedName(owner.boardName()) + ": "
+                                    + options.workflowPath.toAbsolutePath().normalize()
+                                    + "\nIts workflow file is missing."
+                                    + " Re-run with --workflow PATH to use another path and keep that board connected.");
+                });
+    }
+
+    private static ConnectedBoardManifest connectedBoards(Path manifestPath) {
+        try {
+            return new ConnectedBoardRepository(manifestPath).loadForLifecycle();
+        } catch (IOException exception) {
+            throw manifestUnavailable(exception);
+        }
+    }
+
     void preflightRequestedServerPort(Integer requestedPort, Path workflowPath, boolean force, Path manifestPath) {
         if (requestedPort == null || requestedPort == 0) {
             return;
         }
 
-        ConnectedBoardManifest manifest;
-        try {
-            manifest = new ConnectedBoardRepository(manifestPath).loadForLifecycle();
-        } catch (IOException exception) {
-            throw manifestUnavailable(exception);
-        }
+        ConnectedBoardManifest manifest = connectedBoards(manifestPath);
         Optional<ConnectedBoard> replaceableBoard = force
                 ? manifest.selectWorkflow(workflowPath).filter(board -> board.serverPort() == requestedPort)
                 : Optional.empty();
-        boolean reservedByAnotherWorkflow = manifest.boards().stream()
-                .filter(board -> board.serverPort() == requestedPort)
-                .anyMatch(board -> !sameConnectedBoard(replaceableBoard, board));
-        if (reservedByAnotherWorkflow) {
+        ConnectedBoardManifest otherBoards = force ? manifest.withoutWorkflow(workflowPath) : manifest;
+        if (otherBoards.serverPorts().contains(requestedPort)) {
             throw new TrelloBoardSetupException(
                     "setup_server_port_conflict",
                     "--server-port %d is already reserved by another connected workflow.".formatted(requestedPort));
@@ -115,12 +135,6 @@ final class TrelloBoardSetupService {
             Path manifestPath, Optional<ConnectedBoard> replaceableBoard) {
         return replaceableBoard
                 .map(board -> canStopRunningWorker(manifestPath, board))
-                .orElse(false);
-    }
-
-    private static boolean sameConnectedBoard(Optional<ConnectedBoard> candidate, ConnectedBoard board) {
-        return candidate
-                .map(replaceable -> replaceable.boardId().equals(board.boardId()))
                 .orElse(false);
     }
 
@@ -224,6 +238,7 @@ final class TrelloBoardSetupService {
             workerManager.rotateLogsForReplacedBoards(
                     localWorkerPaths(manifestPath, board.workspaceRoot()), board, replacedBoards);
             boards.save(registration.manifest());
+            registration.printDisconnectedBoards(out);
         } catch (IOException exception) {
             throw SetupFailureCauses.setupFailure(
                     "setup_manifest_write_failed",
@@ -300,13 +315,8 @@ final class TrelloBoardSetupService {
             configured = setup.withCodexModelOverrides(
                     setup.resolvedCodexModelSelectionDefaults(), options.codexModel(), options.codexReasoningEffort());
         }
-        try {
-            ConnectedBoardManifest manifest =
-                    new ConnectedBoardRepository(options.manifestPath(environment)).loadForLifecycle();
-            return configured.withReplacedConnection(manifest, options.workflowPath, options.force);
-        } catch (IOException exception) {
-            throw manifestUnavailable(exception);
-        }
+        return configured.withConnectedBoards(
+                connectedBoards(options.manifestPath(environment)), options.workflowPath, options.force);
     }
 
     private static void printWorkspaces(PrintStream out, List<TrelloBoardSetup.WorkspaceInfo> workspaces) {
