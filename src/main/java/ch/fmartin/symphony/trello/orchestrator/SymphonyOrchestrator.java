@@ -12,6 +12,7 @@ import ch.fmartin.symphony.trello.agent.CardHandoffMove;
 import ch.fmartin.symphony.trello.agent.CodexUsageWorkpadSection;
 import ch.fmartin.symphony.trello.agent.TrelloHandoffToolHandler;
 import ch.fmartin.symphony.trello.config.ConfigDefaults;
+import ch.fmartin.symphony.trello.config.ConfigException;
 import ch.fmartin.symphony.trello.config.ConfigResolver;
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.config.StateNames;
@@ -19,11 +20,13 @@ import ch.fmartin.symphony.trello.domain.Card;
 import ch.fmartin.symphony.trello.process.RuntimeProcessShutdown;
 import ch.fmartin.symphony.trello.prompt.PromptRenderer;
 import ch.fmartin.symphony.trello.setup.ConnectedWorkflowResolver;
+import ch.fmartin.symphony.trello.setup.TrelloBoardSetupException;
 import ch.fmartin.symphony.trello.time.ApplicationClock;
 import ch.fmartin.symphony.trello.tracker.CardLookupResult;
 import ch.fmartin.symphony.trello.tracker.TrackerClient;
 import ch.fmartin.symphony.trello.tracker.TrackerTarget;
 import ch.fmartin.symphony.trello.tracker.TrelloClient;
+import ch.fmartin.symphony.trello.tracker.TrelloException;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import ch.fmartin.symphony.trello.workflow.WorkflowException;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
@@ -158,6 +161,9 @@ public class SymphonyOrchestrator {
     private final AtomicBoolean workflowReloadRequested = new AtomicBoolean();
     private WorkflowProcessLock workflowProcessLock;
     private DispatchPause dispatchPause;
+    /// Set when a dispatch block is logged and cleared by the next tick, so the retries that fire
+    /// between two ticks do not repeat the same multi-line failure.
+    private boolean dispatchBlockReported;
 
     /// Runs inside TickSchedule.finishTickAndScheduleNext between refresh consumption and the next
     /// schedule, the boundary where the interval schedule must not overwrite a concurrent refresh.
@@ -435,14 +441,19 @@ public class SymphonyOrchestrator {
             }
             try {
                 tickSchedule.consumeRefreshRequest();
+                dispatchBlockReported = false;
                 reloadIfChanged();
                 retryPendingUsageWorkpadCleanup(false);
                 reconcilePendingWorkspaceRelease();
                 reconcilePendingHandoffCleanup();
                 reconcileRunningCards();
                 dispatchCandidates();
-            } catch (RuntimeException e) {
+            } catch (ConfigException | TrelloException e) {
                 LOG.errorf("tick outcome=skipped reason=%s", e.getMessage());
+            } catch (RuntimeException e) {
+                // Not an expected configuration or Trello failure, so its message alone, which may
+                // be missing, does not locate the defect.
+                LOG.error("tick outcome=failed", e);
             } finally {
                 Duration delay = pollInterval.nextDelay(config.polling().interval(), tracker.drainRateLimitPressure());
                 tickSchedule.finishTickAndScheduleNext(delay);
@@ -865,10 +876,18 @@ public class SymphonyOrchestrator {
                 .toList();
         Set<String> releasedCards = releaseIdleInProgressOverflow(candidates);
         DispatchBudget budget = DispatchBudget.from(config, running.values());
-        for (Card card : candidates) {
-            if (releasedCards.contains(card.id())) {
-                continue;
-            }
+        List<Card> eligible = candidates.stream()
+                .filter(card -> !releasedCards.contains(card.id()))
+                .toList();
+        if (eligible.stream().noneMatch(card -> canDispatch(card, budget))) {
+            return;
+        }
+        // Every session this tick starts shares one resolution of the connected boards.
+        protectedLaunchConfig().ifPresent(launchConfig -> dispatchEligible(eligible, budget, launchConfig));
+    }
+
+    private void dispatchEligible(List<Card> eligible, DispatchBudget budget, EffectiveConfig launchConfig) {
+        for (Card card : eligible) {
             if (!budget.hasAnySlot()) {
                 break;
             }
@@ -877,8 +896,23 @@ public class SymphonyOrchestrator {
             }
 
             refreshForDispatch(card, budget)
-                    .flatMap(refreshed -> dispatch(refreshed, null))
+                    .flatMap(refreshed -> dispatch(refreshed, null, launchConfig))
                     .ifPresent(budget::reserve);
+        }
+    }
+
+    /// The current config with every connected board's credential sources resolved now. Empty when
+    /// a board cannot be resolved: that blocks new sessions, not the running ones, until the
+    /// operator repairs or disconnects the board. Any other failure is a defect and propagates.
+    private Optional<EffectiveConfig> protectedLaunchConfig() {
+        try {
+            return Optional.of(connectedWorkflows.protectSession(config));
+        } catch (TrelloBoardSetupException e) {
+            if (!dispatchBlockReported) {
+                dispatchBlockReported = true;
+                LOG.errorf("outcome=dispatch_blocked reason=%s", e.getMessage());
+            }
+            return Optional.empty();
         }
     }
 
@@ -887,19 +921,8 @@ public class SymphonyOrchestrator {
                 && Objects.equals(dispatchPause.command(), config.codex().command());
     }
 
-    private Optional<Card> dispatch(Card card, Integer attempt) {
+    private Optional<Card> dispatch(Card card, Integer attempt, EffectiveConfig launchConfig) {
         if (handoffCleanupBacklogFull()) {
-            return Optional.empty();
-        }
-        EffectiveConfig launchConfig;
-        try {
-            launchConfig = connectedWorkflows.protectSession(config);
-        } catch (RuntimeException e) {
-            // Fail closed: a board whose credentials cannot be protected blocks new sessions, not
-            // the running ones. The next tick retries.
-            LOG.errorf(
-                    "card_id=%s card_identifier=%s outcome=dispatch_blocked reason=%s",
-                    card.id(), card.identifier(), e.getMessage());
             return Optional.empty();
         }
         RuntimeCardKey launchKey = runtimeKey(launchConfig, card.id());
@@ -1887,7 +1910,8 @@ public class SymphonyOrchestrator {
         boolean workerStarted = false;
         try {
             workerStarted = refreshForDispatch(probeCard)
-                    .flatMap(refreshed -> dispatch(refreshed, null))
+                    .flatMap(refreshed ->
+                            protectedLaunchConfig().flatMap(launchConfig -> dispatch(refreshed, null, launchConfig)))
                     .isPresent();
         } finally {
             if (!workerStarted) {
@@ -2093,7 +2117,14 @@ public class SymphonyOrchestrator {
             if (!tickSchedule.isStarted()) {
                 return;
             }
-            handleRetryTimer(cardKey, generation);
+            try {
+                handleRetryTimer(cardKey, generation);
+            } catch (RuntimeException e) {
+                // The scheduler discards what a timer task throws, so without this log the defect
+                // leaves no trace.
+                LOG.errorf(e, "card_id=%s retry outcome=failed", cardKey.cardId());
+                throw e;
+            }
         });
     }
 
@@ -2188,9 +2219,9 @@ public class SymphonyOrchestrator {
                             false);
                 } else {
                     removeClaim(cardKey);
-                    recheckWorkerStarted = refreshForDispatch(card)
-                            .flatMap(promptCard -> dispatch(promptCard, retry.attempt()))
-                            .isPresent();
+                    recheckWorkerStarted = protectedLaunchConfig()
+                            .map(launchConfig -> dispatchRetry(card, retry, launchConfig))
+                            .orElseGet(() -> keepBlockedRetry(card, retry));
                 }
             }
         } finally {
@@ -2207,6 +2238,26 @@ public class SymphonyOrchestrator {
                 }
             }
         }
+    }
+
+    private boolean dispatchRetry(Card card, RetryEntry retry, EffectiveConfig launchConfig) {
+        return refreshForDispatch(card)
+                .flatMap(promptCard -> dispatch(promptCard, retry.attempt(), launchConfig))
+                .isPresent();
+    }
+
+    /// Queues the retry again with the attempt it had, because no session used that attempt up.
+    ///
+    /// @return false, because no worker started
+    private boolean keepBlockedRetry(Card card, RetryEntry retry) {
+        scheduleRetry(
+                card.id(),
+                retry.attempt(),
+                card.identifier(),
+                card.cardUrl(),
+                "connected board credentials could not be resolved",
+                false);
+        return false;
     }
 
     private void retireUsageProbeWithoutResult(UsageWorkpadTarget workpadTarget) {

@@ -247,14 +247,24 @@ Restricted worker turns select a protected named Codex permission profile on bot
 requests. They do not send legacy sandbox fields that override that profile. Protected paths
 include config and the actual credential sources of every board in the manifest, including custom
 files and environment references. One shared helper resolves those sources for worker and external
-profiles. The worker resolves them at start and again from the current manifest right before each
-agent session, so a board connected while the worker runs is denied to the next session without a
-restart or a manifest watcher. When a board cannot be resolved, start fails, and a running worker
-refuses new sessions until a later launch resolves it; sessions already running keep the profile
-they started with, and the failure names the unresolvable board and its workflow path so the
-operator can repair or disconnect it from a trusted terminal. Resolving only on workflow reload was
+profiles. The worker resolves them at start and again from the current manifest before it starts
+agent sessions, so a board connected while the worker runs is denied to later sessions without a
+restart or a manifest watcher. All sessions of one poll tick share one resolution, made when the
+first card is ready to dispatch. A board connected during that tick is denied from the next one.
+Resolving again for every card was rejected: it repeated the same file reads, and one unresolvable
+board logged the same failure for every waiting card on every tick. A retry or usage-limit probe
+that fires between ticks resolves the boards itself, because reusing the last tick's result could
+miss a board connected a whole poll interval earlier. When a board cannot be resolved, start fails,
+and a running worker refuses new sessions until a later resolution succeeds; sessions already
+running keep the profile they started with, and the failure names the unresolvable board and its
+workflow path so the operator can repair or disconnect it from a trusted terminal. The worker logs
+that failure once until the next tick. A blocked retry goes back to the queue with the same attempt
+number, because no session used the attempt, and waits that attempt's backoff again. Its status
+entry carries a fixed reason instead of the failure, which names another board's files. Only the
+setup exception that reports an unresolvable board blocks dispatch this way; any other exception is
+a defect and is logged with its stack trace. Resolving only on workflow reload was
 rejected because the reload watcher sees only the worker's own workflow file and a reload failure
-keeps the last valid configuration. Watching the manifest was rejected because a per-launch read of
+keeps the last valid configuration. Watching the manifest was rejected because a per-tick read of
 a few small files gives the same guarantee with no second watcher or reload path. Protecting only
 the selected board was rejected
 because the worker's Codex child could still read another board's dotenv file or `file:` secret

@@ -1107,12 +1107,15 @@ protected paths. Child environments MUST remove every connected board's credenti
 aliases containing the worker's own resolved key or token, and shell startup injection variables,
 and the Codex launch MUST use a non-login shell so profile files cannot export removed variables
 again. A worker MUST resolve every connected board's credential sources at start and again before
-each agent session, so a board connected after the worker started is denied to the next session
-without a restart. When another connected board cannot be resolved, the worker MUST fail at start
-and MUST NOT start new sessions until a later session start resolves it; sessions already running
-keep the profile they started with, and an ordinary workflow reload failure keeps the last valid
-configuration. The failure MUST name the unresolvable board and its workflow path; the operator
-repairs or disconnects that board from a trusted terminal. Explicit `danger-full-access` remains
+it starts agent sessions, so a board connected after the worker started is denied to later sessions
+without a restart. The sessions one poll tick starts share one resolution; a retry or usage-limit
+probe that starts a session between ticks resolves the sources itself. When another connected board
+cannot be resolved, the worker MUST fail at start and MUST NOT start new sessions until a later tick,
+retry or probe resolves it; sessions already running keep the profile they started with, and an
+ordinary workflow reload failure keeps the last valid configuration. A blocked retry MUST stay queued
+with its attempt number and that attempt's backoff. The failure MUST name the unresolvable board and
+its workflow path, and the worker MUST log it at most once per poll tick; the operator repairs or
+disconnects that board from a trusted terminal. Explicit `danger-full-access` remains
 supported and permits credential reads and configuration writes. Hooks and custom launcher programs
 remain operator-trusted code; a custom launcher's dependencies outside the installation require
 operator protection. Named-profile support and acknowledgement are required before a restricted turn.
@@ -4354,6 +4357,10 @@ that a second formatting pass leaves the source unchanged.
 - `RuntimeProcessShutdownTest` verifies bounded no-exit failure and interruption preservation.
   `LocalAgentRunnerTest` verifies that unconfirmed app-server shutdown prevents `after_run` from
   starting in the retained workspace.
+- An unresolvable connected board blocks new sessions without stopping the worker. A tick with several
+  dispatchable cards resolves the connected boards once and logs the block once, the tick after the
+  repair starts the cards, and a blocked retry keeps its attempt number and backoff. A failure other
+  than an unresolvable board is logged with its stack trace
 
 ### 17.5 Coding-Agent App-Server Client
 

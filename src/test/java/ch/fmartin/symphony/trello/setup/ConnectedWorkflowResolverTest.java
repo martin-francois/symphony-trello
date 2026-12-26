@@ -168,6 +168,29 @@ final class ConnectedWorkflowResolverTest {
     }
 
     @Test
+    void sessionFindsTheWorkersOwnBoardTheSameWayAsTheLoad() throws Exception {
+        // given
+        Path configDir = Files.createDirectory(temporary.resolve("config"));
+        Path managed = configDir.resolve("WORKFLOW.queue.md");
+        Path env = temporary.resolve("credentials.env");
+        var repository = new ConnectedBoardRepository(configDir.resolve(ConnectedBoardManifest.FILE_NAME));
+        repository.save(new ConnectedBoardManifest(List.of(board("board-1", managed, env, null))));
+        var resolver = new ConnectedWorkflowResolver(Map.of("SYMPHONY_TRELLO_CONFIG_DIR", configDir.toString()));
+        var configResolver = new ConfigResolver(name -> Optional.empty());
+        var loaded = resolver.resolveRuntime(definition(managed), configResolver);
+        // The running workflow is now only the source of another managed copy.
+        repository.save(new ConnectedBoardManifest(
+                List.of(board("board-1", configDir.resolve("WORKFLOW.copy.md"), env, managed))));
+
+        // when
+        Throwable loadFailure = catchThrowable(() -> resolver.resolveRuntime(definition(managed), configResolver));
+        Throwable sessionFailure = catchThrowable(() -> resolver.protectSession(loaded));
+
+        // then
+        assertThat(sessionFailure).isInstanceOf(TrelloBoardSetupException.class).hasMessage(loadFailure.getMessage());
+    }
+
+    @Test
     void sourceAliasSelectsManagedMetadataEvenWhenNeitherFileExists() {
         // given
         Path managed = temporary.resolve("config/WORKFLOW.queue.md");
