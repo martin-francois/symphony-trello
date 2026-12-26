@@ -7,33 +7,25 @@ import java.nio.file.Path;
 final class PrivateContextScriptFixture {
     private PrivateContextScriptFixture() {}
 
+    /// Accepts only arguments that BetterLeaks 2 takes, and none that contact providers.
     static Path installFakeBetterLeaks(Path directory) throws Exception {
-        return installFakeBetterLeaks(directory, 2);
-    }
-
-    /// Accepts only the arguments the real major version takes, and on 2 none that contact providers.
-    static Path installFakeBetterLeaks(Path directory, int majorVersion) throws Exception {
         Path command = directory.resolve("betterleaks");
         writeExecutable(command, """
                 #!/usr/bin/env bash
                 set -euo pipefail
 
-                major_version=%d
                 if [ "$*" = "stdin --help" ]; then
-                  if [ "$major_version" = 1 ]; then echo "-v, --verbose"; else echo "-a, --analyze"; fi
+                  echo "-a, --analyze"
                   exit 0
                 fi
-                case "$major_version: $* " in
-                  "1: "*" -v "*) ;;
-                  "2: "*" --validate=false --analyze=false "*) ;;
-                  *)
-                    printf 'fake betterleaks: unexpected arguments for version %%s\\n' "$major_version"
+                case " $* " in
+                  " dir "* | *" -v "*)
+                    printf 'fake betterleaks: unsupported arguments\\n'
                     exit 1
                     ;;
-                esac
-                case "$major_version: $* " in
-                  "1: fs "* | "1: "*" --validate"* | "2: dir "* | "2: "*" -v "*)
-                    printf 'fake betterleaks: unsupported arguments for version %%s\\n' "$major_version"
+                  *" --validate=false --analyze=false "*) ;;
+                  *)
+                    printf 'fake betterleaks: arguments allow provider checks\\n'
                     exit 1
                     ;;
                 esac
@@ -55,7 +47,7 @@ final class PrivateContextScriptFixture {
                       log_opts="${1#*=}"
                       shift
                       ;;
-                    stdin|dir|fs|git)
+                    stdin|fs|git)
                       mode="$1"
                       shift
                       ;;
@@ -80,7 +72,7 @@ final class PrivateContextScriptFixture {
                   stdin)
                     cat > "$scan_file"
                     ;;
-                  dir|fs)
+                  fs)
                     find "${paths[@]}" -type f -print0 | while IFS= read -r -d '' file; do
                       grep -Ih . "$file" || true
                     done > "$scan_file"
@@ -108,7 +100,7 @@ final class PrivateContextScriptFixture {
                   status=1
                 fi
                 exit "$status"
-                """.formatted(majorVersion));
+                """);
         return command;
     }
 
