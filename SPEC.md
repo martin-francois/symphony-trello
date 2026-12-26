@@ -4578,6 +4578,9 @@ that a second formatting pass leaves the source unchanged.
   with preserved config or workspace roots, including resolved directory aliases. Before deleting
   state, cleanup MUST recheck any config and workspaces still present after their individual prompts;
   selecting a cleanup flag MUST NOT override a declined confirmation.
+  Uninstall MUST stop a live helper of the selected configuration even when the recorded and selected
+  config or state paths are different spellings of the same directory, such as a trailing separator,
+  a `..` segment or a link. It MUST leave helpers of other configurations running.
   Retained helper state after uninstall MUST permit reinstallation without the old launcher when
   no recorded helper PID is live. Without that launcher, a live recorded PID MUST stop installation
   before code replacement and produce recovery guidance. Installer process tests cover both paths.

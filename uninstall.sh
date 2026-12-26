@@ -1632,46 +1632,80 @@ stop_managed_processes() {
   done
 }
 
-process_has_arg() {
-  local pid="$1" expected="$2" arg command_line inspected=false
+# Reads CARD_HELPER_ROOT and CARD_HELPER_CONFIG from the arguments the helper was started with:
+# java -Dsymphony.trello.card_helper_root=ROOT MAIN_CLASS CONFIG ROOT
+# Returns 1 when another program runs and 2 when its arguments cannot be read.
+read_card_helper_arguments() {
+  local pid="$1" arg command_line inspected=false after_main=false
+  local marker="-Dsymphony.trello.card_helper_root="
+  local main="ch.fmartin.symphony.trello.setup.CardHelperMain"
+  CARD_HELPER_ROOT=""
+  CARD_HELPER_CONFIG=""
   if [[ -r "/proc/$pid/cmdline" ]]; then
     while IFS= read -r -d '' arg; do
       inspected=true
-      [[ "$arg" == "$expected" ]] && return 0
+      if [[ "$after_main" == true ]]; then
+        CARD_HELPER_CONFIG="$arg"
+        break
+      fi
+      case "$arg" in
+      "$marker"*) CARD_HELPER_ROOT="${arg#"$marker"}" ;;
+      "$main") after_main=true ;;
+      esac
     done <"/proc/$pid/cmdline"
     [[ "$inspected" == true ]] || return 2
-    return 1
+  else
+    command_line="$(ps -ww -p "$pid" -o command= 2>/dev/null || true)"
+    [[ -n "${command_line//[[:space:]]/}" ]] || return 2
+    # ps joins arguments with spaces, so the fixed order delimits paths that contain spaces.
+    if [[ "$command_line" == *"$marker"*" $main "* ]]; then
+      CARD_HELPER_ROOT="${command_line#*"$marker"}"
+      CARD_HELPER_ROOT="${CARD_HELPER_ROOT%%" $main "*}"
+      CARD_HELPER_CONFIG="${command_line#*" $main "}"
+      CARD_HELPER_CONFIG="${CARD_HELPER_CONFIG%" $CARD_HELPER_ROOT"}"
+    fi
   fi
-  command_line="$(ps -p "$pid" -o command= 2>/dev/null || true)"
-  [[ -n "${command_line//[[:space:]]/}" ]] || return 2
-  command_line_has_arg "$command_line" "$expected"
+  [[ -n "$CARD_HELPER_ROOT" && -n "$CARD_HELPER_CONFIG" ]]
+}
+
+# Java resolves ".." in the text of a path before it follows links, so "link/../config" is the
+# config directory beside the link and not the one beside the link's target.
+java_physical_path() {
+  local path
+  path="$(normalize_path "$1")"
+  (cd -P "$path" 2>/dev/null && pwd -P) || canonicalize_existing_or_future_path "$path"
+}
+
+same_directory() {
+  [[ "$(java_physical_path "$1")" == "$(java_physical_path "$2")" ]]
 }
 
 stop_card_helper() {
   local ready root pid inspection_status
-  for ready in "$STATE_HOME"/card-helper/*/ready.json; do
+  for ready in "$(normalize_path "$STATE_HOME")"/card-helper/*/ready.json; do
     [[ -f "$ready" && ! -L "$ready" ]] || continue
     root="${ready%/ready.json}"
     [[ ! -L "$root" ]] || continue
     pid="$(head -c 1024 "$ready" | sed -nE 's/.*"pid"[ ]*:[ ]*([0-9]+).*/\1/p')"
     [[ "$pid" =~ ^[1-9][0-9]*$ ]] || continue
     kill -0 "$pid" >/dev/null 2>&1 || continue
-    if process_has_arg "$pid" "-Dsymphony.trello.card_helper_root=$root" &&
-      process_has_arg "$pid" "ch.fmartin.symphony.trello.setup.CardHelperMain" &&
-      process_has_arg "$pid" "$CONFIG_DIR"; then
-      if [[ "$DRY_RUN" == true ]]; then
-        print_status "WOULD STOP" "  trusted card helper pid=$pid"
-      else
-        print_status STOP "  trusted card helper pid=$pid"
-        kill "$pid" >/dev/null 2>&1 || true
-        wait_for_exit "$pid"
-      fi
+    inspection_status=0
+    read_card_helper_arguments "$pid" || inspection_status=$?
+    if [[ "$inspection_status" -eq 2 ]] && kill -0 "$pid" >/dev/null 2>&1; then
+      echo "cannot verify card helper: inspect the recorded process from a trusted terminal before retrying uninstall" >&2
+      exit 2
+    fi
+    [[ "$inspection_status" -eq 0 ]] || continue
+    # The helper records normalized paths, but the uninstaller may select them by another spelling.
+    if ! same_directory "$CARD_HELPER_ROOT" "$root" || ! same_directory "$CARD_HELPER_CONFIG" "$CONFIG_DIR"; then
+      continue
+    fi
+    if [[ "$DRY_RUN" == true ]]; then
+      print_status "WOULD STOP" "  trusted card helper pid=$pid"
     else
-      inspection_status=$?
-      if [[ "$inspection_status" -eq 2 ]] && kill -0 "$pid" >/dev/null 2>&1; then
-        echo "cannot verify card helper: inspect the recorded process from a trusted terminal before retrying uninstall" >&2
-        exit 2
-      fi
+      print_status STOP "  trusted card helper pid=$pid"
+      kill "$pid" >/dev/null 2>&1 || true
+      wait_for_exit "$pid"
     fi
   done
 }

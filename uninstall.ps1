@@ -798,6 +798,18 @@ function Get-WorkerLabel {
   return $PidFileBaseName
 }
 
+# The helper starts as: java -Dsymphony.trello.card_helper_root=ROOT MAIN_CLASS CONFIG ROOT
+# Arguments with spaces are quoted as a whole.
+$CardHelperArgumentsPattern = '(?:^|\s)(?:"-Dsymphony\.trello\.card_helper_root=(?<root>[^"]+)"|-Dsymphony\.trello\.card_helper_root=(?<root>\S+))' +
+  '\s+ch\.fmartin\.symphony\.trello\.setup\.CardHelperMain\s+(?:"(?<config>[^"]+)"|(?<config>\S+))(?:\s|$)'
+
+function Test-SameDirectory([string]$First, [string]$Second) {
+  # Equal spellings need no link lookup, which can fail on cloud-synchronized directories.
+  if ((Test-SameOrInsidePath $First $Second) -and (Test-SameOrInsidePath $Second $First)) { return $true }
+  return [string]::Equals(
+    (Get-ResolvedCleanupPath $First), (Get-ResolvedCleanupPath $Second), [System.StringComparison]::OrdinalIgnoreCase)
+}
+
 function Stop-CardHelper {
   $helperHome = Join-Path $StateHome "card-helper"
   foreach ($directory in @(Get-ChildItem -LiteralPath $helperHome -Directory -ErrorAction SilentlyContinue)) {
@@ -821,10 +833,12 @@ function Stop-CardHelper {
       }
       continue
     }
-    $marker = "-Dsymphony.trello.card_helper_root=$($directory.FullName)"
-    if (-not (Test-CommandLineArgument $process.CommandLine $marker) -or
-        -not (Test-CommandLineArgument $process.CommandLine "ch.fmartin.symphony.trello.setup.CardHelperMain") -or
-        -not (Test-CommandLineArgument $process.CommandLine $ConfigDir)) { continue }
+    # The helper records normalized paths, but the uninstaller may select them by another spelling.
+    if ($process.CommandLine -notmatch $CardHelperArgumentsPattern) { continue }
+    $recordedRoot = $Matches["root"]
+    $recordedConfig = $Matches["config"]
+    if (-not (Test-SameDirectory $recordedRoot $directory.FullName) -or
+        -not (Test-SameDirectory $recordedConfig $ConfigDir)) { continue }
     if ($DryRun) {
       Write-Status "WOULD STOP" "  trusted card helper pid=$helperPid"
     } else {
