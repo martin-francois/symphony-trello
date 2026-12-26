@@ -8,7 +8,7 @@ not enough, and you want a clear board that shows what Codex should do, what is 
 ready for review.
 
 <!-- readme-demo-video -->
-https://github.com/user-attachments/assets/10bb87aa-fd3b-484f-b801-9c25c7202d28
+https://github.com/user-attachments/assets/1b6c8486-83be-4770-bdd7-8913f4733f3c
 
 Use it when you want to:
 
