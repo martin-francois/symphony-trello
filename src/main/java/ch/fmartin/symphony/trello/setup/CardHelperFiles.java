@@ -109,6 +109,19 @@ record CardHelperFiles(Path root) {
         }
     }
 
+    /// A helper takes this lock before it publishes readiness and the operating system releases it
+    /// when the helper ends, so a free lock proves that no helper runs for this installation.
+    boolean helperHoldsLock() throws IOException {
+        try (var channel = FileChannel.open(processLock(), StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+                var lock = channel.tryLock()) {
+            return lock == null;
+        } catch (NoSuchFileException neverStarted) {
+            return false;
+        } catch (OverlappingFileLockException heldByThisProcess) {
+            return true;
+        }
+    }
+
     Path request(UUID id) {
         return requests().resolve(id + REQUEST_SUFFIX);
     }

@@ -205,9 +205,18 @@ for immediate readiness removal and log deletion.
 Windows process identification queries the native command line through CIM and parses it with
 `CommandLineToArgvW`. Both worker and helper ownership checks use those argument boundaries;
 missing or failed inspection never authorizes signalling a process. JDK process information alone
-does not supply arguments on Windows. A live recorded PID whose arguments cannot be inspected
-fails helper start, stop and status. Shutdown cannot report success and authorize an installer
-update while the old helper's identity remains unknown. Worker ownership checks also distinguish
+does not supply arguments on Windows. When the arguments of a live recorded PID cannot be inspected,
+the helper's process lock decides. The helper takes this lock before it publishes readiness, and the
+operating system releases it when the helper ends. A free lock therefore proves that the record is
+stale, for example because another user's process reused the PID. Start then replaces the record, and
+stop and status report a stopped helper. Start and stop delete such a record while they hold the lock,
+so start cannot mistake it for the readiness of the helper it launches. A held lock proves that a
+helper is still running. Start then reports it as already running, status reports it as running, and
+stop fails without signalling, because shutdown must not report success and authorize an installer
+update while the old helper runs. Failing all three commands regardless of the lock was rejected
+because a reused PID then blocked them until someone deleted the record by hand. Treating every
+uninspectable PID as stale was rejected because one failed Windows process query would make stop
+report a live helper as stopped. Worker ownership checks also distinguish
 unavailable inspection from a known foreign process. A live worker with unavailable arguments
 fails lifecycle operations and retains its PID record and connection for recovery.
 

@@ -2,6 +2,12 @@ package ch.fmartin.symphony.trello.setup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import ch.fmartin.symphony.trello.CliExitCodes;
 import ch.fmartin.symphony.trello.process.PlatformEnvironment;
@@ -226,6 +232,46 @@ final class CardHelperProcessTest {
                 assertThat(config).doesNotExist();
             } finally {
                 Files.move(movedConfig, config);
+                manager.stop(paths, out);
+            }
+        }
+    }
+
+    @Test
+    void failedCommandInspectionNeitherDuplicatesNorSignalsTheLiveHelper() throws Exception {
+        // given
+        Path config = Files.createDirectory(temporary.resolve("config"));
+        var paths =
+                new LocalWorkerPaths(temporary, config, temporary.resolve("workspaces"), temporary.resolve("state"));
+        Path ready = CardHelperFiles.from(paths).ready();
+        ManagedProcessPlatform platform = spy(
+                PlatformEnvironment.current().windows()
+                        ? new WindowsManagedProcessPlatform()
+                        : new PosixManagedProcessPlatform());
+        doReturn(Optional.empty()).when(platform).commandArguments(anyLong());
+        var uninspecting = new CardHelperManager(platform);
+        var manager = new CardHelperManager();
+        try (var bytes = new ByteArrayOutputStream();
+                var out = new PrintStream(bytes, false, StandardCharsets.UTF_8)) {
+            manager.start(paths, out);
+            try {
+                byte[] published = Files.readAllBytes(ready);
+                bytes.reset();
+
+                // when
+                uninspecting.start(paths, out);
+                uninspecting.status(paths, out);
+                Throwable stop = catchThrowable(() -> uninspecting.stop(paths, out));
+
+                // then
+                assertThat(bytes.toString(StandardCharsets.UTF_8))
+                        .containsSubsequence("Card helper is already running.", "Card helper is running.")
+                        .doesNotContain("Stopped", "Started");
+                assertThat(stop).isInstanceOf(IOException.class).hasMessageContaining("cannot verify card helper");
+                assertThat(ready).hasBinaryContent(published);
+                verify(platform, never()).start(any(), any(), any(), any(), any());
+                verify(platform, never()).stop(anyLong(), any(), any());
+            } finally {
                 manager.stop(paths, out);
             }
         }
