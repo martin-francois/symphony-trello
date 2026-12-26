@@ -33,6 +33,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -70,9 +71,13 @@ final class LocalFinalResponseTest {
             successfulAnswer(listener, WORKER, RESPONSE);
             return AgentRunResult.ok();
         });
-        var workspaces = new WorkspaceManager(new HookRunner());
+        var workspaces = new WorkspaceManager(new HookRunner(UnaryOperator.identity()));
         var runner = new LocalAgentRunner(
-                workspaces, new HookRunner(), codex, mock(TrackerClient.class), new PromptRenderer());
+                workspaces,
+                new HookRunner(UnaryOperator.identity()),
+                codex,
+                mock(TrackerClient.class),
+                new PromptRenderer());
 
         // when
         AgentRunResult result =
@@ -732,7 +737,7 @@ final class LocalFinalResponseTest {
         EffectiveConfig config = config();
         Card card = TestCards.card("card-1", FinalResponseStore.DIRECTORY, "In Progress");
         complete(store, new AgentRunner.AgentRunRequest(card, null, "Task", config, WORKER, event -> {}), RESPONSE);
-        var workspaces = new WorkspaceManager(new HookRunner());
+        var workspaces = new WorkspaceManager(new HookRunner(UnaryOperator.identity()));
 
         // when
         var workspace = workspaces.createForCard(card.identifier(), config);

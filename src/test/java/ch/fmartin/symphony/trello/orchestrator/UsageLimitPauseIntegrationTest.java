@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
@@ -75,9 +76,10 @@ final class UsageLimitPauseIntegrationTest {
         var tracker = new LocalTracker(List.of(first, second));
         tracker.setPreparedCard(inProgress(first));
         var json = new JsonMapper();
-        var workspaces = new WorkspaceManager(new HookRunner());
+        var workspaces = new WorkspaceManager(new HookRunner(UnaryOperator.identity()));
         var codex = new CodexAppServerClient(json, new TrelloHandoffToolHandler(json, new TrelloClient(json)));
-        var runner = new LocalAgentRunner(workspaces, new HookRunner(), codex, tracker, new PromptRenderer());
+        var runner = new LocalAgentRunner(
+                workspaces, new HookRunner(UnaryOperator.identity()), codex, tracker, new PromptRenderer());
         var orchestrator = new SymphonyOrchestrator(
                 new WorkflowLoader(),
                 new ConfigResolver(),

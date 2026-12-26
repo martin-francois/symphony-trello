@@ -1115,7 +1115,10 @@ probe that starts a session between ticks resolves the sources itself. When anot
 cannot be resolved, the worker MUST fail at start and MUST NOT start new sessions until a later tick,
 retry or probe resolves it; sessions already running keep the profile they started with, and an
 ordinary workflow reload failure keeps the last valid configuration. A blocked retry MUST stay queued
-with its attempt number and that attempt's backoff. The failure MUST name the unresolvable board and
+with its attempt number and that attempt's backoff. Each hook run MUST remove the credential source
+variables and value copies of every board connected when the hook runs, `before_remove` included. A
+board or manifest that cannot be resolved at that point MUST be logged and MUST NOT stop the hook or
+workspace cleanup; the variables known from the hook's configuration are still removed. The failure MUST name the unresolvable board and
 its workflow path, and the worker MUST log it at most once per poll tick; the operator repairs or
 disconnects that board from a trusted terminal. Explicit `danger-full-access` remains
 supported and permits credential reads and configuration writes. Hooks and custom launcher programs
@@ -4234,6 +4237,8 @@ that a second formatting pass leaves the source unchanged.
 - `before_run` hook runs before each attempt and failure/timeouts abort the current attempt
 - `after_run` hook runs after each attempt and failure/timeouts are logged and ignored
 - `before_remove` hook runs on cleanup and failures/timeouts are ignored
+- Hook processes, `before_remove` included, do not receive the credential variables of a board that was
+  connected after the worker started, and an unresolvable connected board does not block cleanup
 - Workspace path sanitization and root containment invariants are enforced before agent launch
 - Agent launch uses the per-card workspace path as cwd and rejects out-of-root paths
 - Prefix checks treat workspace root as a directory boundary, not a plain string prefix

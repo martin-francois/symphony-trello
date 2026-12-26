@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -76,7 +77,7 @@ final class TrelloRateLimitPollingIntegrationTest {
                 ---
                 {{ card.title }}
                 """.formatted(trello.endpoint(), CONFIGURED.toMillis()));
-        var workspaces = new WorkspaceManager(new HookRunner());
+        var workspaces = new WorkspaceManager(new HookRunner(UnaryOperator.identity()));
         var orchestrator = new SymphonyOrchestrator(
                 new WorkflowLoader(),
                 new ConfigResolver(),

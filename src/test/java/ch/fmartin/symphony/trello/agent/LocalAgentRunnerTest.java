@@ -37,6 +37,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -1310,7 +1311,11 @@ final class LocalAgentRunnerTest {
 
     private LocalAgentRunner runner(CodexAppServerClient codex, CardLookup lookup) {
         return new LocalAgentRunner(
-                new WorkspaceManager(new HookRunner()), new HookRunner(), codex, tracker(lookup), new PromptRenderer());
+                new WorkspaceManager(new HookRunner(UnaryOperator.identity())),
+                new HookRunner(UnaryOperator.identity()),
+                codex,
+                tracker(lookup),
+                new PromptRenderer());
     }
 
     private String promptPassedToCodex(EffectiveConfig config, String renderedPrompt) {

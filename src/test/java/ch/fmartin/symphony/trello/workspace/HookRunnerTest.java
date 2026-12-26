@@ -10,11 +10,12 @@ import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class HookRunnerTest {
-    private final HookRunner hooks = new HookRunner();
+    private final HookRunner hooks = new HookRunner(UnaryOperator.identity());
 
     @TempDir
     Path tempDir;

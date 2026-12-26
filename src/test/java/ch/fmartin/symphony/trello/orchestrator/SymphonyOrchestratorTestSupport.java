@@ -59,6 +59,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongUnaryOperator;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.random.RandomGenerator;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -654,7 +655,7 @@ final class SymphonyOrchestratorTestSupport {
     record ReleaseRecord(String currentState, String sourceState) {}
 
     static SymphonyOrchestrator orchestrator(Path workflow, TrackerClient tracker, AgentRunner runner) {
-        return orchestrator(workflow, tracker, runner, new WorkspaceManager(new HookRunner()));
+        return orchestrator(workflow, tracker, runner, new WorkspaceManager(new HookRunner(UnaryOperator.identity())));
     }
 
     static SymphonyOrchestrator orchestrator(
@@ -664,7 +665,12 @@ final class SymphonyOrchestratorTestSupport {
 
     static SymphonyOrchestrator orchestrator(
             Path workflow, TrackerClient tracker, AgentRunner runner, ConnectedWorkflowResolver connectedWorkflows) {
-        return orchestrator(workflow, tracker, runner, connectedWorkflows, new WorkspaceManager(new HookRunner()));
+        return orchestrator(
+                workflow,
+                tracker,
+                runner,
+                connectedWorkflows,
+                new WorkspaceManager(new HookRunner(UnaryOperator.identity())));
     }
 
     static SymphonyOrchestrator orchestrator(
@@ -680,7 +686,7 @@ final class SymphonyOrchestratorTestSupport {
                 tracker,
                 runner,
                 new PromptRenderer(),
-                new WorkspaceManager(new HookRunner()),
+                new WorkspaceManager(new HookRunner(UnaryOperator.identity())),
                 clock,
                 Optional.empty(),
                 NO_JITTER);
@@ -715,7 +721,7 @@ final class SymphonyOrchestratorTestSupport {
                 tracker,
                 runner,
                 new PromptRenderer(),
-                new WorkspaceManager(new HookRunner()),
+                new WorkspaceManager(new HookRunner(UnaryOperator.identity())),
                 ApplicationClock.systemUtc(),
                 Optional.empty(),
                 pollJitter);
@@ -744,7 +750,7 @@ final class SymphonyOrchestratorTestSupport {
                 tracker,
                 runner,
                 new PromptRenderer(),
-                new WorkspaceManager(new HookRunner()),
+                new WorkspaceManager(new HookRunner(UnaryOperator.identity())),
                 clock,
                 usageWorkpads);
         orchestrator.workflowPath = workflow;
@@ -1083,7 +1089,7 @@ final class SymphonyOrchestratorTestSupport {
         final AtomicInteger removalAttempts = new AtomicInteger();
 
         ThrowingWorkspaceManager() {
-            super(new HookRunner());
+            super(new HookRunner(UnaryOperator.identity()));
         }
 
         @Override
