@@ -11,6 +11,7 @@ import static ch.fmartin.symphony.trello.setup.SetupReportMarkdown.firstLine;
 import static ch.fmartin.symphony.trello.setup.SetupReportMarkdown.line;
 import static ch.fmartin.symphony.trello.setup.SetupReportMarkdown.markdownFence;
 
+import ch.fmartin.symphony.trello.SingleLineText;
 import ch.fmartin.symphony.trello.TrelloEnvironment;
 import ch.fmartin.symphony.trello.config.ConfigException;
 import ch.fmartin.symphony.trello.config.ConfigResolver;
@@ -24,6 +25,9 @@ import ch.fmartin.symphony.trello.time.ApplicationClock;
 import com.google.common.base.Ascii;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Splitter;
+import com.google.common.collect.Range;
+import com.google.common.collect.RangeSet;
+import com.google.common.collect.TreeRangeSet;
 import com.google.errorprone.annotations.MustBeClosed;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -2484,6 +2488,8 @@ final class SetupDiagnosticReporter {
             return "";
         }
         String sanitized = redactQuotedCredentials(value);
+        // Backslashes and quotes in a name look like the start or end of a path to the rules below.
+        sanitized = redactNames(sanitized, specialCharacterForms(), pathTokens);
         sanitized = PODMAN_NOTICE
                 .matcher(sanitized)
                 .replaceAll(match -> match.group(1) + pathToken(match.group(2), pathTokens) + match.group(3));
@@ -2568,6 +2574,97 @@ final class SetupDiagnosticReporter {
         return value.length();
     }
 
+    /// Maps each form in which messages can show a sensitive value with special characters to that
+    /// value. The raw form of a path is left out, because the path rules must see the whole path.
+    private Map<String, String> specialCharacterForms() {
+        Map<String, String> valuesByForm = new LinkedHashMap<>();
+        for (String value : sensitiveValues) {
+            List<String> forms = Stream.of(value, SingleLineText.escaped(value))
+                    .flatMap(form -> Stream.of(form, SingleLineText.withoutControlCharacters(form)))
+                    .distinct()
+                    .toList();
+            if (forms.size() > 1) {
+                forms.stream()
+                        .filter(form -> !form.equals(value) || !looksLikeAbsolutePath(value))
+                        .forEach(form -> valuesByForm.putIfAbsent(form, value));
+            }
+        }
+        return valuesByForm;
+    }
+
+    /// Replaces each name in `valuesByForm` with the token of its value. A name can be part of a
+    /// path, and a path rule can start inside a name. A token between them would leave the rest of
+    /// either one readable, so a path that a name touches is replaced together with the name.
+    private String redactNames(String text, Map<String, String> valuesByForm, BiConsumer<String, String> pathTokens) {
+        RangeSet<Integer> names = TreeRangeSet.create();
+        for (String form : valuesByForm.keySet()) {
+            for (int start = text.indexOf(form); start >= 0; start = text.indexOf(form, start + 1)) {
+                names.add(Range.closedOpen(start, start + form.length()));
+            }
+        }
+        if (names.isEmpty()) {
+            return text;
+        }
+        RangeSet<Integer> touchedPaths = TreeRangeSet.create();
+        for (Range<Integer> path : pathRanges(text).asRanges()) {
+            if (names.intersects(path)) {
+                touchedPaths.add(path);
+            }
+        }
+        names.addAll(touchedPaths);
+        var redacted = new StringBuilder(text.length());
+        int cursor = 0;
+        for (Range<Integer> range : names.asRanges()) {
+            String shown = text.substring(range.lowerEndpoint(), range.upperEndpoint());
+            redacted.append(text, cursor, range.lowerEndpoint())
+                    .append(
+                            touchedPaths.intersects(range)
+                                    ? pathToken(shown, pathTokens)
+                                    : "<value:" + hash(valuesByForm.getOrDefault(shown, shown)) + ">");
+            cursor = range.upperEndpoint();
+        }
+        return redacted.append(text, cursor, text.length()).toString();
+    }
+
+    /// Finds the paths that the path rules in [#sanitize] replace, in the order of those rules. A
+    /// match that starts inside an earlier one is not a path of its own.
+    private RangeSet<Integer> pathRanges(String text) {
+        RangeSet<Integer> paths = TreeRangeSet.create();
+        QUOTED_ABSOLUTE_PATH
+                .matcher(text)
+                .results()
+                .forEach(match -> paths.add(Range.closedOpen(match.start() + 1, match.end() - 1)));
+        addPathRanges(paths, UNC_PATH, text);
+        addPathRanges(paths, FILE_URL_PATH, text);
+        for (String root : sensitivePaths()) {
+            pathWithChildren(root).matcher(text).results().forEach(match -> {
+                int end = match.start() + pathBeforeLogFields(match.group()).length();
+                addPathRange(paths, match.start(), end);
+            });
+        }
+        addPathRanges(paths, WINDOWS_PATH, text);
+        for (int start = nextAbsolutePosixPathStart(text, 0); start >= 0; ) {
+            int end = absolutePosixPathEnd(text, start);
+            addPathRange(paths, start, end);
+            start = nextAbsolutePosixPathStart(text, end);
+        }
+        return paths;
+    }
+
+    private static void addPathRanges(RangeSet<Integer> paths, Pattern pattern, String text) {
+        pattern.matcher(text).results().forEach(match -> addPathRange(paths, match.start(), match.end()));
+    }
+
+    private static void addPathRange(RangeSet<Integer> paths, int start, int end) {
+        if (!paths.contains(start)) {
+            paths.add(Range.closedOpen(start, end));
+        }
+    }
+
+    private static Pattern pathWithChildren(String path) {
+        return Pattern.compile(Pattern.quote(path) + PATH_ROOT_BOUNDARY + CHILD_PATH_SUFFIX);
+    }
+
     /// Replaces a sensitive value. An absolute-path value extends over a following path remainder
     /// and always renders as a path token, so one private path renders as one stable token that
     /// matches the path tokens elsewhere in the report instead of a value token or adjacent value
@@ -2577,8 +2674,7 @@ final class SetupDiagnosticReporter {
         if (!looksLikeAbsolutePath(sensitiveValue)) {
             return text.replace(sensitiveValue, "<value:" + hash(sensitiveValue) + ">");
         }
-        Pattern sensitivePath = Pattern.compile(Pattern.quote(sensitiveValue) + PATH_ROOT_BOUNDARY + CHILD_PATH_SUFFIX);
-        return redactPathMatches(text, sensitivePath, pathTokens);
+        return redactPathMatches(text, pathWithChildren(sensitiveValue), pathTokens);
     }
 
     private static boolean looksLikeAbsolutePath(String value) {
@@ -3031,9 +3127,7 @@ final class SetupDiagnosticReporter {
         String redacted = value;
         for (String path : sensitivePaths()) {
             if (!path.isBlank()) {
-                Pattern pathWithChildren =
-                        Pattern.compile(Pattern.quote(path) + PATH_ROOT_BOUNDARY + CHILD_PATH_SUFFIX);
-                redacted = redactPathMatches(redacted, pathWithChildren, pathTokens);
+                redacted = redactPathMatches(redacted, pathWithChildren(path), pathTokens);
             }
         }
         return redacted;

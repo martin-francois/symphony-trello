@@ -1,6 +1,7 @@
 package ch.fmartin.symphony.trello.setup;
 
-import static ch.fmartin.symphony.trello.TextCharacterMatchers.ISO_CONTROL_CHARACTERS;
+import static ch.fmartin.symphony.trello.TextCharacterMatchers.BIDIRECTIONAL_CONTROL_CHARACTERS;
+import static ch.fmartin.symphony.trello.TextCharacterMatchers.UNSAFE_SINGLE_LINE_CHARACTERS;
 import static ch.fmartin.symphony.trello.setup.SetupCliOptionNames.STATE_HOME;
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.CONFIG_DIR_ENV;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
@@ -34,11 +35,14 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import tools.jackson.databind.json.JsonMapper;
 
 public final class LocalSetup {
-    private static final CharMatcher UNSAFE_COMMAND_SELECTOR_CHARACTER =
-            CharMatcher.anyOf("\"\\$`!%").or(ISO_CONTROL_CHARACTERS).precomputed();
+    private static final CharMatcher UNSAFE_COMMAND_SELECTOR_CHARACTER = CharMatcher.anyOf("\"\\$`!%")
+            .or(UNSAFE_SINGLE_LINE_CHARACTERS)
+            .or(BIDIRECTIONAL_CONTROL_CHARACTERS)
+            .precomputed();
     private static final Path DEFAULT_ENV_PATH = Path.of(".env");
     static final String DEFAULT_COMMAND = "symphony-trello";
     static final String COMMAND_ENV = "SYMPHONY_TRELLO_COMMAND";
@@ -222,7 +226,7 @@ public final class LocalSetup {
                         new TrelloBoardSetup.MemberInfoRequest(options.endpoint(), credentials));
                 out.println();
                 out.println("Validating Trello...");
-                out.println("  OK  Connected to Trello as \"" + memberInfo.displayName() + "\"");
+                out.println("  OK  Connected to Trello as " + DisplayNames.quotedName(memberInfo.displayName()));
                 if (!credentialSelection.persist()) {
                     out.println();
                     out.println("Using Trello credentials...");
@@ -282,7 +286,7 @@ public final class LocalSetup {
                 startBoard(options, connectedBoard, out);
                 out.println();
                 out.println("Board:");
-                out.println("  " + result.boardUrl());
+                out.println("  " + DisplayNames.escapedText(result.boardUrl()));
                 TutorialMention tutorialMention =
                         options.nonInteractive() ? TutorialMention.COMMAND : TutorialMention.OFFER_AFTER_HANDOFF;
                 boolean handoffPrinted = printFinalHandoffUnlessDeferred(out, manifest, options, tutorialMention);
@@ -518,7 +522,7 @@ public final class LocalSetup {
         if (health.kind() == BoardHealthKind.PORT_USED) {
             out.println("  WARN  " + DisplayNames.quotedName(board.boardName()) + " configured port " + health.port()
                     + " is in use by another process");
-            out.println("        Suggested fix: " + repairPortCommand(options, manifest, board));
+            out.println("        Suggested fix: " + portRepairAdvice(options, manifest, board));
             return;
         }
         out.println("  WARN  " + DisplayNames.quotedName(board.boardName()) + " local server: "
@@ -526,44 +530,46 @@ public final class LocalSetup {
         out.println("        Expected workflow: "
                 + board.workflowPath().toAbsolutePath().normalize());
         out.println("        Actual workflow: " + health.actualWorkflowPath().orElse("<unknown>"));
-        out.println("        Expected board: " + board.boardId() + " or " + board.boardKey());
-        out.println("        Actual board: " + health.actualBoardId().orElse("<unknown>"));
-        out.println("        Suggested fix: " + repairPortCommand(options, manifest, board));
+        out.println("        Expected board: " + DisplayNames.escapedText(board.boardId()) + " or "
+                + DisplayNames.escapedText(board.boardKey()));
+        out.println("        Actual board: "
+                + health.actualBoardId().map(DisplayNames::escapedText).orElse("<unknown>"));
+        out.println("        Suggested fix: " + portRepairAdvice(options, manifest, board));
     }
 
-    private static String repairPortCommand(Options options, ConnectedBoardManifest manifest, ConnectedBoard board) {
+    private static String portRepairAdvice(Options options, ConnectedBoardManifest manifest, ConnectedBoard board) {
+        return repairPortSelector(manifest, board)
+                .map(selector -> repairPortCommand(options, selector))
+                .orElseGet(() -> "Set server.port in the workflow file to a free port, then start Symphony again: "
+                        + startCommand(options, board));
+    }
+
+    private static String repairPortCommand(Options options, String selector) {
         String shell = SetupSystemProperties.get(ShellCommandRenderer.SHELL_PROPERTY);
         String manifestArgument = options.manifestPath()
                         .equals(options.configDir().resolve(ConnectedBoardManifest.FILE_NAME))
                 ? ""
                 : " --manifest "
                         + ShellCommandRenderer.argument(options.manifestPath().toString(), shell);
-        return ShellCommandRenderer.executable(options.command(), shell) + " setup-local repair-port --board \""
-                + repairPortSelector(manifest, board) + "\"" + configAndStateArguments(options, shell)
+        return ShellCommandRenderer.executable(options.command(), shell) + " setup-local repair-port --board "
+                + ShellCommandRenderer.argument(selector, shell) + configAndStateArguments(options, shell)
                 + manifestArgument;
     }
 
-    private static String repairPortSelector(ConnectedBoardManifest manifest, ConnectedBoard board) {
-        long sameNameCount = manifest.boards().stream()
-                .filter(candidate -> equalsIgnoreCase(candidate.boardName(), board.boardName()))
-                .count();
-        if (sameNameCount <= 1 && commandSafeSelector(board.boardName())) {
-            return board.boardName();
-        }
-        if (!blank(board.boardKey()) && commandSafeSelector(board.boardKey())) {
-            return board.boardKey();
-        }
-        return board.boardId();
+    /// The first of name, key, and id that is safe in a command and that `repair-port` resolves to
+    /// this board alone. The key of one board can be the name of another.
+    private static Optional<String> repairPortSelector(ConnectedBoardManifest manifest, ConnectedBoard board) {
+        return Stream.of(board.boardName(), board.boardKey(), board.boardId())
+                .filter(LocalSetup::commandSafeSelector)
+                .filter(selector -> manifest.findAllByBoard(selector).size() == 1)
+                .findFirst();
     }
 
-    /// The suggested repair command wraps the selector in plain double quotes, where `$` and
-    /// backticks still expand in POSIX shells and PowerShell, `!` still triggers history
-    /// expansion in interactive bash, paired `%` still expands in cmd, backslashes and
-    /// embedded quotes break the quoting itself, and the CLI rejects control characters in its own
-    /// arguments. A board name containing any of those can never become a copyable runnable
-    /// suggestion, so the opaque board key or id selects the same board safely instead. All other
-    /// characters, including spaces and the remaining punctuation, are literal inside double quotes
-    /// in POSIX shells, PowerShell, and cmd.
+    /// Quoting for the shell does not make every selector safe to copy. Paired `%` still expands
+    /// inside the quotes of cmd, a user can paste the command into another shell, where `$`,
+    /// backticks, `!`, backslashes, or embedded quotes have a meaning, the CLI rejects control
+    /// characters and line separators in its own arguments, and bidirectional control characters
+    /// change how a terminal shows the command. A selector with any of those is never suggested.
     private static boolean commandSafeSelector(String value) {
         return value != null && !value.isBlank() && UNSAFE_COMMAND_SELECTOR_CHARACTER.matchesNoneOf(value);
     }
@@ -579,7 +585,7 @@ public final class LocalSetup {
             TrelloBoardSetup.MemberInfo member = boardSetup.getMemberInfo(
                     new TrelloBoardSetup.MemberInfoRequest(options.endpoint(), credentials.credentials()));
             out.println("  OK      Trello credentials for " + DisplayNames.quotedName(board.boardName()) + " as "
-                    + member.displayName());
+                    + DisplayNames.quotedName(member.displayName()));
             return true;
         } catch (RuntimeException e) {
             out.println("  WARN    Trello credential check failed for " + DisplayNames.quotedName(board.boardName())
@@ -972,8 +978,8 @@ public final class LocalSetup {
         out.println("Trello boards configured for Symphony:");
         for (int i = 0; i < manifest.boards().size(); i++) {
             ConnectedBoard board = manifest.boards().get(i);
-            out.println(
-                    "  " + (i + 1) + ". " + DisplayNames.quotedName(board.boardName()) + "     " + board.boardUrl());
+            out.println("  " + (i + 1) + ". " + DisplayNames.quotedName(board.boardName()) + "     "
+                    + DisplayNames.escapedText(board.boardUrl()));
         }
         out.println();
         out.println("What do you want to do?");
@@ -1230,7 +1236,7 @@ public final class LocalSetup {
                 boardSetup.getMemberInfo(new TrelloBoardSetup.MemberInfoRequest(options.endpoint(), credentials));
         out.println();
         out.println("Validating Trello...");
-        out.println("  OK  Connected to Trello as \"" + memberInfo.displayName() + "\"");
+        out.println("  OK  Connected to Trello as " + DisplayNames.quotedName(memberInfo.displayName()));
         if (credentialSelection.persist()) {
             writeEnv(credentialSelection, board.envPath(), terminal);
         }
@@ -1401,7 +1407,7 @@ public final class LocalSetup {
                 options.manifestPath(),
                 out);
         out.println("  OK  Symphony will stop managing " + DisplayNames.quotedName(removed.boardName()));
-        out.println("  Trello board unchanged: " + removed.boardUrl());
+        out.println("  Trello board unchanged: " + DisplayNames.escapedText(removed.boardUrl()));
     }
 
     private void startExistingBoards(Options options, ConnectedBoardManifest manifest, PrintStream out) {
@@ -1680,10 +1686,6 @@ public final class LocalSetup {
 
     private static boolean blank(String value) {
         return value == null || value.isBlank();
-    }
-
-    private static boolean equalsIgnoreCase(String actual, String expected) {
-        return actual != null && expected != null && actual.equalsIgnoreCase(expected);
     }
 
     record Options(

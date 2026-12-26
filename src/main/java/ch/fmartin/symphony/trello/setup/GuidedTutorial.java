@@ -202,7 +202,7 @@ final class GuidedTutorial {
                 "  OK  Sample card in " + quoted(RECOMMENDED_INBOX_LIST) + ": " + DisplayNames.quotedName(CARD_NAME));
         terminal.info("");
         terminal.info("Open the tutorial board in your browser:");
-        terminal.info("  " + board.url());
+        terminal.info("  " + DisplayNames.escapedText(board.url()));
         terminal.info("");
         terminal.info("What each Trello list means:");
         int width = session.listNames().stream()
@@ -429,7 +429,7 @@ final class GuidedTutorial {
         terminal.info("  Not yet: " + observation.description() + ".");
         terminal.info("  Expected: " + expectation.expected() + ".");
         terminal.info("  Board:");
-        terminal.info("    " + session.board.url());
+        terminal.info("    " + DisplayNames.escapedText(session.board.url()));
     }
 
     private boolean pause(TutorialInput input) throws IOException {
@@ -493,14 +493,14 @@ final class GuidedTutorial {
             }
         } catch (RuntimeException e) {
             terminal.info("  WARN  Could not archive the temporary tutorial board. Archive it in Trello:");
-            terminal.info("    " + board.url());
+            terminal.info("    " + DisplayNames.escapedText(board.url()));
         }
     }
 
     private void printKeptBoard(Board board) {
         terminal.info("");
         terminal.info("The temporary tutorial board stays in Trello:");
-        terminal.info("  " + board.url());
+        terminal.info("  " + DisplayNames.escapedText(board.url()));
         terminal.info("It is not connected to Symphony, so Symphony does not manage it.");
         terminal.info("Archive it in Trello when you no longer need it.");
     }

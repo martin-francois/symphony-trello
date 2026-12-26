@@ -1733,9 +1733,9 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
             TrelloBoardSetup.RepositoryDefaults repositoryDefaults) {
         out.println("Created Trello board: " + DisplayNames.quotedName(result.boardName()));
         if (result.boardUrl() != null && !result.boardUrl().isBlank()) {
-            out.println("Board URL: " + result.boardUrl());
+            out.println("Board URL: " + DisplayNames.escapedText(result.boardUrl()));
         }
-        out.println("Board identifier for WORKFLOW.md: " + result.boardKey());
+        out.println("Board identifier for WORKFLOW.md: " + DisplayNames.escapedText(result.boardKey()));
         out.println("Created lists: " + DisplayNames.quotedList(result.lists()));
         out.println("Wrote workflow: " + result.workflowPath().toAbsolutePath().normalize());
         RepositoryDefaultSummary.printDirect(out, repositoryDefaults, result.workflowPath());
@@ -1752,9 +1752,9 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
             TrelloBoardSetup.RepositoryDefaults repositoryDefaults) {
         out.println("Imported Trello board: " + DisplayNames.quotedName(result.boardName()));
         if (result.boardUrl() != null && !result.boardUrl().isBlank()) {
-            out.println("Board URL: " + result.boardUrl());
+            out.println("Board URL: " + DisplayNames.escapedText(result.boardUrl()));
         }
-        out.println("Board identifier for WORKFLOW.md: " + result.boardKey());
+        out.println("Board identifier for WORKFLOW.md: " + DisplayNames.escapedText(result.boardKey()));
         out.println("Open lists: " + DisplayNames.quotedList(result.openLists()));
         out.println("Active lists: " + DisplayNames.quotedList(result.activeStates()));
         out.println("In-progress list: " + optionalListName(result.inProgressState()));

@@ -1055,7 +1055,8 @@ final class LocalWorkerManager {
         }
         // Duplicate connected board names need a safe disambiguator so the user can pick the right
         // --board or --workflow selector.
-        return label + " [" + board.boardKey() + " " + PathNames.fileName(board.workflowPath()) + "]";
+        return label + " [" + DisplayNames.escapedText(board.boardKey()) + " "
+                + PathNames.fileName(board.workflowPath()) + "]";
     }
 
     int logs(WorkerLogsRequest request, PrintStream out) throws IOException {

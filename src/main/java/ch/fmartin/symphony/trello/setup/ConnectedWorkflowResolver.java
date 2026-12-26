@@ -194,7 +194,7 @@ public class ConnectedWorkflowResolver {
             throw new TrelloBoardSetupException(
                     failure.code(),
                     "cannot protect credentials of connected board " + DisplayNames.quotedName(board.boardName())
-                            + " (" + board.boardId() + ", " + board.workflowPath()
+                            + " (" + DisplayNames.escapedText(board.boardId()) + ", " + board.workflowPath()
                             + "): repair or disconnect it from a trusted terminal\n" + failure.getMessage(),
                     failure);
         }

@@ -7242,7 +7242,7 @@ final class TrelloBoardSetupMainTest {
                 Arguments.of(
                         "overlapping-active-terminal",
                         List.of("--active", "Queue for Codex", "--terminal", "Queue for Codex"),
-                        "active and terminal both use Queue for Codex"),
+                        "active and terminal both use \"Queue for Codex\""),
                 Arguments.of(
                         "overlapping-active-blocked",
                         List.of(
@@ -7252,19 +7252,19 @@ final class TrelloBoardSetupMainTest {
                                 "Released",
                                 "--blocked",
                                 "Queue for Codex"),
-                        "active and blocked both use Queue for Codex"),
+                        "active and blocked both use \"Queue for Codex\""),
                 Arguments.of(
                         "overlapping-in-progress-terminal",
                         List.of("--active", "Queue for Codex", "--terminal", "Doing", "--in-progress", "Doing"),
-                        "terminal and in-progress both use Doing"),
+                        "terminal and in-progress both use \"Doing\""),
                 Arguments.of(
                         "overlapping-github-merging-terminal",
                         List.of("--active", "Queue for Codex", "--terminal", "Merging"),
-                        "active and terminal both use Merging"),
+                        "active and terminal both use \"Merging\""),
                 Arguments.of(
                         "overlapping-active-system-terminal",
                         List.of("--active", "Archived", "--terminal", "Released", "--blocked", "Blocked"),
-                        "active and terminal both use Archived"));
+                        "active and terminal both use \"Archived\""));
     }
 
     @MethodSource("malformedDirectImportBoardSelectors")

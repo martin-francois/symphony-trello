@@ -316,7 +316,10 @@ final class TrelloBoardSetupService {
         }
         out.println("Trello workspaces:");
         for (TrelloBoardSetup.WorkspaceInfo workspace : workspaces) {
-            out.println("  %s  %s".formatted(workspace.id(), workspace.displayName()));
+            out.println("  %s  %s"
+                    .formatted(
+                            DisplayNames.escapedText(workspace.id()),
+                            DisplayNames.quotedName(workspace.displayName())));
         }
     }
 }

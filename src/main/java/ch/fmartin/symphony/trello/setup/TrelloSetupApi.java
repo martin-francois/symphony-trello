@@ -2,6 +2,7 @@ package ch.fmartin.symphony.trello.setup;
 
 import static ch.fmartin.symphony.trello.TextCharacterMatchers.SLASHES;
 
+import ch.fmartin.symphony.trello.SingleLineText;
 import ch.fmartin.symphony.trello.setup.TrelloBoardSetup.TrelloCredentials;
 import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import jakarta.ws.rs.core.Response.Status;
@@ -151,7 +152,9 @@ final class TrelloSetupApi {
             TrelloRequestKind requestKind, int statusCode, String responseBody) {
         String detail = responseBody == null || responseBody.isBlank()
                 ? ""
-                : ": " + responseBody.strip().lines().findFirst().orElse("");
+                : ": "
+                        + SingleLineText.withoutControlCharacters(
+                                responseBody.strip().lines().findFirst().orElse(""));
         Status status = Status.fromStatusCode(statusCode);
         if (requestKind.write() && Family.SERVER_ERROR == Family.familyOf(statusCode)) {
             return unknownTrelloWriteOutcomeWithoutCause(new TrelloBoardSetupException(

@@ -1471,7 +1471,7 @@ final class ConfigResolverTest {
 
         // then
         assertThat(error.code()).isEqualTo("overlapping_tracker_list_roles");
-        assertThat(error).hasMessageContaining("active and terminal both use Ready for Codex");
+        assertThat(error).hasMessageContaining("active and terminal both use \"Ready for Codex\"");
     }
 
     @Test
@@ -1503,7 +1503,7 @@ final class ConfigResolverTest {
 
         // then
         assertThat(error.code()).isEqualTo("overlapping_tracker_list_roles");
-        assertThat(error).hasMessageContaining("active and blocked both use Ready for Codex");
+        assertThat(error).hasMessageContaining("active and blocked both use \"Ready for Codex\"");
     }
 
     @Test
@@ -1573,7 +1573,7 @@ final class ConfigResolverTest {
 
         // then
         assertThat(error.code()).isEqualTo("overlapping_tracker_list_roles");
-        assertThat(error).hasMessageContaining("active and terminal both use shared-list-id");
+        assertThat(error).hasMessageContaining("active and terminal both use \"shared-list-id\"");
     }
 
     @Test

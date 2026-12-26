@@ -10,6 +10,6 @@ Checking prerequisites...
   OPTIONAL GitHub CLI authenticated
   OK      Local prerequisites ready
   OK      Workflow: <TEMP>/config/WORKFLOW.md
-  OK      Trello credentials for "Snapshot Queue" as Alex Example
+  OK      Trello credentials for "Snapshot Queue" as "Alex Example"
   OK    "Snapshot Queue" local server: http://127.0.0.1:<WORKER_PORT> (already running)
 --- stderr ---

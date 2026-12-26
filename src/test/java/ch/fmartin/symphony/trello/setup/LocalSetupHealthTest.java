@@ -67,7 +67,7 @@ final class LocalSetupHealthTest extends LocalSetupFixtureSupport {
                             "(wrong Symphony workflow or board)",
                             "Expected workflow: " + workflow.toAbsolutePath().normalize(),
                             "Actual board: other-board",
-                            "Suggested fix: symphony-trello setup-local repair-port --board \"Wrong Board Queue\""
+                            "Suggested fix: symphony-trello setup-local repair-port --board 'Wrong Board Queue'"
                         },
                         "OK    \"Wrong Board Queue\" local server"),
                 new WorkerHealthScenario(
@@ -88,7 +88,7 @@ final class LocalSetupHealthTest extends LocalSetupFixtureSupport {
                                             .resolve("WORKFLOW.actual.md")
                                             .toAbsolutePath()
                                             .normalize(),
-                            "Suggested fix: symphony-trello setup-local repair-port --board \"Wrong Workflow Queue\""
+                            "Suggested fix: symphony-trello setup-local repair-port --board 'Wrong Workflow Queue'"
                         },
                         "OK    \"Wrong Workflow Queue\" local server"),
                 new WorkerHealthScenario(
@@ -112,7 +112,7 @@ final class LocalSetupHealthTest extends LocalSetupFixtureSupport {
                             "WARN  \"Port Used Queue\" configured port "
                                     + test.commands.workflowPort(workflow)
                                     + " is in use by another process",
-                            "Suggested fix: symphony-trello setup-local repair-port --board \"Port Used Queue\""
+                            "Suggested fix: symphony-trello setup-local repair-port --board 'Port Used Queue'"
                         },
                         "OK    \"Port Used Queue\" local server"),
                 new WorkerHealthScenario(
@@ -468,7 +468,7 @@ final class LocalSetupHealthTest extends LocalSetupFixtureSupport {
                 .stdoutContains(
                         "Connected-board manifest entry 1 field boardName must be a non-blank string.",
                         "WARN  \"Valid Board\" local server:",
-                        "Suggested fix: symphony-trello setup-local repair-port --board \"Valid Board\" --config-dir '"
+                        "Suggested fix: symphony-trello setup-local repair-port --board 'Valid Board' --config-dir '"
                                 + configDir + "' --state-home '" + stateHome + "'")
                 .stdoutDoesNotContain("NullPointerException", "Troubleshooting report written");
     }

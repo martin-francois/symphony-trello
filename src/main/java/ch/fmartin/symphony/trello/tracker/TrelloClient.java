@@ -3,6 +3,7 @@ package ch.fmartin.symphony.trello.tracker;
 import static ch.fmartin.symphony.trello.TextCharacterMatchers.SLASHES;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 
+import ch.fmartin.symphony.trello.SingleLineText;
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.config.StateNames;
 import ch.fmartin.symphony.trello.config.WholeNumbers;
@@ -1781,7 +1782,8 @@ public class TrelloClient implements TrackerClient {
             String field, String expected, Object value, @Nullable Throwable cause) {
         return new TrelloException(
                 "trello_unknown_payload",
-                "Trello payload field " + field + " is not " + expected + ": " + value,
+                "Trello payload field " + field + " is not " + expected + ": "
+                        + SingleLineText.escaped(String.valueOf(value)),
                 cause);
     }
 

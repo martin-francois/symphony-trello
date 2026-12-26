@@ -1021,6 +1021,8 @@ If implemented, setup commands SHOULD:
   read the edited front matter again and write it only when it holds exactly the intended settings;
   otherwise fail with `setup_workflow_invalid` and leave the file unchanged
 - emit enough output for the operator to know which board and workflow file were created or imported
+- escape names, URLs, identifiers, and error text that come from Trello in output and failure
+  messages, so they cannot add lines or terminal control sequences, and show names in quotes
 
 This Java implementation provides:
 
@@ -4694,6 +4696,14 @@ that a second formatting pass leaves the source unchanged.
   directory, removal on uninstall, a user-made skill directory that the scripts and their dry runs
   keep, and a linked skill directory, marker, or `SKILL.md`. They also cover a `CODEX_HOME` on a
   drive that does not exist for `install.ps1`.
+- setup output and failures quote and escape member, workspace, board, and list names from Trello,
+  and escape board URLs, board identifiers, and Trello error text. Diagnostics still redact secrets
+  in Trello error text and connected board names with quotes, backslashes, control characters, or
+  bidirectional control characters, both as Trello returned them and as messages show them, and a
+  board name that is part of a private path leaves no other part of that path readable
+- `setup-local check` quotes the board in its suggested `repair-port` command for the user's shell,
+  uses the first of name, key, and id that is safe in a command and selects only that board, and
+  explains the repair in words when there is none
 - installed-wrapper defaults keep the installed workspace and state roots when the installed config
   directory is passed explicitly
 - setup edits of the server port, follow-up card settings, review settings, and Codex access change

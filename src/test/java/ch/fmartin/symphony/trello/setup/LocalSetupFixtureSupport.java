@@ -2,6 +2,7 @@ package ch.fmartin.symphony.trello.setup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.fmartin.symphony.trello.testsupport.CliRunResult;
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
 import ch.fmartin.symphony.trello.testsupport.SetupRunResult;
 import java.io.BufferedReader;
@@ -66,6 +67,23 @@ abstract class LocalSetupFixtureSupport {
 
     protected SetupRunResult runSetupWithProductionDefaultPort(LocalSetup localSetup, String... args) {
         return fixture.runSetupWithProductionDefaultPort(localSetup, args);
+    }
+
+    /// Runs a command through the CLI entry point with this fixture's setup and worker manager.
+    protected CliRunResult runMain(String... args) {
+        var stdout = new ByteArrayOutputStream();
+        var stderr = new ByteArrayOutputStream();
+        var boardSetup = new TrelloBoardSetup(
+                new JsonMapper(), CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
+        int exitCode = TrelloBoardSetupMain.run(
+                args,
+                new TrelloBoardSetupService(boardSetup, workerManager, Map.of()),
+                setup,
+                workerManager,
+                new PrintStream(stdout, true, StandardCharsets.UTF_8),
+                new PrintStream(stderr, true, StandardCharsets.UTF_8));
+        return new CliRunResult(
+                exitCode, stdout.toString(StandardCharsets.UTF_8), stderr.toString(StandardCharsets.UTF_8));
     }
 
     protected SetupRunResult connectLocalBoardWithoutGithub(Path workflow, Path env, String boardName) {

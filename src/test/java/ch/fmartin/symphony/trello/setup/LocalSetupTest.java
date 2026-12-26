@@ -1,6 +1,8 @@
 package ch.fmartin.symphony.trello.setup;
 
 import static ch.fmartin.symphony.trello.CliExitCodes.SETUP_FAILURE;
+import static ch.fmartin.symphony.trello.TextCharacterMatchers.RIGHT_TO_LEFT_OVERRIDE;
+import static ch.fmartin.symphony.trello.TextCharacterMatchers.UNICODE_LINE_SEPARATOR;
 import static ch.fmartin.symphony.trello.TextCharacterMatchers.UNICODE_NEXT_LINE;
 import static ch.fmartin.symphony.trello.setup.TerminalInputFixture.ESCAPE;
 import static ch.fmartin.symphony.trello.testsupport.ManifestAssertions.assertThatManifest;
@@ -1455,16 +1457,24 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
         result.assertFailure(SETUP_FAILURE)
                 .stdoutContains(
                         "  WARN  \"Plan \\\"B\\\" Queue\" local server:",
-                        "Suggested fix: symphony-trello setup-local repair-port --board \"abc123\"")
-                .stdoutDoesNotContain("repair-port --board \"Plan");
+                        "Suggested fix: symphony-trello setup-local repair-port --board 'abc123'")
+                .stdoutDoesNotContain("repair-port --board 'Plan");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Pay $(touch /tmp/probe) Queue", "Tick `id` Queue", "Try!Boom Queue", "Deploy 100% Done"})
-    void setupLocalCheckSuggestsShortLinkRepairSelectorForShellExpandingBoardNames(String boardName) throws Exception {
+    @ValueSource(
+            strings = {
+                "Pay $(touch /tmp/probe) Queue",
+                "Tick `id` Queue",
+                "Try!Boom Queue",
+                "Deploy 100% Done",
+                "Reversed" + RIGHT_TO_LEFT_OVERRIDE + " Queue",
+                "Split" + UNICODE_LINE_SEPARATOR + "Queue"
+            })
+    void setupLocalCheckSuggestsShortLinkRepairSelectorForUnsafeBoardNames(String boardName) throws Exception {
         // given
-        // Inside the suggestion's plain double quotes, $ and backticks expand in POSIX shells and
-        // PowerShell, ! triggers interactive bash history expansion, and paired % expands in cmd.
+        // Each of these characters has a special meaning in at least one shell that the user might
+        // paste the command into, or the CLI rejects it, or it changes how the terminal shows it.
         // Board names are external Trello data, so the generated command must use the opaque key
         // instead; the human-readable WARN line still shows the display-quoted name.
         Path workflow = tempDir.resolve("WORKFLOW.expanding-name-repair.md");
@@ -1500,9 +1510,9 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
         // then
         result.assertFailure(SETUP_FAILURE)
                 .stdoutContains(
-                        "  WARN  \"" + boardName + "\" local server:",
-                        "Suggested fix: symphony-trello setup-local repair-port --board \"abc123\"")
-                .stdoutDoesNotContain("repair-port --board \"" + boardName + "\"");
+                        "  WARN  " + DisplayNames.quotedName(boardName) + " local server:",
+                        "Suggested fix: symphony-trello setup-local repair-port --board 'abc123'")
+                .stdoutDoesNotContain("repair-port --board '" + boardName);
     }
 
     @Test
@@ -1517,8 +1527,8 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
 
         // then
         result.assertFailure(SETUP_FAILURE)
-                .stdoutContains("Suggested fix: symphony-trello setup-local repair-port --board \"private-key-one\"")
-                .stdoutDoesNotContain("setup-local repair-port --board \"Duplicate Private Board\"");
+                .stdoutContains("Suggested fix: symphony-trello setup-local repair-port --board 'private-key-one'")
+                .stdoutDoesNotContain("setup-local repair-port --board 'Duplicate Private Board'");
     }
 
     private record AmbiguousSelectorCommand(String name, List<String> command) {
