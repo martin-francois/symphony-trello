@@ -6,6 +6,7 @@ consulted:
   - "[ADR 0111](0111-resolvable-diagnostics-path-tokens.md)"
   - "[GitHub issue #1030](https://github.com/martin-francois/symphony-trello/issues/1030)"
   - "[GitHub issue #803](https://github.com/martin-francois/symphony-trello/issues/803)"
+  - "[GitHub issue #1270](https://github.com/martin-francois/symphony-trello/issues/1270)"
   - SPEC.md
   - SetupDiagnosticReporter.java
 informed: [Future maintainers]
@@ -62,9 +63,15 @@ from those mappings when it is deleted. A workflow retained in the connected-boa
 represented by its stored path. Return `not_found` only when the token is absent from current
 context; never substitute a similar path. A deleted explicit workflow selector still fails selection.
 
-UNC paths and file URLs follow the same outside-root boundary rule. The matching opening quote
-delimits the path; other quote characters remain part of its private contents.
-unknown unquoted tails remain hidden even when they contain commas, semicolons, or log-like fields.
+POSIX, drive-letter, and UNC paths and file URLs follow the same outside-root boundary rule. The
+matching opening quote delimits the path; other quote characters remain part of its private contents,
+so `"/srv/O'Neil/repo"` is one token.
+Unknown unquoted tails remain hidden even when they contain quote characters, commas, semicolons, or
+log-like fields. An apostrophe in `/srv/O'Neil/repo` is part of a name, and one after a path cannot be
+told apart from it.
+A known-root path without its own opening quote still ends at a quote character, so the text after a
+quoted log message stays readable. The exception is a quote character between two letters or digits,
+which is part of a name such as `O'Neil`.
 Recognize the complete remote path before known-root replacement so a file URL retains one exact
 lookup mapping. Private lookup redacts file-URL user information and credential assignments inside
 the captured text; permission to reveal a path never grants permission to reveal credentials.
@@ -76,6 +83,7 @@ the captured text; permission to reveal a path never grants permission to reveal
   separators retain every private fragment inside the token.
 * Good, because deleting an unknown-root file does not change tokenization of the same notice.
 * Bad, because unknown unquoted formats still hide some useful surrounding prose.
+* Bad, because an outside-root path inside a longer quoted message hides the rest of that line.
 * Bad, because supporting another free-text format requires a justified boundary and regression tests.
 
 ### Confirmation
@@ -83,8 +91,11 @@ the captured text; permission to reveal a path never grants permission to reveal
 `SetupDiagnosticReporterTest` covers missing POSIX and Windows final components containing spaces,
 existing files followed by punctuation, slash-containing prose, and token stability after deletion.
 It checks the full Podman notice with existing and missing paths, complete path redaction, exact
-lookup values, preserved suffixes, and adjacent credentials. Quoted paths retain following prose. UNC and file-URL cases cover quotes, punctuation, authority,
-case-insensitive schemes, and credential-free private lookup.
+lookup values, preserved suffixes, and adjacent credentials. Quoted paths retain following prose.
+POSIX, drive-letter, UNC, and file-URL cases cover each quote character inside differently quoted and
+unquoted paths, and credential-free private lookup. UNC and file-URL cases also cover punctuation,
+authority, and case-insensitive schemes. A separate case covers an apostrophe in a path under the
+home directory.
 
 The deleted-workflow regression first proves `found`, then deletes the file and checks `not_found`
 with the same selector-less lookup. A separate case retains the deleted path in the manifest.
@@ -120,5 +131,6 @@ Keep the old scanner, including its handling of recognized notices.
 ## More Information
 
 * [GitHub issue #1030](https://github.com/martin-francois/symphony-trello/issues/1030)
+* [GitHub issue #1270](https://github.com/martin-francois/symphony-trello/issues/1270)
 * [ADR 0111](0111-resolvable-diagnostics-path-tokens.md)
 * [Diagnostics contract](../../SPEC.md)
