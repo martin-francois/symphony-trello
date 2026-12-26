@@ -1,5 +1,6 @@
 package ch.fmartin.symphony.trello.config;
 
+import ch.fmartin.symphony.trello.SingleLineText;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -46,7 +47,7 @@ public final class TrelloListRoleValidator {
 
     public record Overlap(String firstRole, String secondRole, String value) {
         public String description() {
-            return firstRole + " and " + secondRole + " both use " + value;
+            return firstRole + " and " + secondRole + " both use \"" + SingleLineText.escaped(value) + "\"";
         }
     }
 

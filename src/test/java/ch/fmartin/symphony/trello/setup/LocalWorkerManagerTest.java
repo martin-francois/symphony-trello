@@ -1,5 +1,6 @@
 package ch.fmartin.symphony.trello.setup;
 
+import static ch.fmartin.symphony.trello.TextCharacterMatchers.RIGHT_TO_LEFT_OVERRIDE;
 import static ch.fmartin.symphony.trello.testsupport.TestEndpointValues.FOREIGN_ENDPOINT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -1412,6 +1413,23 @@ final class LocalWorkerManagerTest {
                 .stdoutContains(
                         "stopped \"Queue\" [board-1 WORKFLOW.queue-one.md]",
                         "stopped \"Queue\" [board-2 WORKFLOW.queue-two.md]");
+    }
+
+    @Test
+    void statusEscapesTheBoardKeyOfDuplicateBoardNames() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        ConnectedBoard first = ConnectedBoardBuilder.from(fixture.connectedBoard("board-1", "Queue", "queue-one"))
+                .withBoardKey("key-1" + RIGHT_TO_LEFT_OVERRIDE)
+                .build();
+        ConnectedBoard second = fixture.connectedBoard("board-2", "Queue", "queue-two");
+        fixture.save(first, second);
+
+        // when
+        WorkerRunResult result = fixture.status(fixture.statusAllRequest());
+
+        // then
+        result.assertSuccess().stdoutContains("stopped \"Queue\" [key-1\\u202E WORKFLOW.queue-one.md]");
     }
 
     @Test

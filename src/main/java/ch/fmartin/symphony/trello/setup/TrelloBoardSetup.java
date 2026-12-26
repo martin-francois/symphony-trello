@@ -312,8 +312,8 @@ public final class TrelloBoardSetup {
             if (!blank(request.workspaceId()) && isAuthFailure(e) && credentialsUsable(request)) {
                 throw new TrelloBoardSetupException(
                         "setup_invalid_workspace_id",
-                        "Trello rejected the workspace id \"" + request.workspaceId()
-                                + "\" for this token. Check the Trello Workspace id, or run symphony-trello list-workspaces to see the Workspaces visible to this token.",
+                        "Trello rejected the workspace id " + DisplayNames.quotedName(request.workspaceId())
+                                + " for this token. Check the Trello Workspace id, or run symphony-trello list-workspaces to see the Workspaces visible to this token.",
                         e);
             }
             if (isBoardLimitFailure(e)) {
@@ -439,8 +439,8 @@ public final class TrelloBoardSetup {
             if ("trello_invalid_request".equals(e.code()) || "trello_resource_not_found".equals(e.code())) {
                 throw new TrelloBoardSetupException(
                         "setup_board_not_found",
-                        "Trello could not resolve --board \"" + request.boardId()
-                                + "\". Use a Trello board URL, short link, or board id that this token can access.",
+                        "Trello could not resolve --board " + DisplayNames.quotedName(request.boardId())
+                                + ". Use a Trello board URL, short link, or board id that this token can access.",
                         e);
             }
             throw e;
@@ -2506,7 +2506,8 @@ public final class TrelloBoardSetup {
 
     private static String workspaceChoices(List<WorkspaceInfo> workspaces) {
         return workspaces.stream()
-                .map(workspace -> workspace.id() + " (" + workspace.displayName() + ")")
+                .map(workspace -> DisplayNames.escapedText(workspace.id()) + " ("
+                        + DisplayNames.quotedName(workspace.displayName()) + ")")
                 .collect(Collectors.joining(", "));
     }
 

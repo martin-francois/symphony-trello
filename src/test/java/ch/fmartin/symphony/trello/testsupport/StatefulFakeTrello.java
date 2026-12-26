@@ -38,6 +38,7 @@ public final class StatefulFakeTrello implements AutoCloseable {
     // Injected failures fire in the order the test registered them.
     private final Map<String, Integer> failures = new LinkedHashMap<>();
     private Consumer<String> beforeCardRead = cardId -> {};
+    private String boardUrlSlug = "synthetic-board";
     private int nextId = 1;
     private HttpServer server;
 
@@ -70,6 +71,12 @@ public final class StatefulFakeTrello implements AutoCloseable {
     /// Creates a board the way a person would, for example a board that setup connected earlier.
     public synchronized String givenBoard(String name) {
         return createBoard(name, workspaces.getFirst().id()).id;
+    }
+
+    /// Sets the last part of the URL of boards created from now on.
+    public synchronized StatefulFakeTrello givenBoardUrlSlug(String slug) {
+        boardUrlSlug = slug;
+        return this;
     }
 
     /// Runs before the fake answers a card read, so a test can change the card between two polls.
@@ -246,7 +253,7 @@ public final class StatefulFakeTrello implements AutoCloseable {
     private Board createBoard(String name, String workspaceId) {
         String id = nextId();
         String shortLink = "SYNTH%03d".formatted(boards.size() + 1);
-        var board = new Board(id, name, shortLink, workspaceId);
+        var board = new Board(id, name, shortLink, boardUrlSlug, workspaceId);
         boards.put(id, board);
         return board;
     }
@@ -376,13 +383,15 @@ public final class StatefulFakeTrello implements AutoCloseable {
         private final String id;
         private final String name;
         private final String shortLink;
+        private final String slug;
         private final String workspaceId;
         private boolean closed;
 
-        private Board(String id, String name, String shortLink, String workspaceId) {
+        private Board(String id, String name, String shortLink, String slug, String workspaceId) {
             this.id = id;
             this.name = name;
             this.shortLink = shortLink;
+            this.slug = slug;
             this.workspaceId = workspaceId;
         }
 
@@ -395,7 +404,7 @@ public final class StatefulFakeTrello implements AutoCloseable {
                     "shortLink",
                     shortLink,
                     "url",
-                    "https://trello.com/b/" + shortLink + "/synthetic-board",
+                    "https://trello.com/b/" + shortLink + "/" + slug,
                     "closed",
                     closed);
         }

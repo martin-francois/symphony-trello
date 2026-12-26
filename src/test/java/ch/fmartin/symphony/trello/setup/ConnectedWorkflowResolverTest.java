@@ -1,5 +1,6 @@
 package ch.fmartin.symphony.trello.setup;
 
+import static ch.fmartin.symphony.trello.TextCharacterMatchers.RIGHT_TO_LEFT_OVERRIDE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -119,7 +120,7 @@ final class ConnectedWorkflowResolverTest {
                 .save(new ConnectedBoardManifest(List.of(
                         board("board-1", managed, temporary.resolve("credentials.env"), null),
                         board(
-                                "board-2",
+                                "board-2" + RIGHT_TO_LEFT_OVERRIDE,
                                 configDir.resolve("WORKFLOW.missing.md"),
                                 temporary.resolve("other.env"),
                                 null))));
@@ -135,7 +136,7 @@ final class ConnectedWorkflowResolverTest {
                         TrelloBoardSetupException.class,
                         failure -> assertThat(failure.code()).isEqualTo("setup_workflow_invalid"))
                 .hasMessageContaining(
-                        "Board board-2",
+                        "(board-2\\u202E, ",
                         configDir.resolve("WORKFLOW.missing.md").toString(),
                         "disconnect");
     }

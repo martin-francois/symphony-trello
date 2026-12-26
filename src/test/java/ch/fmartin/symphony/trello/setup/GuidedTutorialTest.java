@@ -1,5 +1,6 @@
 package ch.fmartin.symphony.trello.setup;
 
+import static ch.fmartin.symphony.trello.TextCharacterMatchers.RIGHT_TO_LEFT_OVERRIDE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -253,6 +254,47 @@ final class GuidedTutorialTest {
         assertThat(trello.archived(tutorialBoardId))
                 .as("answering n keeps the tutorial board")
                 .isFalse();
+    }
+
+    @Test
+    void boardUrlsCannotControlTheTerminal() throws IOException {
+        // given
+        trello.givenBoardUrlSlug(RIGHT_TO_LEFT_OVERRIDE + "board");
+        String escapedUrl = "https://trello.com/b/SYNTH002/\\u202Eboard";
+        var terminal = new ScriptedTerminal(
+                user(() -> move(TrelloBoardSetup.RECOMMENDED_DONE_STATE), ""), answer("q"), answer("n"));
+
+        // when
+        run(terminal, ANSWER_DRIVEN, trelloOnly());
+
+        // then
+        assertThat(terminal.stdout())
+                .containsSubsequence(
+                        "Open the tutorial board in your browser:",
+                        "  " + escapedUrl,
+                        "  Board:",
+                        "    " + escapedUrl,
+                        "The temporary tutorial board stays in Trello:",
+                        "  " + escapedUrl)
+                .doesNotContain(String.valueOf(RIGHT_TO_LEFT_OVERRIDE));
+    }
+
+    @Test
+    void archiveFailureShowsTheEscapedBoardUrl() throws IOException {
+        // given
+        trello.givenBoardUrlSlug(RIGHT_TO_LEFT_OVERRIDE + "board");
+        trello.failNext("PUT", "boards/", 500);
+        var terminal = new ScriptedTerminal(answer("q"), answer(""));
+
+        // when
+        run(terminal, ANSWER_DRIVEN, trelloOnly());
+
+        // then
+        assertThat(terminal.stdout())
+                .containsSubsequence(
+                        "WARN  Could not archive the temporary tutorial board. Archive it in Trello:",
+                        "    https://trello.com/b/SYNTH002/\\u202Eboard")
+                .doesNotContain(String.valueOf(RIGHT_TO_LEFT_OVERRIDE));
     }
 
     @Test

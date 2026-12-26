@@ -1,5 +1,6 @@
 package ch.fmartin.symphony.trello.tracker;
 
+import static ch.fmartin.symphony.trello.TextCharacterMatchers.RIGHT_TO_LEFT_OVERRIDE;
 import static ch.fmartin.symphony.trello.testsupport.FakeTrelloServer.boardJson;
 import static ch.fmartin.symphony.trello.testsupport.FakeTrelloServer.listsJson;
 import static ch.fmartin.symphony.trello.testsupport.FakeTrelloServer.respond;
@@ -414,6 +415,23 @@ final class TrelloClientTest {
                 Arguments.of("fractional", null, "a fractional idShort is rejected instead of truncated"),
                 Arguments.of("out-of-range", null, "an idShort beyond int range is rejected"),
                 Arguments.of("non-numeric", null, "a non-numeric idShort is rejected"));
+    }
+
+    @Test
+    void malformedFieldMessageEscapesTheTrelloValue() {
+        // given
+        String cardId = "idshort-probe-unsafe-text";
+        var client = new TrelloClient(new JsonMapper());
+
+        // when
+        var result = client.fetchCardStatesByIds(config("lookup-input", Map.of()), List.of(cardId))
+                .get(cardId);
+
+        // then
+        assertThat(result)
+                .isInstanceOfSatisfying(
+                        CardLookupResult.Failed.class,
+                        failed -> assertThat(failed.message()).endsWith("is not a whole number: a\\\"b\\u202E"));
     }
 
     @Test
@@ -2276,6 +2294,7 @@ final class TrelloClientTest {
             case "fractional" -> "7.5";
             case "out-of-range" -> "9999999999";
             case "non-numeric" -> "\"abc\"";
+            case "unsafe-text" -> "\"a\\\"b" + RIGHT_TO_LEFT_OVERRIDE + "\"";
             default -> throw new IllegalArgumentException("Unknown idShort scenario: " + scenario);
         };
     }

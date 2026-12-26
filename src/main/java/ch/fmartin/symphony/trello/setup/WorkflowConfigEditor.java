@@ -95,8 +95,10 @@ final class WorkflowConfigEditor {
     private static WorkflowValidation validateBoardId(ConnectedBoard board, String configuredBoardId) {
         if (!configuredBoardId.equals(board.boardId()) && !configuredBoardId.equals(board.boardKey())) {
             return WorkflowValidation.warn("Workflow tracker.board_id does not match the connected board for "
-                    + DisplayNames.quotedName(board.boardName()) + ": expected " + board.boardId() + " or "
-                    + board.boardKey() + " but found " + configuredBoardId);
+                    + DisplayNames.quotedName(board.boardName()) + ": expected "
+                    + DisplayNames.escapedText(board.boardId()) + " or "
+                    + DisplayNames.escapedText(board.boardKey()) + " but found "
+                    + DisplayNames.escapedText(configuredBoardId));
         }
         return WorkflowValidation.valid();
     }
