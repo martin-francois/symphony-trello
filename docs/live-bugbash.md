@@ -18,7 +18,8 @@ repeatable baseline and then explores beyond it. For the older two-phase live E2
 
 ## Requirements
 
-- Node.js 24 or newer and the script dependencies: `pnpm install --frozen-lockfile`.
+- Node.js and pnpm as listed in [Development Setup](../CONTRIBUTING.md#development-setup), and the script
+  dependencies: `pnpm install --frozen-lockfile`.
 - A Java 25 JDK on `PATH`. The source install builds Symphony with the Maven wrapper, and fake Codex
   runs on the JDK.
 - Git and Bash.
