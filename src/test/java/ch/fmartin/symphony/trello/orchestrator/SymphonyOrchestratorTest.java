@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -25,6 +26,7 @@ import ch.fmartin.symphony.trello.domain.Card;
 import ch.fmartin.symphony.trello.setup.ConnectedWorkflowResolver;
 import ch.fmartin.symphony.trello.setup.TrelloBoardSetupException;
 import ch.fmartin.symphony.trello.testsupport.MutableClock;
+import ch.fmartin.symphony.trello.testsupport.ThreadLogRecords;
 import ch.fmartin.symphony.trello.tracker.RateLimitPressure;
 import ch.fmartin.symphony.trello.workflow.WorkflowException;
 import java.nio.file.Files;
@@ -48,6 +50,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.LogRecord;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -58,6 +61,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.json.JsonMapper;
 
 final class SymphonyOrchestratorTest {
+    private static final TrelloBoardSetupException UNRESOLVABLE_BOARD = new TrelloBoardSetupException(
+            "setup_workflow_invalid", "cannot protect credentials of connected board 'Other'");
+
     @TempDir
     Path tempDir;
 
@@ -141,27 +147,179 @@ final class SymphonyOrchestratorTest {
     }
 
     @Test
-    void unresolvableConnectedBoardBlocksNewSessionsWithoutStoppingTheWorker() throws Exception {
+    void unresolvableConnectedBoardIsResolvedAndReportedOncePerTickUntilItIsRepaired() throws Exception {
+        // given
+        Path workflow = tempDir.resolve("WORKFLOW.md");
+        writeWorkflow(workflow, "60000", """
+                agent:
+                  max_concurrent_agents: 2
+                """.stripTrailing());
+        var tracker = new FakeTracker(List.of(
+                TestCards.card("card-1", "TRELLO-abc", "Todo"), TestCards.card("card-2", "TRELLO-def", "Todo")));
+        var runs = new AtomicInteger();
+        AgentRunner runner = mock();
+        when(runner.run(any())).thenAnswer(invocation -> {
+            runs.incrementAndGet();
+            return AgentRunResult.ok();
+        });
+        var protection = new SessionProtection(UNRESOLVABLE_BOARD);
+        SymphonyOrchestrator orchestrator = orchestrator(workflow, tracker, runner, protection.resolver());
+        orchestrator.start();
+        waitUntil(() -> tracker.candidateFetches.get() >= 1);
+        // The watcher would answer the changed workflow file below with a tick of its own.
+        orchestrator.stopWorkflowWatcherForTests();
+        // Waits for the first tick, which holds the operation lock.
+        orchestrator.tickNowForTests();
+        int resolutionsBefore = protection.resolutions();
+        // The workflow reload in the blocked tick must not resolve the other boards a second time.
+        long modified = Files.getLastModifiedTime(workflow).toMillis();
+        Files.setLastModifiedTime(workflow, FileTime.fromMillis(modified + 2_000));
+
+        try (var logs = ThreadLogRecords.onCurrentThread(SymphonyOrchestrator.class)) {
+
+            // when
+            orchestrator.tickNowForTests();
+            int blockedResolutions = protection.resolutions() - resolutionsBefore;
+            int runsWhileBlocked = runs.get();
+            protection.repair();
+            orchestrator.tickNowForTests();
+            waitUntil(() -> runs.get() == 2);
+
+            // then
+            assertThat(blockedResolutions)
+                    .as("connected boards resolved in a blocked tick with two dispatchable cards")
+                    .isOne();
+            assertThat(runsWhileBlocked)
+                    .as("sessions started while a board was unresolvable")
+                    .isZero();
+            assertThat(protection.resolutions() - resolutionsBefore)
+                    .as("connected boards resolved in the blocked tick and in the tick that starts both cards")
+                    .isEqualTo(2);
+            assertThat(logs.records())
+                    .extracting(LogRecord::getMessage)
+                    .filteredOn(message -> message.contains("outcome=dispatch_blocked"))
+                    .hasSize(1);
+            verify(protection.resolver()).resolveRuntime(any(), any());
+            verify(protection.resolver(), atLeastOnce()).resolveOwnBoard(any(), any());
+        } finally {
+            orchestrator.stop();
+        }
+    }
+
+    @Test
+    void retryBlockedByAnUnresolvableBoardKeepsItsAttemptAndBackoff() throws Exception {
+        // given
+        Path workflow = tempDir.resolve("WORKFLOW.md");
+        writeWorkflow(workflow, "60000");
+        var clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+        var tracker = new FakeTracker(List.of(TestCards.card("card-1", "TRELLO-abc", "Todo")));
+        var attempts = new CopyOnWriteArrayList<Optional<Integer>>();
+        AgentRunner runner = mock();
+        when(runner.run(any())).thenAnswer(invocation -> {
+            AgentRunner.AgentRunRequest request = invocation.getArgument(0);
+            attempts.add(Optional.ofNullable(request.attempt()));
+            return AgentRunResult.fail("synthetic failure");
+        });
+        var protection = new SessionProtection();
+        SymphonyOrchestrator orchestrator = orchestrator(workflow, tracker, runner, protection.resolver(), clock);
+        try {
+            orchestrator.start();
+            awaitRetryAttempt(orchestrator, 1);
+            orchestrator.retryNowForTests("card-1");
+            awaitRetryAttempt(orchestrator, 2);
+            protection.breakWith(UNRESOLVABLE_BOARD);
+            clock.advance(Duration.ofSeconds(20));
+
+            // when
+            orchestrator.retryNowForTests("card-1");
+            RuntimeSnapshot blocked = orchestrator.snapshot();
+            protection.repair();
+            orchestrator.retryNowForTests("card-1");
+            awaitRetryAttempt(orchestrator, 3);
+
+            // then
+            assertThat(blocked.retrying()).singleElement().satisfies(row -> {
+                assertThat(row.attempt()).isEqualTo(2);
+                assertThat(row.dueAt()).isEqualTo(clock.instant().plusSeconds(20));
+                assertThat(row.error()).isEqualTo("connected board credentials could not be resolved");
+            });
+            assertThat(attempts).containsExactly(Optional.empty(), Optional.of(1), Optional.of(2));
+        } finally {
+            orchestrator.stop();
+        }
+    }
+
+    @Test
+    void retriesBetweenTicksDoNotRepeatTheReportedDispatchBlock() throws Exception {
         // given
         Path workflow = tempDir.resolve("WORKFLOW.md");
         writeWorkflow(workflow, "60000");
         var tracker = new FakeTracker(List.of(TestCards.card("card-1", "TRELLO-abc", "Todo")));
         AgentRunner runner = mock();
-        ConnectedWorkflowResolver connectedWorkflows = connectedWorkflowResolver();
-        when(connectedWorkflows.protectSession(any()))
-                .thenThrow(new TrelloBoardSetupException(
-                        "setup_workflow_invalid", "cannot protect credentials of connected board 'Other'"));
-        SymphonyOrchestrator orchestrator = orchestrator(workflow, tracker, runner, connectedWorkflows);
-
-        // when
+        when(runner.run(any())).thenReturn(AgentRunResult.fail("synthetic failure"));
+        var protection = new SessionProtection();
+        SymphonyOrchestrator orchestrator = orchestrator(workflow, tracker, runner, protection.resolver());
         orchestrator.start();
-        waitUntil(() -> tracker.candidateFetches.get() >= 1);
-        RuntimeSnapshot snapshot = orchestrator.snapshot();
-        orchestrator.stop();
+        awaitRetryAttempt(orchestrator, 1);
+        protection.breakWith(UNRESOLVABLE_BOARD);
 
-        // then
-        assertThat(snapshot.counts().running()).isZero();
-        verify(runner, never()).run(any());
+        try (var logs = ThreadLogRecords.onCurrentThread(SymphonyOrchestrator.class)) {
+
+            // when
+            orchestrator.retryNowForTests("card-1");
+            orchestrator.retryNowForTests("card-1");
+
+            // then
+            assertThat(logs.records())
+                    .extracting(LogRecord::getMessage)
+                    .filteredOn(message -> message.contains("outcome=dispatch_blocked"))
+                    .hasSize(1);
+        } finally {
+            orchestrator.stop();
+        }
+    }
+
+    @Test
+    void unexpectedProtectionFailureKeepsItsStackTraceAndTheCardReturnsByPolling() throws Exception {
+        // given
+        Path workflow = tempDir.resolve("WORKFLOW.md");
+        writeWorkflow(workflow, "60000");
+        var tracker = new FakeTracker(List.of(TestCards.card("card-1", "TRELLO-abc", "Todo")));
+        var runs = new AtomicInteger();
+        AgentRunner runner = mock();
+        when(runner.run(any())).thenAnswer(invocation -> {
+            runs.incrementAndGet();
+            return AgentRunResult.fail("synthetic failure");
+        });
+        var protection = new SessionProtection();
+        SymphonyOrchestrator orchestrator = orchestrator(workflow, tracker, runner, protection.resolver());
+        orchestrator.start();
+        awaitRetryAttempt(orchestrator, 1);
+        var programmingError = new IllegalStateException();
+        protection.breakWith(programmingError);
+
+        try (var logs = ThreadLogRecords.onCurrentThread(SymphonyOrchestrator.class)) {
+
+            // when
+            Throwable retryFailure = catchThrowable(() -> orchestrator.retryNowForTests("card-1"));
+            orchestrator.tickNowForTests();
+            List<LogRecord> failures = logs.records();
+            protection.repair();
+            orchestrator.tickNowForTests();
+            waitUntil(() -> runs.get() == 2);
+
+            // then
+            assertThat(retryFailure).isSameAs(programmingError);
+            assertThat(failures)
+                    .filteredOn(logged -> programmingError.equals(logged.getThrown()))
+                    .as("the retry and the tick each report the programming error with its stack trace")
+                    .hasSize(2);
+            assertThat(failures)
+                    .extracting(LogRecord::getMessage)
+                    .noneMatch(message -> message.contains("outcome=dispatch_blocked"));
+        } finally {
+            orchestrator.stop();
+        }
     }
 
     @Test

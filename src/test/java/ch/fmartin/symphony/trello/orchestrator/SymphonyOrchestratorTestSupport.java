@@ -60,19 +60,65 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongUnaryOperator;
 import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
+import org.mockito.stubbing.Answer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 final class SymphonyOrchestratorTestSupport {
     static ConnectedWorkflowResolver connectedWorkflowResolver() {
         ConnectedWorkflowResolver resolver = mock();
-        when(resolver.resolveRuntime(any(), any())).thenAnswer(invocation -> {
+        Answer<EffectiveConfig> resolution = invocation -> {
             WorkflowDefinition workflow = invocation.getArgument(0);
             ConfigResolver config = invocation.getArgument(1);
             return config.resolve(workflow);
-        });
+        };
+        when(resolver.resolveRuntime(any(), any())).thenAnswer(resolution);
+        when(resolver.resolveOwnBoard(any(), any())).thenAnswer(resolution);
         when(resolver.protectSession(any())).thenAnswer(invocation -> invocation.getArgument(0));
         return resolver;
+    }
+
+    /// A connected-board resolver whose session protection a test breaks and repairs while the
+    /// orchestrator runs. It counts how often the orchestrator resolves the connected boards.
+    static final class SessionProtection {
+        private final AtomicInteger resolutions = new AtomicInteger();
+        private final AtomicReference<Runnable> outcome = new AtomicReference<>(() -> {});
+        private final ConnectedWorkflowResolver resolver = connectedWorkflowResolver();
+
+        SessionProtection() {
+            when(resolver.protectSession(any())).thenAnswer(invocation -> {
+                resolutions.incrementAndGet();
+                outcome.get().run();
+                return invocation.getArgument(0);
+            });
+        }
+
+        SessionProtection(RuntimeException failure) {
+            this();
+            breakWith(failure);
+        }
+
+        ConnectedWorkflowResolver resolver() {
+            return resolver;
+        }
+
+        int resolutions() {
+            return resolutions.get();
+        }
+
+        void breakWith(RuntimeException nextFailure) {
+            outcome.set(() -> {
+                throw nextFailure;
+            });
+        }
+
+        void repair() {
+            outcome.set(() -> {});
+        }
+    }
+
+    static void awaitRetryAttempt(SymphonyOrchestrator orchestrator, int attempt) throws InterruptedException {
+        waitUntil(() -> orchestrator.snapshot().retrying().stream().anyMatch(row -> row.attempt() == attempt));
     }
 
     static final Instant COMMENT_TIME = Instant.parse("2026-01-01T00:00:00Z");
@@ -622,6 +668,27 @@ final class SymphonyOrchestratorTestSupport {
     static SymphonyOrchestrator orchestrator(
             Path workflow, TrackerClient tracker, AgentRunner runner, ConnectedWorkflowResolver connectedWorkflows) {
         return orchestrator(workflow, tracker, runner, connectedWorkflows, new WorkspaceManager(new HookRunner()));
+    }
+
+    static SymphonyOrchestrator orchestrator(
+            Path workflow,
+            TrackerClient tracker,
+            AgentRunner runner,
+            ConnectedWorkflowResolver connectedWorkflows,
+            Clock clock) {
+        var orchestrator = new SymphonyOrchestrator(
+                new WorkflowLoader(),
+                new ConfigResolver(),
+                connectedWorkflows,
+                tracker,
+                runner,
+                new PromptRenderer(),
+                new WorkspaceManager(new HookRunner()),
+                clock,
+                Optional.empty(),
+                NO_JITTER);
+        orchestrator.workflowPath = workflow;
+        return orchestrator;
     }
 
     static SymphonyOrchestrator orchestrator(
