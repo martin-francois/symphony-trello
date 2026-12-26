@@ -5,3 +5,4 @@ src/test/resources/**/*FuzzerInputs/** binary
 .gitattributes text eol=lf
 docs/demo/** text=auto eol=lf
 scripts/readme-demo-*.ts text eol=lf
+scripts/readme-demo-docker/docker text eol=lf

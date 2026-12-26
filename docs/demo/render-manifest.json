@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceSha256": "a456d09f75f557c404cf54269c13613827c13365ceb06f6368665d756f5eb221",
+  "sourceSha256": "1947fa15df0e1145a5f90afad9aee8ed1a7243621389eb36683624124afdeccd",
   "sourceFiles": [
     ".gitattributes",
     "docs/demo/assets/captures/github-pr-merged.jpg",
@@ -28,13 +28,14 @@
     "docs/demo/index.html",
     "docs/demo/index.motion.json",
     "docs/demo/meta.json",
+    "scripts/readme-demo-docker/docker",
     "scripts/readme-demo-hyperframes.ts",
     "scripts/readme-demo-manifest.ts",
     "scripts/readme-demo-process.ts",
     "scripts/readme-demo-timing.ts",
     "scripts/render-readme-demo.ts"
   ],
-  "hyperframesVersion": "0.8.191",
-  "videoSha256": "d30a74363018dbe38a6315168a9234956b5368c0bab6c9f82cf182ea3d64926f",
-  "posterSha256": "9c7440040e9c1cd228425067a8f09de2c6f8020978d7f3300e6ffa3524028d35"
+  "hyperframesVersion": "0.10.49",
+  "videoSha256": "a64bf1c97ac4a759c3861f4d427b28e2b4ba2db18c4147305f6f15c0ce76accb",
+  "posterSha256": "965b5ff0f369cf2e86e8e72727e172a0be1bb0930c2ae51199d55b90ffc025c3"
 }
