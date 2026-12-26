@@ -77,6 +77,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import picocli.CommandLine;
+import picocli.CommandLine.Model.OptionSpec;
 import tools.jackson.databind.json.JsonMapper;
 
 final class TrelloBoardSetupMainTest {
@@ -755,6 +757,86 @@ final class TrelloBoardSetupMainTest {
                         workflow.toString())
                 .stdoutDoesNotContain("lookup-key", "https://trello.com/b/lookup-key/lookup-board")
                 .stderrEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"--board", "--workflow"})
+    void privateDiagnosticsReportEveryOptionTheParserAccepts(String selector) throws Exception {
+        // given
+        Path configDir = Files.createDirectories(tempDir.resolve("every-option-config"));
+        Path workspaceRoot = tempDir.resolve("every-option-workspaces");
+        Path manifest = configDir.resolve("boards.json");
+        Path workflow = configDir.resolve("WORKFLOW.every-option.md");
+        Path output = tempDir.resolve("every-option.json");
+        Files.writeString(workflow, TestWorkflows.workflowWithBoardAndPort("every-option-board", 19186));
+        new ConnectedBoardRepository(manifest)
+                .save(new ConnectedBoardManifest(List.of(new ConnectedBoard(
+                        "every-option-board",
+                        "every-option-key",
+                        "Every Option Board",
+                        "https://trello.com/b/every-option-key/every-option-board",
+                        workflow,
+                        configDir.resolve(".env"),
+                        workspaceRoot,
+                        19186,
+                        false,
+                        List.of(),
+                        false))));
+        // A lookup of a malformed token keeps the run free of tool probes.
+        Map<String, String> values = Map.of(
+                "--board",
+                "every-option-board",
+                "--workflow",
+                workflow.toString(),
+                "--output",
+                output.toString(),
+                "--lookup",
+                "malformed-token",
+                "--config-dir",
+                configDir.toString(),
+                "--workspace-root",
+                workspaceRoot.toString(),
+                "--state-home",
+                tempDir.resolve("every-option-state").toString(),
+                "--manifest",
+                manifest.toString(),
+                "--app-home",
+                tempDir.resolve("every-option-app").toString());
+        List<String> args = new ArrayList<>(List.of("diagnostics"));
+        List<String> reportedArgs = new ArrayList<>(args);
+        for (OptionSpec option : new CommandLine(new TrelloBoardSetupMain.DiagnosticsCommand())
+                .getCommandSpec()
+                .options()) {
+            String name = option.longestName();
+            boolean otherSelector = Set.of("--board", "--workflow").contains(name) && !name.equals(selector);
+            if (otherSelector || option.usageHelp() || option.versionHelp()) {
+                continue;
+            }
+            args.add(name);
+            reportedArgs.add(name);
+            if (option.arity().max() > 0) {
+                assertThat(values).as("sample value for %s", name).containsKey(name);
+                args.add(values.get(name));
+                reportedArgs.add(ShellCommandRenderer.argumentWhereNeeded(values.get(name), null));
+            }
+        }
+
+        // when
+        CliRunResult result = runCli(args.toArray(String[]::new));
+
+        // then
+        result.assertSuccess().stderrEmpty();
+        String report = new JsonMapper()
+                .readTree(Files.readString(output))
+                .get("report")
+                .asString();
+        assertThat(report.lines())
+                .filteredOn(line -> line.startsWith("- **command:** "))
+                .singleElement()
+                .satisfies(line -> assertThat(
+                                line.substring("- **command:** ".length()).split(" "))
+                        .as("the reported command holds every option of the parsed command")
+                        .containsExactlyInAnyOrderElementsOf(reportedArgs));
     }
 
     @Test

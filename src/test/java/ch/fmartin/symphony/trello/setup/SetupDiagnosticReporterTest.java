@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 
 import ch.fmartin.symphony.trello.testsupport.RecordingTerminal;
 import ch.fmartin.symphony.trello.testsupport.TestWorkflows;
+import com.google.common.collect.ImmutableSet;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.BufferedReader;
@@ -44,15 +45,22 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -63,17 +71,24 @@ final class SetupDiagnosticReporterTest {
     private static final int OUT_OF_RANGE_PORT_LOW = -1;
     private static final int OUT_OF_RANGE_PORT_HIGH = 99_999;
     private static final String SYNTHETIC_BOARD_ID = "000000000000000000000001";
-    /// Accepted setup-local options the failure report does not print yet.
-    private static final List<String> OPTIONS_THE_REPORT_LEAVES_OUT = List.of(
-            "--no-in-progress",
+    /// Option pairs that setup-local rejects together.
+    private static final List<List<String>> EXCLUSIVE_SETUP_LOCAL_OPTIONS = List.of(
+            List.of("--github", "--no-github"),
+            List.of("--board", "--board-name"),
+            List.of("--in-progress", "--no-in-progress"));
+    /// Setup-local options whose value is no private data, so the report shows it.
+    private static final Set<String> SETUP_LOCAL_OPTIONS_WITH_PUBLIC_VALUES = Set.of(
+            "--server-port",
             "--max-agents",
             "--codex-model",
             "--codex-reasoning-effort",
             CodexReviewerOverrides.MODEL_OPTION,
             CodexReviewerOverrides.REASONING_EFFORT_OPTION);
-    /// Option pairs that setup-local rejects together.
-    private static final List<List<String>> EXCLUSIVE_SETUP_LOCAL_OPTIONS =
-            List.of(List.of("--github", "--no-github"), List.of("--board", "--board-name"));
+    /// The same for all commands: numbers, model settings, a version, and a diagnostics token.
+    private static final Set<String> COMMAND_OPTIONS_WITH_PUBLIC_VALUES = ImmutableSet.<String>builder()
+            .addAll(SETUP_LOCAL_OPTIONS_WITH_PUBLIC_VALUES)
+            .add("--from-version", "--lookup")
+            .build();
     private static final String ANSI_ESCAPE_IN_LOG = "\u001B";
     private static final String TERMINAL_BELL_IN_LOG = "\u0007";
     private static final String SECRET_DIRECTORY = "secrets";
@@ -1925,7 +1940,8 @@ final class SetupDiagnosticReporterTest {
                         "# Symphony for Trello Private Context",
                         "Private diagnostics context. Do not paste this output into public issues.",
                         "command:** diagnostics --show-private-context --config-dir "
-                                + configDir.normalize()
+                                + ShellCommandRenderer.argumentWhereNeeded(
+                                        configDir.normalize().toString(), null)
                                 + " --deep")
                 .doesNotContain(
                         "# Symphony for Trello Diagnostics",
@@ -2765,6 +2781,33 @@ final class SetupDiagnosticReporterTest {
                         "literal-secret-token",
                         "lookup-secret-key",
                         "https://trello.com/b/lookup-secret-key/lookup-secret-board");
+    }
+
+    @Test
+    void diagnosticsReportNamesTheAppHomeOptionWithoutItsPrivateValue() throws Exception {
+        // given
+        Path configDir = Files.createDirectories(tempDir.resolve("app-home-config"));
+        Path appHome = Files.createDirectories(tempDir.resolve("private-app-home"));
+        var request = new SetupDiagnosticReporter.DiagnosticsRequest(
+                Optional.empty(),
+                Optional.empty(),
+                false,
+                false,
+                Optional.of(appHome),
+                Optional.of(configDir),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty());
+
+        // when
+        String report = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner()).renderDiagnostics(request);
+
+        // then
+        assertThat(reportedCommandTokens(report))
+                .containsSubsequence("--config-dir", "\\<redacted>")
+                .containsSubsequence("--app-home", "\\<redacted>");
+        assertThat(report).doesNotContain("private-app-home");
     }
 
     @Test
@@ -4509,7 +4552,7 @@ final class SetupDiagnosticReporterTest {
     void setupFailureReportUsesOptionNamesTheParsedCommandAccepts(String subcommand) throws Exception {
         // given
         Path configDir = tempDir.resolve("parsed-config");
-        List<String> args = everyReportedSetupLocalOption(subcommand, false, configDir);
+        List<String> args = everySetupLocalOption(subcommand, false, configDir);
         // A dry run deliberately writes no report; its arguments are covered by the round-trip test.
         args.remove("--dry-run");
         LocalSetupRequest request = parsedSetupLocalRequest(args);
@@ -4534,14 +4577,48 @@ final class SetupDiagnosticReporterTest {
                 .doesNotContainNull()
                 .extracting(OptionSpec::hidden)
                 .containsOnly(false);
+        assertThat(tokens)
+                .as("setup-local %s reports every option it was given", subcommand)
+                .containsAll(optionNames(args));
+    }
+
+    @MethodSource("setupLocalSubcommandsWithExclusiveChoices")
+    @ParameterizedTest
+    void setupFailureReportShowsOnlyOptionValuesThatAreNotPrivate(String subcommand, boolean alternative)
+            throws Exception {
+        // given
+        Path configDir = tempDir.resolve("redacted-config");
+        List<String> args = everySetupLocalOption(subcommand, alternative, configDir);
+        args.remove("--dry-run");
+        Map<String, OptionSpec> acceptedOptions = setupLocalOptions(subcommand);
+        Map<String, String> values = sampleOptionValues(configDir);
+        List<String> expectedTokens = new ArrayList<>(commandPrefix(subcommand));
+        for (String option : optionNames(args)) {
+            expectedTokens.add(option);
+            if (acceptedOptions.get(option).arity().max() > 0) {
+                expectedTokens.add(
+                        SETUP_LOCAL_OPTIONS_WITH_PUBLIC_VALUES.contains(option) ? values.get(option) : "\\<redacted>");
+            }
+        }
+        var reporter = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner());
+
+        // when
+        Optional<Path> report = reporter.reportFailure(
+                new TrelloBoardSetupException("setup_workflow_write_failed", "Synthetic write failure"),
+                parsedSetupLocalRequest(args),
+                new RecordingTerminal());
+
+        // then
+        assertThat(reportedCommandTokens(Files.readString(report.orElseThrow())))
+                .as("a new option with a private value belongs in REDACTED_COMMAND_VALUE_OPTIONS")
+                .containsExactlyInAnyOrderElementsOf(expectedTokens);
     }
 
     @MethodSource("setupLocalSubcommandsWithExclusiveChoices")
     @ParameterizedTest
     void reportedSetupLocalArgumentsParseBackToTheSameRequest(String subcommand, boolean alternative) {
         // given
-        List<String> args =
-                everyReportedSetupLocalOption(subcommand, alternative, tempDir.resolve("round-trip-config"));
+        List<String> args = everySetupLocalOption(subcommand, alternative, tempDir.resolve("round-trip-config"));
         LocalSetupRequest request = parsedSetupLocalRequest(args);
 
         // when
@@ -4549,9 +4626,283 @@ final class SetupDiagnosticReporterTest {
 
         // then
         assertThat(reported).first().isEqualTo("setup-local");
+        assertThat(optionNames(reported))
+                .as("setup-local %s reports every option it was given", subcommand)
+                .containsExactlyInAnyOrderElementsOf(optionNames(args));
         assertThat(parsedSetupLocalRequest(reported.subList(1, reported.size())))
                 .as("setup-local %s parsed from %s", subcommand, reported)
                 .isEqualTo(request);
+    }
+
+    @Test
+    void reportedOptionValuesThatStartWithADashParseBackToTheSameRequest() throws Exception {
+        // given
+        LocalSetupRequest request = parsedSetupLocalRequest(List.of(
+                "--non-interactive",
+                "--board-name=-name",
+                "--active=--terminal",
+                "--active=Todo",
+                "--terminal=-done",
+                "--in-progress=--blocked",
+                "--blocked=-",
+                "--codex-model=-model",
+                "--config-dir",
+                tempDir.resolve("dash-config").toString()));
+        var reporter = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner());
+
+        // when
+        List<String> reported = SetupDiagnosticReporter.requestArguments(request);
+        Optional<Path> report = reporter.reportFailure(
+                new TrelloBoardSetupException("setup_workflow_write_failed", "Synthetic write failure"),
+                request,
+                new RecordingTerminal());
+
+        // then
+        assertThat(parsedSetupLocalRequest(reported.subList(1, reported.size())))
+                .as("setup-local parsed from %s", reported)
+                .isEqualTo(request);
+        assertThat(Files.readString(report.orElseThrow()))
+                .contains(
+                        "--board-name=\\<redacted> --active=\\<redacted> --active \\<redacted> --terminal=\\<redacted>"
+                                + " --in-progress=\\<redacted> --blocked=\\<redacted>");
+    }
+
+    @MethodSource("commandValuesQuotedForAShell")
+    @ParameterizedTest
+    void setupFailureReportQuotesCommandValuesForTheShell(String shell, String spaced, String apostrophe) {
+        // given
+        LocalSetupRequest request = parsedSetupLocalRequest(List.of(
+                "--non-interactive",
+                "--config-dir",
+                tempDir.resolve("quoted-config").toString(),
+                "--codex-model",
+                "some model",
+                "--codex-reasoning-effort",
+                "Jane's effort"));
+        var reporter = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner());
+
+        // when
+        String report = underShell(
+                shell,
+                () -> Files.readString(reporter.reportFailure(
+                                new TrelloBoardSetupException("setup_workflow_write_failed", "Synthetic write failure"),
+                                request,
+                                new RecordingTerminal())
+                        .orElseThrow()));
+
+        // then
+        assertThat(report)
+                .contains("command:** setup-local --non-interactive --config-dir \\<redacted> --codex-model " + spaced
+                        + " --codex-reasoning-effort " + apostrophe + "\n");
+    }
+
+    static Stream<Arguments> commandValuesQuotedForAShell() {
+        return Stream.of(
+                Arguments.of("bash", "'some model'", "'Jane'\\''s effort'"),
+                Arguments.of("powershell", "'some model'", "'Jane''s effort'"),
+                Arguments.of("cmd", "\"some model\"", "\"Jane's effort\""));
+    }
+
+    @CsvSource(
+            quoteCharacter = '"',
+            value = {"bash, 'jane'\\''s config'", "powershell, 'jane''s config'", "cmd, \"\"\"jane's config\"\"\""})
+    @ParameterizedTest
+    void privateContextQuotesCommandPathsForTheShell(String shell, String quotedConfigDir) {
+        // given
+        var request = privateCommandRequest(Path.of("jane's config"), tempDir.resolve("state"));
+        var reporter = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner());
+
+        // when
+        String report = underShell(shell, () -> reporter.renderReport(request, true));
+
+        // then
+        assertThat(report)
+                .contains("command:** diagnostics --show-private-context --config-dir " + quotedConfigDir
+                        + " --state-home ");
+    }
+
+    @DisabledOnOs(OS.WINDOWS)
+    @Test
+    void shellReadsTheCommandOfThePrivateContextAsTheOriginalArguments() throws Exception {
+        // given
+        Path configDir = tempDir.resolve("Jane's private config");
+        Path stateHome = tempDir.resolve("state $HOME");
+        String report = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner())
+                .renderReport(privateCommandRequest(configDir, stateHome), true);
+        String command = String.join(" ", reportedCommandTokens(report));
+
+        // when
+        Process shell = new ProcessBuilder("sh", "-c", "printf '%s\\n' " + command).start();
+
+        // then
+        assertThat(shell.inputReader(StandardCharsets.UTF_8).readAllAsString().lines())
+                .containsExactly(
+                        "diagnostics",
+                        "--show-private-context",
+                        "--config-dir",
+                        configDir.toString(),
+                        "--state-home",
+                        stateHome.toString());
+    }
+
+    private static SetupDiagnosticReporter.DiagnosticsRequest privateCommandRequest(Path configDir, Path stateHome) {
+        return new SetupDiagnosticReporter.DiagnosticsRequest(
+                Optional.empty(),
+                Optional.empty(),
+                false,
+                false,
+                Optional.empty(),
+                Optional.of(configDir),
+                Optional.empty(),
+                Optional.of(stateHome),
+                Optional.empty(),
+                Optional.empty());
+    }
+
+    private static String underShell(String shell, Callable<String> action) {
+        var result = new AtomicReference<String>();
+        SetupSystemProperties.withLookup(Map.of(ShellCommandRenderer.SHELL_PROPERTY, shell)::get, () -> {
+            try {
+                result.set(action.call());
+                return 0;
+            } catch (Exception failure) {
+                throw new IllegalStateException("cannot render under " + shell, failure);
+            }
+        });
+        return result.get();
+    }
+
+    @Test
+    void setupFailureReportKeepsAnOptionNameThatContainsAPrivateValue() throws Exception {
+        // given
+        LocalSetupRequest request = parsedSetupLocalRequest(List.of(
+                "--non-interactive",
+                "--active",
+                "progress",
+                "--no-in-progress",
+                "--config-dir",
+                tempDir.resolve("overlap-config").toString(),
+                "--codex-model",
+                "progress"));
+        var reporter = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner());
+
+        // when
+        Optional<Path> report = reporter.reportFailure(
+                new TrelloBoardSetupException("setup_workflow_write_failed", "Synthetic write failure"),
+                request,
+                new RecordingTerminal());
+
+        // then
+        assertThat(reportedCommandTokens(Files.readString(report.orElseThrow())))
+                .containsSubsequence("--active", "\\<redacted>", "--no-in-progress", "--codex-model")
+                .doesNotContain("progress");
+    }
+
+    /// Every option name contains the private value `-`, so a new option that the reporter does not
+    /// know appears damaged in this report.
+    @Test
+    void failureReportsKeepEveryOptionNameOfEveryCommand() throws Exception {
+        // given
+        String value = tempDir.resolve("every-name").toString();
+        List<String> names = new ArrayList<>();
+        List<String> args = new ArrayList<>(List.of("setup-local", "--board-name", "-"));
+        for (OptionSpec option : everyCommandOption()) {
+            String name = option.longestName();
+            names.add(name);
+            args.add(name);
+            if (option.arity().max() > 0) {
+                args.add(value);
+            }
+        }
+
+        // when
+        Optional<Path> report = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner())
+                .write(new RuntimeException("Synthetic failure"), args);
+
+        // then
+        assertThat(reportedCommandTokens(Files.readString(report.orElseThrow())))
+                .as("a new option belongs in REDACTED_COMMAND_VALUE_OPTIONS or SHOWN_COMMAND_OPTIONS")
+                .startsWith("setup-local")
+                .containsAll(names)
+                .doesNotContain(value);
+    }
+
+    /// Each option gets its own relative value, because path redaction recognizes only absolute paths,
+    /// and a value that a redacted option also has would be replaced everywhere in the report.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void failureReportsHideTheRelativeValueOfEveryPrivateOptionOfEveryCommand(boolean attached) throws Exception {
+        // given
+        List<String> args = new ArrayList<>(List.of("setup-local"));
+        // The reporter uses the first occurrence, so it writes its report below the temporary directory.
+        for (String option : List.of("--config-dir", "--state-home", "--app-home", "--workspace-root", "--manifest")) {
+            args.add(option);
+            args.add(tempDir.resolve(option.substring(2)).toString());
+        }
+        Set<String> privateOptions = new TreeSet<>();
+        for (OptionSpec option : everyCommandOption()) {
+            if (option.arity().max() > 0 && !COMMAND_OPTIONS_WITH_PUBLIC_VALUES.contains(option.longestName())) {
+                privateOptions.add(option.longestName());
+            }
+        }
+        List<String> expectedTokens = new ArrayList<>();
+        for (String option : privateOptions) {
+            String value = "syntheticprivate%02d".formatted(expectedTokens.size());
+            if (attached) {
+                args.add(option + "=" + value);
+                expectedTokens.add(option + "=\\<redacted>");
+            } else {
+                args.addAll(List.of(option, value));
+                expectedTokens.addAll(List.of(option, "\\<redacted>"));
+            }
+        }
+
+        // when
+        Optional<Path> report = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner())
+                .write(new RuntimeException("Synthetic failure"), args);
+
+        // then
+        String content = Files.readString(report.orElseThrow());
+        assertThat(privateOptions).contains("--agent-workspace", "--workflow", "--active");
+        assertThat(content)
+                .as("an option with a private value belongs in REDACTED_COMMAND_VALUE_OPTIONS")
+                .doesNotContain("syntheticprivate")
+                .contains(String.join(" ", expectedTokens));
+    }
+
+    private static List<OptionSpec> everyCommandOption() {
+        try (var output = new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8)) {
+            var root = new CommandLine(new TrelloBoardSetupMain(
+                            mock(), mock(), mock(), new BufferedReader(new StringReader("")), output, output))
+                    .addSubcommand("setup-local", setupLocalParser())
+                    .addSubcommand(CardHelperCommands.COMMAND, new CardHelperCommands(mock(), Map.of(), output));
+            List<OptionSpec> options = new ArrayList<>();
+            addOptions(root, options);
+            return options;
+        }
+    }
+
+    private static void addOptions(CommandLine command, List<OptionSpec> options) {
+        for (OptionSpec option : command.getCommandSpec().options()) {
+            if (!option.usageHelp() && !option.versionHelp()) {
+                options.add(option);
+            }
+        }
+        for (CommandLine subcommand : command.getSubcommands().values()) {
+            addOptions(subcommand, options);
+        }
+    }
+
+    @Test
+    void setupFailureReportLeavesOutOptionsThatWereNotGiven() {
+        // given
+        LocalSetupRequest request = parsedSetupLocalRequest(List.of("--non-interactive"));
+
+        // when
+        List<String> reported = SetupDiagnosticReporter.requestArguments(request);
+
+        // then
+        assertThat(reported).containsExactly("setup-local", "--non-interactive");
     }
 
     @Test
@@ -5290,10 +5641,21 @@ final class SetupDiagnosticReporterTest {
         return subcommand.isEmpty() ? List.of("setup-local") : List.of("setup-local", subcommand);
     }
 
-    /// Arguments that pass every option the subcommand accepts and the report prints. From each
+    private static List<String> optionNames(List<String> args) {
+        List<String> names = new ArrayList<>();
+        for (String arg : args) {
+            if (arg.startsWith("--")) {
+                names.add(arg);
+            }
+        }
+        return names;
+    }
+
+    /// Arguments that pass every option the parser of the subcommand accepts, so an option added
+    /// later is part of the reported-command tests without a change here. From each
     /// exclusive pair, the first option is used, or the second one when `alternative` is set and the
     /// subcommand accepts it.
-    private List<String> everyReportedSetupLocalOption(String subcommand, boolean alternative, Path configDir) {
+    private List<String> everySetupLocalOption(String subcommand, boolean alternative, Path configDir) {
         Map<String, OptionSpec> acceptedOptions = setupLocalOptions(subcommand);
         Map<String, String> values = sampleOptionValues(configDir);
         List<String> args = new ArrayList<>();
@@ -5306,8 +5668,7 @@ final class SetupDiagnosticReporterTest {
             if (!name.equals(option.longestName()) || option.hidden() || option.usageHelp() || option.versionHelp()) {
                 continue;
             }
-            if (!OPTIONS_THE_REPORT_LEAVES_OUT.contains(name)
-                    && !excludedByExclusiveChoice(name, alternative, acceptedOptions)) {
+            if (!excludedByExclusiveChoice(name, alternative, acceptedOptions)) {
                 addSampleOption(args, option, values);
             }
         }
@@ -5358,6 +5719,11 @@ final class SetupDiagnosticReporterTest {
                 Map.entry("--state-home", tempDir.resolve("round-trip-state").toString()),
                 Map.entry("--manifest", configDir.resolve("boards.json").toString()),
                 Map.entry("--server-port", "19300"),
+                Map.entry("--max-agents", "3"),
+                Map.entry("--codex-model", "synthetic-model"),
+                Map.entry("--codex-reasoning-effort", "high"),
+                Map.entry(CodexReviewerOverrides.MODEL_OPTION, "synthetic-review-model"),
+                Map.entry(CodexReviewerOverrides.REASONING_EFFORT_OPTION, "low"),
                 Map.entry("--env", configDir.resolve(".env").toString()),
                 Map.entry("--add-path", "/"),
                 Map.entry("--endpoint", "http://127.0.0.1:9/1"));
