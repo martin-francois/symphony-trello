@@ -33,6 +33,7 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,7 @@ import org.mockito.MockedConstruction;
 final class LocalWorkerManagerTest {
     private static final long MISSING_WORKFLOW_STATE_PID = 42L;
     private static final String SECRET_FILE_NAME = "token.txt";
+    private static final String SECRET_DIRECTORY_VARIABLE = "SYNTHETIC_SECRET_DIR";
     /// The same endpoint as [#FOREIGN_ENDPOINT] in a spelling the binding check must normalize.
     private static final String FOREIGN_ENDPOINT_RESPELLED = "HTTPS://Trello.Example.Test:443/1/";
     private static final Duration SECOND_CALLER_WAIT_TIMEOUT = Duration.ofSeconds(5);
@@ -2470,7 +2472,7 @@ final class LocalWorkerManagerTest {
         fixture.save(board);
         Files.createDirectories(fixture.paths.stateHome());
         var store = new ManagedProcessStore(fixture.paths.stateHome());
-        store.recordWorkflowPath(board.workflowPath());
+        store.recordStartAttempt(board.workflowPath(), fixture.paths.defaultEnvPath());
         when(fixture.healthChecker.boardHealth(board)).thenReturn(fixture.sameWorkflow(board));
 
         // when
@@ -2719,16 +2721,6 @@ final class LocalWorkerManagerTest {
                         fixture.importedWorkflowPath().toString());
         retry.assertSuccess();
         assertThat(restartRecord).doesNotExist();
-    }
-
-    private static void stubStartedWorkerOfAnyWorkflow(LocalWorkerManagerTestFixture fixture) throws Exception {
-        when(fixture.platform.isAlive(42)).thenReturn(true);
-        when(fixture.platform.isManaged(eq(42L), eq(fixture.paths.appHome()), any()))
-                .thenReturn(true);
-        when(fixture.platform.stop(eq(42L), any(Duration.class), any(Duration.class)))
-                .thenReturn(true);
-        when(fixture.healthChecker.waitForSameWorkflow(any(), anyInt(), any()))
-                .thenAnswer(invocation -> fixture.sameWorkflow(invocation.getArgument(0)));
     }
 
     @Test
@@ -3546,6 +3538,126 @@ final class LocalWorkerManagerTest {
         verify(fixture.platform, never()).start(any(), any(), any(), any(), any());
     }
 
+    /// Startup reads the variable of a `file:$NAME/...` secret path from the process environment and
+    /// then from the env file it selects. The lookup must do the same, or the printed token leads nowhere.
+    @EnumSource
+    @ParameterizedTest
+    void startPrintsASecretFileTokenThatResolvesThroughTheEnvironmentItUsed(SecretDirectorySource source)
+            throws Exception {
+        // given
+        Map<String, String> environment = source == SecretDirectorySource.PROCESS_ENVIRONMENT
+                ? Map.of(SECRET_DIRECTORY_VARIABLE, source.directory())
+                : Map.of();
+        var fixture = new LocalWorkerManagerTestFixture(tempDir, environment);
+        Path configDir = fixture.paths.configDir();
+        Files.createDirectories(configDir);
+        writeEnvWithSecretDirectory(fixture, fixture.paths.defaultEnvPath(), SecretDirectorySource.DEFAULT_ENV_FILE);
+        Path boardEnv = configDir.resolve(".env.board");
+        writeEnvWithSecretDirectory(fixture, boardEnv, SecretDirectorySource.BOARD_ENV_FILE);
+        Path overrideEnv = tempDir.resolve(".env.override");
+        writeEnvWithSecretDirectory(fixture, overrideEnv, SecretDirectorySource.EXPLICIT_ENV_FILE);
+        Path workflow = (source.connected() && !source.outsideConfigDir()
+                        ? configDir
+                        : Files.createDirectories(tempDir.resolve("Users").resolve("Jane Doe")))
+                .resolve("WORKFLOW.secret-directory.md");
+        Files.writeString(workflow, """
+                ---
+                tracker:
+                  kind: trello
+                  board_id: board-1
+                  api_key: "$TRELLO_API_KEY"
+                  api_token: "file:$%s/missing-token.txt"
+                server:
+                  port: 18080
+                ---
+                Body
+                """.formatted(SECRET_DIRECTORY_VARIABLE));
+        if (source.connected()) {
+            fixture.save(ConnectedBoardBuilder.connectedBoard(workflow)
+                    .withBoardId("board-1")
+                    .withBoardKey("board-1")
+                    .withBoardName("Queue")
+                    .withBoardUrl("https://trello.com/b/board-1")
+                    .withEnvPath(boardEnv)
+                    .withWorkspaceRoot(fixture.paths.workspaceRoot())
+                    .build());
+        }
+        StartWorkerRequest request = source.request(fixture, workflow, overrideEnv);
+        Path secretPath = workflow.resolveSibling(source.directory()).resolve("missing-token.txt");
+        String secretFileToken = PrivateContextTokens.pathToken(configDir, secretPath);
+
+        // when
+        Throwable thrown = catchThrowable(() -> fixture.start(request));
+
+        // then
+        assertThat(thrown)
+                .hasMessageContaining("secret_file_token=%s", secretFileToken)
+                .hasMessageNotContaining(source.directory());
+        String lookup = new SetupDiagnosticReporter(environment, new FakeCommandRunner())
+                .renderReport(DiagnosticsRequests.lookupWithoutSelector(fixture.paths, secretFileToken), true);
+        assertThat(lookup)
+                .contains(
+                        "- **lookup_status:** found",
+                        "| secret_file | tracker.api_token | \\" + secretFileToken + " | " + secretPath + " |")
+                .doesNotContain("test-key", "test-token");
+        verify(fixture.platform, never()).start(any(), any(), any(), any(), any());
+    }
+
+    private static void writeEnvWithSecretDirectory(
+            LocalWorkerManagerTestFixture fixture, Path envPath, SecretDirectorySource source) throws Exception {
+        fixture.writeEnv(envPath);
+        Files.writeString(
+                envPath, "\n" + SECRET_DIRECTORY_VARIABLE + "=" + source.directory() + "\n", StandardOpenOption.APPEND);
+    }
+
+    /// The source that supplies the secret directory to `start`. Every other source sets the variable
+    /// too, to another directory, so a lookup that reads the wrong one finds no match.
+    enum SecretDirectorySource {
+        DEFAULT_ENV_FILE(false, false),
+        PROCESS_ENVIRONMENT(true, true),
+        BOARD_ENV_FILE(true, false),
+        EXPLICIT_ENV_FILE(false, true),
+        EXPLICIT_ENV_FILE_OF_CONNECTED_WORKFLOW(true, true),
+        /// The board is selected by name, so `start` finds the workflow to import in the manifest.
+        EXPLICIT_ENV_FILE_OF_BOARD_OUTSIDE_CONFIG_DIR(true, true);
+
+        private final boolean connected;
+        private final boolean explicitEnv;
+
+        SecretDirectorySource(boolean connected, boolean explicitEnv) {
+            this.connected = connected;
+            this.explicitEnv = explicitEnv;
+        }
+
+        boolean connected() {
+            return connected;
+        }
+
+        boolean outsideConfigDir() {
+            return this == EXPLICIT_ENV_FILE_OF_BOARD_OUTSIDE_CONFIG_DIR;
+        }
+
+        StartWorkerRequest request(LocalWorkerManagerTestFixture fixture, Path workflow, Path overrideEnv) {
+            if (outsideConfigDir()) {
+                return fixture.startRequest("Queue", overrideEnv);
+            }
+            return explicitEnv
+                    ? fixture.startWorkflowRequest(workflow, overrideEnv)
+                    : fixture.startWorkflowRequest(workflow);
+        }
+
+        String directory() {
+            return switch (this) {
+                case DEFAULT_ENV_FILE -> "secrets-default";
+                case PROCESS_ENVIRONMENT -> "secrets-process";
+                case BOARD_ENV_FILE -> "secrets-board";
+                case EXPLICIT_ENV_FILE,
+                        EXPLICIT_ENV_FILE_OF_CONNECTED_WORKFLOW,
+                        EXPLICIT_ENV_FILE_OF_BOARD_OUTSIDE_CONFIG_DIR -> "secrets-explicit";
+            };
+        }
+    }
+
     static Stream<Arguments> unresolvableSecretFiles() {
         return Stream.of(
                 Arguments.of("missing secret file", UnresolvableSecretFile.MISSING),
@@ -3585,6 +3697,144 @@ final class LocalWorkerManagerTest {
                         "| secret_file | tracker.api_token | \\" + secretFileToken + " | " + secretPath + " |");
     }
 
+    /// Startup reads the secret file before it checks the kind, so it also prints a token here.
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  kind: synthetic\n"})
+    void startOfAWorkflowWithoutATrelloKindPrintsATokenThatResolves(String kind) throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        Files.createDirectories(fixture.paths.configDir());
+        writeEnvWithSecretDirectory(fixture, fixture.paths.defaultEnvPath(), SecretDirectorySource.DEFAULT_ENV_FILE);
+        Path workflow =
+                Files.writeString(tempDir.resolve("WORKFLOW.kind.md"), """
+                ---
+                tracker:
+                %s  board_id: board-1
+                  api_key: "$TRELLO_API_KEY"
+                  api_token: "file:$%s/missing-token.txt"
+                server:
+                  port: 18080
+                ---
+                Body
+                """.formatted(kind, SECRET_DIRECTORY_VARIABLE));
+        Path secretPath = tempDir.resolve(SecretDirectorySource.DEFAULT_ENV_FILE.directory())
+                .resolve("missing-token.txt");
+        String token = PrivateContextTokens.pathToken(fixture.paths.configDir(), secretPath);
+
+        // when
+        Throwable thrown = catchThrowable(() -> fixture.start(fixture.startWorkflowRequest(workflow)));
+
+        // then
+        assertThat(thrown).hasMessageContaining("secret_file_token=%s", token);
+        assertThat(lookupWithoutSelector(fixture, token))
+                .contains("- **lookup_status:** found", " | " + secretPath + " |");
+        assertThat(new WorkflowConfigEditor().trackerCredentialReferences(workflow))
+                .as("the credential check of the worker still covers only Trello workflows")
+                .isEmpty();
+    }
+
+    /// The import resolves the secret next to the link it was given, not next to the first source.
+    @Test
+    void startOfAnImportedWorkflowThroughAnotherDirectoryLinkPrintsATokenThatResolves() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        fixture.writeEnv(Files.createDirectories(fixture.paths.configDir()).resolve(".env"));
+        Path source = Files.writeString(
+                Files.createDirectories(tempDir.resolve("source")).resolve("WORKFLOW.source.md"),
+                workflowWithRelativeSecretFile());
+        ConnectedBoard managed = fixture.connectedBoard("board-1", "Queue");
+        Files.writeString(managed.workflowPath(), workflowWithRelativeSecretFile());
+        fixture.save(ConnectedBoardBuilder.from(managed)
+                .withSourceWorkflowPath(source)
+                .build());
+        Path linkDir = Files.createSymbolicLink(tempDir.resolve("source-link"), source.getParent());
+        Path linkedSecret = linkDir.resolve(SECRET_FILE_NAME);
+        String linkedToken = PrivateContextTokens.pathToken(fixture.paths.configDir(), linkedSecret);
+        Path managedSecret = source.resolveSibling(SECRET_FILE_NAME);
+        String managedToken = PrivateContextTokens.pathToken(fixture.paths.configDir(), managedSecret);
+
+        // when
+        Throwable thrown = catchThrowable(
+                () -> fixture.start(fixture.startWorkflowRequest(linkDir.resolve(source.getFileName()))));
+
+        // then
+        assertThat(thrown).hasMessageContaining("secret_file_token=%s", linkedToken);
+        assertThat(lookupWithoutSelector(fixture, linkedToken))
+                .contains("- **lookup_status:** found", " | " + linkedSecret + " |");
+        assertThat(lookupWithoutSelector(fixture, managedToken))
+                .as("the managed snapshot still uses the directory it was imported from")
+                .contains("- **lookup_status:** found", " | " + managedSecret + " |");
+    }
+
+    @Test
+    void stopOfAnImportedWorkflowLeavesNoRecordedStartAttempt() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        fixture.writeEnv(Files.createDirectories(fixture.paths.configDir()).resolve(".env"));
+        ConnectedBoard external = fixture.connectedBoard("board-1", "Queue");
+        Path source = Files.move(external.workflowPath(), tempDir.resolve("WORKFLOW.source.md"));
+        when(fixture.platform.start(any(), eq(fixture.paths.appHome()), any(), any(), any()))
+                .thenThrow(new IOException("synthetic launch failure"))
+                .thenReturn(new ManagedProcessHandle(42))
+                .thenThrow(new IOException("synthetic launch failure"));
+        stubStartedWorkerOfAnyWorkflow(fixture);
+        var store = new ManagedProcessStore(fixture.paths.stateHome());
+
+        // when
+        Throwable failedImport = catchThrowable(() -> fixture.start(fixture.startWorkflowRequest(source)));
+        List<Path> recordsAfterFailedImport = store.recordedWorkflowPaths();
+        fixture.start(fixture.startWorkflowRequest(fixture.importedWorkflowPath()))
+                .assertSuccess();
+        Throwable failedReimport = catchThrowable(() -> fixture.start(fixture.startWorkflowRequest(source)));
+        List<Path> recordsAfterFailedReimport = store.recordedWorkflowPaths();
+        WorkerRunResult stop = fixture.stop(fixture.stopWorkflowRequest(source));
+
+        // then
+        assertThat(failedImport).hasMessageContaining("synthetic launch failure");
+        assertThat(failedReimport).hasMessageContaining("synthetic launch failure");
+        assertThat(List.of(recordsAfterFailedImport, recordsAfterFailedReimport))
+                .as("a failed start keeps the attempts of the source and of its managed copy")
+                .allSatisfy(records ->
+                        assertThat(records).containsExactlyInAnyOrder(source, fixture.importedWorkflowPath()));
+        stop.assertSuccess();
+        assertThat(store.recordedWorkflowPaths()).isEmpty();
+    }
+
+    @Test
+    void disconnectOfAnImportedWorkflowLeavesNoRecordedStartAttempt() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        fixture.writeEnv(Files.createDirectories(fixture.paths.configDir()).resolve(".env"));
+        Path source = Files.move(
+                fixture.connectedBoard("board-1", "Queue").workflowPath(), tempDir.resolve("WORKFLOW.source.md"));
+        when(fixture.platform.start(any(), eq(fixture.paths.appHome()), any(), any(), any()))
+                .thenReturn(new ManagedProcessHandle(42));
+        stubStartedWorkerOfAnyWorkflow(fixture);
+        fixture.start(fixture.startWorkflowRequest(source)).assertSuccess();
+        var repository = new ConnectedBoardRepository(fixture.paths.manifestPath());
+        ConnectedBoard other = fixture.connectedBoard("board-2", "Other");
+        repository.save(repository.loadForLifecycle().withBoard(other));
+
+        // when
+        fixture.manager.disconnect(
+                fixture.stopWorkflowRequest(source), new PrintStream(OutputStream.nullOutputStream()));
+
+        // then
+        assertThat(new ManagedProcessStore(fixture.paths.stateHome()).recordedWorkflowPaths())
+                .isEmpty();
+        assertThat(repository.loadForLifecycle().boards()).containsExactly(other);
+    }
+
+    private static void stubStartedWorkerOfAnyWorkflow(LocalWorkerManagerTestFixture fixture) throws Exception {
+        when(fixture.platform.isAlive(42)).thenReturn(true);
+        when(fixture.platform.isManaged(eq(42L), eq(fixture.paths.appHome()), any()))
+                .thenReturn(true);
+        when(fixture.platform.stop(eq(42L), any(Duration.class), any(Duration.class)))
+                .thenReturn(true);
+        when(fixture.healthChecker.waitForSameWorkflow(any(), anyInt(), any()))
+                .thenAnswer(invocation -> fixture.sameWorkflow(invocation.getArgument(0)));
+    }
+
     @Test
     void stopWithoutConnectedBoardsForgetsRecordedAttemptsWithoutPids() throws Exception {
         // given
@@ -3592,7 +3842,7 @@ final class LocalWorkerManagerTest {
         Files.createDirectories(fixture.paths.stateHome());
         Path workflow = tempDir.resolve("WORKFLOW.failed-start.md");
         var store = new ManagedProcessStore(fixture.paths.stateHome());
-        store.recordWorkflowPath(workflow);
+        store.recordStartAttempt(workflow, fixture.paths.defaultEnvPath());
 
         // when
         WorkerRunResult result = fixture.stop(fixture.stopAllRequest());
@@ -4055,7 +4305,7 @@ final class LocalWorkerManagerTest {
         var fixture = new LocalWorkerManagerTestFixture(tempDir);
         StalePidScenario scenario = stalePidScenario(fixture);
         var store = new ManagedProcessStore(fixture.paths.stateHome());
-        store.recordWorkflowPath(scenario.board().workflowPath());
+        store.recordStartAttempt(scenario.board().workflowPath(), fixture.paths.defaultEnvPath());
 
         // when
         WorkerRunResult firstStop = fixture.stop(fixture.stopRequest("Queue"));
@@ -4138,8 +4388,8 @@ final class LocalWorkerManagerTest {
         Path staleWorkflow = fixture.paths.configDir().resolve("WORKFLOW.stale.md");
         store.writePid(store.files(managedWorkflow).pidFile(), 41);
         store.writePid(store.files(staleWorkflow).pidFile(), 42);
-        store.recordWorkflowPath(managedWorkflow);
-        store.recordWorkflowPath(staleWorkflow);
+        store.recordStartAttempt(managedWorkflow, fixture.paths.defaultEnvPath());
+        store.recordStartAttempt(staleWorkflow, fixture.paths.defaultEnvPath());
         when(fixture.platform.isAlive(41L)).thenReturn(true);
         when(fixture.platform.isAlive(42L)).thenReturn(true);
         when(fixture.platform.isManaged(41L, fixture.paths.appHome())).thenReturn(true);

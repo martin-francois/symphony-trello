@@ -91,7 +91,8 @@ final class ConnectedBoardDisconnectTest {
         ConnectedBoard board = fixture.connectedBoard("board-1", "Queue");
         fixture.save(board);
         var files = fixture.writeManagedPid(board, 42);
-        new ManagedProcessStore(fixture.paths.stateHome()).recordWorkflowPath(board.workflowPath());
+        new ManagedProcessStore(fixture.paths.stateHome())
+                .recordStartAttempt(board.workflowPath(), fixture.paths.defaultEnvPath());
         try (var bytes = new ByteArrayOutputStream();
                 var out = new PrintStream(bytes, false, StandardCharsets.UTF_8)) {
 
@@ -126,7 +127,8 @@ final class ConnectedBoardDisconnectTest {
         ConnectedBoard board = fixture.connectedBoard("board-1", "Queue");
         fixture.save(board);
         var files = fixture.writeManagedPid(board, 42);
-        new ManagedProcessStore(fixture.paths.stateHome()).recordWorkflowPath(board.workflowPath());
+        new ManagedProcessStore(fixture.paths.stateHome())
+                .recordStartAttempt(board.workflowPath(), fixture.paths.defaultEnvPath());
         when(fixture.platform.isAlive(42)).thenReturn(true);
         when(fixture.platform.isManaged(42, fixture.paths.appHome(), board.workflowPath()))
                 .thenReturn(false);
@@ -191,7 +193,8 @@ final class ConnectedBoardDisconnectTest {
             editor.updateServerPort(board.workflowPath(), board.serverPort());
             fixture.save(board);
             var files = fixture.managedFiles(board);
-            new ManagedProcessStore(fixture.paths.stateHome()).recordWorkflowPath(board.workflowPath());
+            new ManagedProcessStore(fixture.paths.stateHome())
+                    .recordStartAttempt(board.workflowPath(), fixture.paths.defaultEnvPath());
             if (staleTracking) {
                 fixture.writeManagedPid(board, 42);
                 when(fixture.platform.isAlive(42)).thenReturn(true);

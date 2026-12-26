@@ -118,20 +118,11 @@ final class LocalWorkerManager {
         ConnectedWorkflowResolver.requireSingleSelector(request.board(), request.workflow());
         ConnectedBoard board;
         if (request.workflow().isPresent()) {
-            workflowConfig.requireLaunchableWorkflowFile(request.workflow().orElseThrow());
-            validateWorkerEnvPath(request.envPath()
-                    .or(() -> manifest.selectWorkflow(request.workflow().orElseThrow())
-                            .map(ConnectedBoard::envPath))
-                    .orElseGet(paths::defaultEnvPath));
-            Files.createDirectories(paths.stateHome());
-            new ManagedProcessStore(paths.stateHome())
-                    .recordWorkflowPath(request.workflow().orElseThrow());
-            board = workflowImport.connect(
-                    paths,
-                    request.workflow().orElseThrow(),
-                    request.envPath(),
-                    replaced -> stopWorker(paths, new ManagedProcessStore(paths.stateHome()), replaced, out),
-                    out);
+            Path workflow = request.workflow().orElseThrow();
+            Path importEnvPath = request.envPath()
+                    .or(() -> manifest.selectWorkflow(workflow).map(ConnectedBoard::envPath))
+                    .orElseGet(paths::defaultEnvPath);
+            board = importWorkflow(paths, workflow, importEnvPath, request.envPath(), out);
         } else {
             board = ConnectedWorkflowResolver.select(manifest, request.board(), Optional.empty(), "start");
         }
@@ -272,12 +263,7 @@ final class LocalWorkerManager {
             LocalWorkerPaths paths, ConnectedBoard board, Path envPath, boolean explicitEnvOverride, PrintStream out)
             throws IOException {
         if (!ManagedWorkflowImport.managed(board.workflowPath(), paths.configDir())) {
-            board = workflowImport.connect(
-                    paths,
-                    board.workflowPath(),
-                    Optional.of(envPath),
-                    replaced -> stopWorker(paths, new ManagedProcessStore(paths.stateHome()), replaced, out),
-                    out);
+            board = importWorkflow(paths, board.workflowPath(), envPath, Optional.of(envPath), out);
         }
         validateWorkerWorkflowPath(board.workflowPath());
         validateWorkerEnvPath(envPath);
@@ -307,6 +293,47 @@ final class LocalWorkerManager {
         }
     }
 
+    /// Records the start of a workflow that is imported first, because the import already resolves
+    /// its secret files. The process lock is released before the import: the import takes the
+    /// connected-board manifest lock, and other commands take the process lock while holding that one.
+    private ConnectedBoard importWorkflow(
+            LocalWorkerPaths paths, Path workflow, Path recordedEnvPath, Optional<Path> envPath, PrintStream out)
+            throws IOException {
+        workflowConfig.requireLaunchableWorkflowFile(workflow);
+        validateWorkerEnvPath(recordedEnvPath);
+        recordImportAttempt(paths, workflow, recordedEnvPath);
+        ManagedWorkflowImport.StopReplaced stop = replaced -> {
+            stopWorker(paths, new ManagedProcessStore(paths.stateHome()), replaced, out);
+            // That stop also forgets the source, but this attempt can still fail and print its paths.
+            recordImportAttempt(paths, workflow, recordedEnvPath);
+        };
+        return workflowImport.connect(paths, workflow, envPath, stop, out);
+    }
+
+    private static void recordImportAttempt(LocalWorkerPaths paths, Path workflow, Path envPath) throws IOException {
+        Files.createDirectories(paths.stateHome());
+        var store = new ManagedProcessStore(paths.stateHome());
+        try (var ignored = acquireProcessLock(store.files(workflow))) {
+            store.recordStartAttempt(workflow, envPath);
+        }
+    }
+
+    /// A start from outside the config directory also records the source it imported, which has no
+    /// worker of its own. A source with a PID file is a worker that this stop did not reach.
+    private static void forgetImportAttempt(LocalWorkerPaths paths, ManagedProcessStore store, ConnectedBoard board)
+            throws IOException {
+        Path source = board.sourceWorkflowPath();
+        if (source == null || !Files.isDirectory(paths.stateHome())) {
+            return;
+        }
+        ManagedProcessStore.ManagedProcessFiles files = store.files(source);
+        try (var ignored = acquireProcessLock(files)) {
+            if (!Files.exists(files.pidFile())) {
+                store.deleteWorkflowPathRecord(files);
+            }
+        }
+    }
+
     private static void validateWorkerEnvPath(Path envPath) {
         if (Files.exists(envPath) && !Files.isRegularFile(envPath)) {
             throw new TrelloBoardSetupException(
@@ -333,7 +360,7 @@ final class LocalWorkerManager {
             throws IOException {
         try (var ignored = acquireProcessLock(files)) {
             // Recorded before the workflow is resolved, so a failed start can still be looked up.
-            store.recordWorkflowPath(board.workflowPath());
+            store.recordStartAttempt(board.workflowPath(), envPath);
             startLocked(paths, board, envPath, explicitEnvOverride, out, store, files, workflowEnvironment);
         }
     }
@@ -881,6 +908,7 @@ final class LocalWorkerManager {
                 stopLocked(paths, store, board, out, files);
                 repository.save(manifest.withoutBoard(board.boardId()));
             }
+            forgetImportAttempt(paths, store, board);
             out.println("Disconnected " + DisplayNames.quotedName(board.boardName()) + ". Trello board unchanged.");
             return 0;
         }
@@ -1081,6 +1109,7 @@ final class LocalWorkerManager {
         } else {
             stopWithProcessLock(paths, store, board, out, files);
         }
+        forgetImportAttempt(paths, store, board);
     }
 
     private void stopLocked(

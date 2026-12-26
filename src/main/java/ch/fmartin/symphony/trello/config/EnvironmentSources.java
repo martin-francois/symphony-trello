@@ -39,6 +39,11 @@ public final class EnvironmentSources implements Function<String, Optional<Strin
         return sources.stream().flatMap(source -> source.lookup(name).stream()).findFirst();
     }
 
+    /// The value of `name` in every source that sets one, also those that an earlier source overrides.
+    public List<String> everyValue(String name) {
+        return sources.stream().flatMap(source -> source.value(name).stream()).toList();
+    }
+
     @Override
     public Optional<String> apply(String name) {
         return lookup(name).map(EnvironmentValue::value);

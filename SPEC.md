@@ -1229,10 +1229,23 @@ PID and log files, under the per-workflow process lock, once the path checks hav
 it resolves the workflow configuration. The record keeps the effective workflow path used for configuration
 resolution, preserving symbolic links in that spelling, because the printed tokens use it too. A `diagnostics` run without a selector
 maps the recorded workflow files that still exist, and their file-backed secret paths, in its
-private context; a state home it cannot list contributes nothing. A run with a selector maps only
+private context; a state home it cannot list contributes nothing. A start that imports a workflow
+from outside the config directory MUST write the record for that workflow before the import, also
+when `--board` selected it, and MUST release the process lock before it waits for the
+connected-board manifest lock. A stop that this import causes MUST keep that record. The record also
+names the env file that the start read. Diagnostics MUST expand a `file:$NAME/...` secret path with the rules of startup:
+the process environment first, then the env file. It MUST use the env file of the connected board and
+the recorded one, or the default env file when the workflow has neither, so a token that a start with
+`--env` printed resolves too. To map these paths, it MUST read each env file once, as
+startup does. A path variable that is unset, or an expanded path that contains a
+Trello credential value from the environment, an env file, or the workflow itself, MUST NOT produce a
+mapping, also when another source overrides that credential. Diagnostics MUST ignore a record that is
+malformed or that names a workflow its file name does not belong to. It MUST map secret paths for any
+`tracker.kind`, because startup reads secret files before it checks the kind. A run with a selector maps only
 the selected workflows. Private mappings preserve distinct symlink spellings even when the public
 report already includes the real path. Stored path whitespace is part of the filename. `stop`
-removes the record together with the PID file. Without connected boards, selector-less `stop` also
+removes the record together with the PID file, and for a managed copy also the record of the source
+it was imported from. Without connected boards, selector-less `stop` also
 cleans up record-only attempts under their process locks. Failed stops and unresolved worker
 ownership preserve the record.
 [ADR 0154](docs/adr/0154-record-start-attempts-in-the-state-home.md) records the decision.
@@ -4572,8 +4585,13 @@ that a second formatting pass leaves the source unchanged.
 - If Java setup and lifecycle commands are implemented, the `--lookup` hint that `start` prints for
   a missing or oversized file-backed secret resolves as printed, without a selector, for a workflow
   outside the connected-board manifest and for a workflow reached through a symbolic link; a state
-  home that cannot be listed does not fail `diagnostics`; `stop` removes the recorded start attempt
-  with the PID file; and a recorded workflow that no longer exists is skipped
+  home that cannot be listed does not fail `diagnostics`; a secret path with a variable resolves when
+  the variable comes from the default env file, the connected board's env file, or an env file
+  selected with `--env`, and the process environment takes precedence; it also resolves when `--board`
+  selects a workflow outside the config directory; a credential value used as a path variable is not
+  shown, also when the workflow holds the credential itself or the env file changes during the run;
+  `stop` removes the recorded start attempt with the PID file; and a recorded workflow that no longer
+  exists is skipped
 - If Java setup and lifecycle commands are implemented, `start` refuses an unconnected workflow
   whose `tracker.endpoint` the default dotenv credentials do not belong to before any request
   reaches a fake server, refuses a connected workflow edited to such an endpoint before the

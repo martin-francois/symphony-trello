@@ -1,6 +1,7 @@
 package ch.fmartin.symphony.trello.setup;
 
 import ch.fmartin.symphony.trello.Sha3;
+import com.google.common.base.Splitter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,6 +19,9 @@ final class ManagedProcessStore {
     private static final Pattern MANAGED_STATE_NAME =
             Pattern.compile("(?s).+\\.[0-9a-f]{" + STATE_NAME_HASH_LENGTH + "}\\.(?:pid|workflow)");
     private static final String WORKFLOW_PATH_SUFFIX = ".workflow";
+    /// Separates the paths of a start record. No supported file system allows it in a path, while a
+    /// file name may hold any whitespace, so a line break would be ambiguous.
+    private static final char RECORDED_PATH_SEPARATOR = '\0';
 
     private final Path stateHome;
 
@@ -173,15 +177,19 @@ final class ManagedProcessStore {
     /// names hash that path. Diagnostics without a selector reads the record back, so the lookup
     /// hint that a failed start of an unconnected workflow prints resolves as printed. The record
     /// keeps the path as the start was given it, absolute and normalized but with symbolic links
-    /// in place, because the tokens in that hint come from the same spelling. The write is atomic,
-    /// so a reader never sees a half-written record; see
-    /// docs/adr/0154-record-start-attempts-in-the-state-home.md.
-    void recordWorkflowPath(Path workflowPath) throws IOException {
+    /// in place, because the tokens in that hint come from the same spelling. The env file is the
+    /// one the start read, which `--env` can select for a single run, because it can define
+    /// variables in the hidden path. The write is atomic, so a reader never sees a half-written
+    /// record; see docs/adr/0154-record-start-attempts-in-the-state-home.md.
+    void recordStartAttempt(Path workflowPath, Path envPath) throws IOException {
         Path record = files(workflowPath).workflowPathFile();
         Path temporary = AtomicFiles.siblingTemporaryFile(record);
         try {
             Files.writeString(
-                    temporary, workflowPath.toAbsolutePath().normalize().toString());
+                    temporary,
+                    workflowPath.toAbsolutePath().normalize().toString()
+                            + RECORDED_PATH_SEPARATOR
+                            + envPath.toAbsolutePath().normalize());
             AtomicFiles.replace(temporary, record);
         } finally {
             AtomicFiles.deleteQuietly(temporary);
@@ -204,26 +212,37 @@ final class ManagedProcessStore {
             for (Path record : stream.filter(path -> PathNames.fileName(path).endsWith(WORKFLOW_PATH_SUFFIX))
                     .sorted()
                     .toList()) {
-                recordedWorkflowPath(record).ifPresent(recorded::add);
+                startRecord(record).map(StartRecord::workflow).ifPresent(recorded::add);
             }
         }
         return List.copyOf(recorded);
     }
 
-    /// A record that cannot be read or does not hold a path is skipped: it is a hint for
-    /// diagnostics, not state the worker depends on.
-    private static Optional<Path> recordedWorkflowPath(Path record) {
+    /// The env file that the last recorded start attempt of this workflow read. Empty without a
+    /// record, and for a record of an older version, which holds only the workflow file.
+    Optional<Path> recordedEnvPath(Path workflowPath) {
+        return startRecord(files(workflowPath).workflowPathFile()).flatMap(StartRecord::env);
+    }
+
+    /// Reads a record as a whole. One that cannot be read, holds anything but one or two absolute
+    /// paths, or names a workflow that its file name does not belong to is skipped: it is a hint for
+    /// diagnostics, not state the worker depends on. A link to the workflow has the same file name.
+    private Optional<StartRecord> startRecord(Path file) {
         try {
-            String text = Files.readString(record);
-            if (text.isEmpty()) {
-                return Optional.empty();
-            }
-            Path path = Path.of(text);
-            return path.isAbsolute() ? Optional.of(path) : Optional.empty();
+            List<String> fields = Splitter.on(RECORDED_PATH_SEPARATOR).splitToList(Files.readString(file));
+            Path workflow = Path.of(fields.getFirst());
+            Optional<Path> env = fields.size() == 1 ? Optional.empty() : Optional.of(Path.of(fields.get(1)));
+            boolean valid = fields.size() <= 2
+                    && workflow.isAbsolute()
+                    && env.map(Path::isAbsolute).orElse(true)
+                    && PathNames.fileName(files(workflow).workflowPathFile()).equals(PathNames.fileName(file));
+            return valid ? Optional.of(new StartRecord(workflow, env)) : Optional.empty();
         } catch (IOException | InvalidPathException unreadable) {
             return Optional.empty();
         }
     }
+
+    private record StartRecord(Path workflow, Optional<Path> env) {}
 
     record ManagedProcessFiles(
             Path pidFile, Path stdoutLog, Path stderrLog, Path processLockFile, Path workflowPathFile) {}

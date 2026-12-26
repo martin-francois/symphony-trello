@@ -11,17 +11,23 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.lang.management.ManagementFactory;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class ConnectedBoardStartupTest {
     @TempDir
@@ -89,7 +95,117 @@ final class ConnectedBoardStartupTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void startRecordsAnImportedWorkflowOnlyWhileItHoldsTheProcessLock(boolean selectByBoard) throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(temporary);
+        Path workflow = externalWorkflowWithMissingSecret(fixture, selectByBoard);
+        var store = new ManagedProcessStore(Files.createDirectories(fixture.paths.stateHome()));
+        var startThread = new AtomicReference<Thread>();
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<Throwable> starting;
+            try (var _ = ManagedFileLock.acquire(store.files(workflow).processLockFile())) {
+                Thread lockOwner = Thread.currentThread();
+
+                // when
+                starting = start(executor, startThread, fixture, workflow, selectByBoard);
+                BoundedWait.until(
+                        Duration.ofSeconds(5),
+                        () -> starting.isDone() || waitsFor(startThread.get(), lockOwner),
+                        "startup waits for the process lock");
+
+                // then
+                assertThat(store.recordedWorkflowPaths())
+                        .as("no record is written while another command holds the process lock")
+                        .isEmpty();
+            }
+            assertThat(starting.get(5, TimeUnit.SECONDS)).hasMessageContaining("secret_file_token=");
+            assertThat(store.recordedWorkflowPaths()).containsExactly(workflow);
+        }
+    }
+
+    /// Other commands take the process lock while they hold the manifest lock. A start that waited
+    /// for the manifest lock with the process lock in hand would block them, and itself, forever.
+    @Test
+    void startReleasesTheProcessLockBeforeItWaitsForTheManifestLock() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(temporary);
+        Path workflow = externalWorkflowWithMissingSecret(fixture, false);
+        var store = new ManagedProcessStore(fixture.paths.stateHome());
+        var startThread = new AtomicReference<Thread>();
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<Throwable> starting;
+            try (var _ = new ConnectedBoardRepository(fixture.paths.manifestPath()).lock()) {
+                Thread lockOwner = Thread.currentThread();
+
+                // when
+                starting = start(executor, startThread, fixture, workflow, false);
+                BoundedWait.until(
+                        Duration.ofSeconds(5),
+                        () -> starting.isDone() || waitsFor(startThread.get(), lockOwner),
+                        "startup waits for the manifest lock");
+
+                // then
+                assertThat(store.recordedWorkflowPaths()).containsExactly(workflow);
+                try (var channel = FileChannel.open(store.files(workflow).processLockFile(), StandardOpenOption.WRITE);
+                        var processLock = channel.tryLock()) {
+                    assertThat(processLock)
+                            .as("the process lock is free while startup waits for the manifest lock")
+                            .isNotNull();
+                }
+            }
+            assertThat(starting.get(5, TimeUnit.SECONDS)).hasMessageContaining("secret_file_token=");
+        }
+    }
+
+    private static Future<Throwable> start(
+            ExecutorService executor,
+            AtomicReference<Thread> startThread,
+            LocalWorkerManagerTestFixture fixture,
+            Path workflow,
+            boolean selectByBoard) {
+        StartWorkerRequest request =
+                selectByBoard ? fixture.startRequest("Queue") : fixture.startWorkflowRequest(workflow);
+        return executor.submit(() -> {
+            startThread.set(Thread.currentThread());
+            return catchThrowable(() -> fixture.start(request));
+        });
+    }
+
+    private Path externalWorkflowWithMissingSecret(LocalWorkerManagerTestFixture fixture, boolean connected)
+            throws Exception {
+        Files.createDirectories(fixture.paths.configDir());
+        fixture.writeEnv(fixture.paths.defaultEnvPath());
+        Path workflow = Files.writeString(temporary.resolve("WORKFLOW.external.md"), """
+                ---
+                tracker:
+                  kind: trello
+                  board_id: board-1
+                  api_key: "$TRELLO_API_KEY"
+                  api_token: "file:missing-token.txt"
+                server:
+                  port: 18080
+                ---
+                Body
+                """);
+        if (connected) {
+            fixture.save(ConnectedBoardBuilder.connectedBoard(workflow)
+                    .withBoardId("board-1")
+                    .withBoardKey("board-1")
+                    .withBoardName("Queue")
+                    .withBoardUrl("https://trello.com/b/board-1")
+                    .withEnvPath(fixture.paths.defaultEnvPath())
+                    .withWorkspaceRoot(fixture.paths.workspaceRoot())
+                    .build());
+        }
+        return workflow;
+    }
+
     private static boolean waitsFor(Thread waiting, Thread owner) {
+        if (waiting == null) {
+            return false;
+        }
         var info = ManagementFactory.getThreadMXBean().getThreadInfo(waiting.threadId());
         return info != null && info.getLockOwnerId() == owner.threadId();
     }
