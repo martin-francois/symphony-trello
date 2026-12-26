@@ -31,22 +31,24 @@ public class ConnectedWorkflowResolver {
         this.environment = Map.copyOf(environment);
     }
 
+    /// The config a worker starts with. An unresolvable connected board fails the start.
     public EffectiveConfig resolveRuntime(WorkflowDefinition workflow, ConfigResolver configResolver) {
+        return protectSession(resolveOwnBoard(workflow, configResolver));
+    }
+
+    /// The config after a workflow reload. It covers the worker's own board only, because every new
+    /// session resolves the other boards through [#protectSession(EffectiveConfig)] anyway.
+    public EffectiveConfig resolveOwnBoard(WorkflowDefinition workflow, ConfigResolver configResolver) {
         LocalWorkerPaths paths = LocalWorkerPaths.from(
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), environment);
         try {
             ConnectedBoardManifest manifest = loadManifest(paths);
-            ConnectedBoard board = select(manifest, Optional.empty(), Optional.of(workflow.path()), "worker");
-            if (!ManagedWorkflowImport.managed(board.workflowPath(), paths.configDir())
-                    || !PathsEqual.samePath(board.workflowPath(), workflow.path())) {
-                throw notConnected();
-            }
+            ConnectedBoard board = ownBoard(manifest, workflow.path(), paths.configDir());
             EffectiveConfig config = configResolver.resolve(workflow, board.referenceDirectory());
             configResolver.validateForDispatch(config);
             requireSelectedBoard(board, config);
             config = protectCredentials(config, board, paths.configDir());
             return config.withCredentialSources(config.credentialSources()
-                            .withAll(otherBoardsCredentialSources(manifest, board, paths))
                             .withFiles(Set.of(
                                     paths.stateHome(),
                                     paths.manifestPath(),
@@ -57,21 +59,31 @@ public class ConnectedWorkflowResolver {
         }
     }
 
-    /// Re-reads the manifest right before an agent session starts, so a board connected after this
-    /// worker loaded is denied to that session without a restart. A board that cannot be resolved
-    /// fails the launch closed; sessions already running keep the profile they started with.
+    /// Re-reads the manifest before new agent sessions start, so a board connected after this worker
+    /// loaded is denied to them without a restart. Every session of one poll tick shares a call. A
+    /// board that cannot be resolved fails the launch closed; sessions already running keep the
+    /// profile they started with.
     public EffectiveConfig protectSession(EffectiveConfig config) {
         LocalWorkerPaths paths = LocalWorkerPaths.from(
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), environment);
         try {
             ConnectedBoardManifest manifest = loadManifest(paths);
-            ConnectedBoard board =
-                    manifest.selectWorkflow(config.workflowPath()).orElseThrow(ConnectedWorkflowResolver::notConnected);
+            ConnectedBoard board = ownBoard(manifest, config.workflowPath(), paths.configDir());
             return config.withCredentialSources(
                     config.credentialSources().withAll(otherBoardsCredentialSources(manifest, board, paths)));
         } catch (IOException failure) {
             throw manifestUnavailable(failure);
         }
+    }
+
+    /// A worker runs only the managed copy its board is registered with, not a source alias of it.
+    private static ConnectedBoard ownBoard(ConnectedBoardManifest manifest, Path workflow, Path configDir) {
+        ConnectedBoard board = registeredWorkflow(manifest, workflow);
+        if (!ManagedWorkflowImport.managed(board.workflowPath(), configDir)
+                || !PathsEqual.samePath(board.workflowPath(), workflow)) {
+            throw notConnected();
+        }
+        return board;
     }
 
     private static ConnectedBoardManifest loadManifest(LocalWorkerPaths paths) throws IOException {
