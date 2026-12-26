@@ -7672,6 +7672,34 @@ final class TrelloBoardSetupMainTest {
         return runCli(TrelloBoardSetup.CodexModelDefaults::fallback, withIsolatedDirectCredentialEnv(args));
     }
 
+    @CsvSource({"setup_card_helper_start_failed,3", "setup_start_unhealthy,2"})
+    @ParameterizedTest
+    void startExitCodeTellsAMissingCardHelperApartFromAWorkerFailure(String code, int expectedExitCode)
+            throws Exception {
+        // given
+        LocalWorkerManager workerManager = mock();
+        when(workerManager.start(any(), any())).thenThrow(new TrelloBoardSetupException(code, "synthetic failure"));
+        var setup = new TrelloBoardSetup(
+                new JsonMapper(), () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
+
+        // when
+        CliRunResult result = runCli(
+                setup,
+                workerManager,
+                "start",
+                "--all",
+                "--config-dir",
+                Files.createDirectories(tempDir.resolve("config")).toString(),
+                "--state-home",
+                tempDir.resolve("state").toString());
+
+        // then
+        result.assertFailure(expectedExitCode).stderrContains("setup_failed code=" + code);
+        assertThat(result.stderr().contains("symphony-trello card-helper start"))
+                .as("only a missing card helper names the helper's own start command")
+                .isEqualTo(expectedExitCode == 3);
+    }
+
     private CliRunResult runCliWithNoBusyPorts(String... args) {
         TrelloBoardSetup setup = new TrelloBoardSetup(
                         new JsonMapper(),

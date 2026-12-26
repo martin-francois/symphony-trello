@@ -1023,7 +1023,10 @@ This Java implementation provides:
 - `import-board`: writes a starter workflow for an existing board
 - `start [--board NAME | --workflow PATH]`: starts managed local workers; without a selector, starts
   all connected workers. `--env PATH` requires `--board` or `--workflow` because one dotenv file
-  cannot safely imply every connected Trello board's credentials.
+  cannot safely imply every connected Trello board's credentials. After the selected workers are
+  started, it starts the card helper. When only the helper fails, `start` MUST leave the workers
+  running, MUST say that they run, MUST name `card-helper start` as the next step, and MUST exit with
+  status 3 and `setup_card_helper_start_failed`. A worker failure exits with status 2.
 - `card-helper start|stop|status|profile`: trusted administration of the independent card helper.
   `profile [--agent-workspace PATH]` prints the external agent's named Codex permission profile for
   the selected installation. The workspace defaults to the trusted terminal's current directory.
@@ -5388,7 +5391,8 @@ When this profile is used:
   process is interrupted, for example by Ctrl+C. It MUST archive at most once and only the board it
   created in that run
 - on Linux hosts with user systemd, setup SHOULD register an installer-managed user service that
-  starts connected boards with `start --all` on login or reboot when the host allows user lingering
+  starts connected boards with `start --all` on login or reboot when the host allows user lingering.
+  The service MUST accept exit status 3, so that a failed card helper does not stop running workers
 - on macOS hosts, setup SHOULD register an installer-managed per-user LaunchAgent that starts
   connected boards with `start --all` when the user session loads
 - on native Windows hosts, setup SHOULD register an installer-managed per-user Scheduled Task that

@@ -250,6 +250,7 @@ final class InstallerScriptLifecycleTest {
                         "symphony-trello\" start --all",
                         "symphony-trello\" stop",
                         "Restart=on-failure",
+                        "SuccessExitStatus=3",
                         "RestartSec=10s",
                         "StartLimitBurst=12",
                         "StartLimitIntervalSec=300");

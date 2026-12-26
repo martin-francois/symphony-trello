@@ -2562,6 +2562,8 @@ ExecStart=$command_unit start --all
 ExecStop=$command_unit stop
 Restart=on-failure
 RestartSec=10s
+# start exits with 3 when only the card helper failed; a failed unit would kill the running workers.
+SuccessExitStatus=3
 
 [Install]
 WantedBy=default.target
