@@ -12,7 +12,10 @@ import static ch.fmartin.symphony.trello.setup.SetupReportMarkdown.line;
 import static ch.fmartin.symphony.trello.setup.SetupReportMarkdown.markdownFence;
 
 import ch.fmartin.symphony.trello.TrelloEnvironment;
+import ch.fmartin.symphony.trello.config.ConfigException;
 import ch.fmartin.symphony.trello.config.ConfigResolver;
+import ch.fmartin.symphony.trello.config.EnvironmentReferences;
+import ch.fmartin.symphony.trello.config.EnvironmentSources;
 import ch.fmartin.symphony.trello.config.LocalEnvironment;
 import ch.fmartin.symphony.trello.config.WorkflowServerPortClassification;
 import ch.fmartin.symphony.trello.process.ExecutableResolver;
@@ -35,7 +38,6 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -46,6 +48,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -57,6 +60,7 @@ import java.util.SequencedSet;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -337,7 +341,6 @@ final class SetupDiagnosticReporter {
     private final ObjectMapper json;
     private final RecentLogLister recentLogLister;
     private final Clock clock;
-    private final PlatformEnvironment platformEnvironment;
     private final ExecutableResolver executables;
     private final SetupFailureFollowUp followUp;
     private List<String> sensitiveValues = List.of();
@@ -389,8 +392,7 @@ final class SetupDiagnosticReporter {
         this.json = ConnectedBoardRepository.jsonMapper();
         this.recentLogLister = recentLogLister;
         this.clock = clock;
-        this.platformEnvironment = PlatformEnvironment.of(environment, osName);
-        this.executables = new ExecutableResolver(platformEnvironment);
+        this.executables = new ExecutableResolver(PlatformEnvironment.of(environment, osName));
         this.followUp = followUp;
     }
 
@@ -793,8 +795,7 @@ final class SetupDiagnosticReporter {
 
                             section(body, "Workflow Identifiers");
                             appendLocalWorkflowIdentifiers(body, context.privateContextWorkflowPaths());
-                            appendLocalSecretFileIdentifiers(
-                                    body, context.privateContextWorkflowPaths(), context.selectedManifest());
+                            appendLocalSecretFileIdentifiers(body, context);
 
                             section(body, "Log Identifiers");
                             appendLocalLogIdentifiers(
@@ -873,7 +874,7 @@ final class SetupDiagnosticReporter {
                 context.manifestSnapshot().status(),
                 context.paths().defaultEnvPath());
         addWorkflowMappings(mappings, context.privateContextWorkflowPaths());
-        addSecretFileMappings(mappings, context.privateContextWorkflowPaths(), context.selectedManifest());
+        addSecretFileMappings(mappings, context);
         addLogMappings(mappings, context.paths().stateHome(), context.selectedWorkflowPaths(), context.selected());
         addProcessStateMappings(
                 mappings, context.paths().stateHome(), context.selectedWorkflowPaths(), context.selected());
@@ -991,9 +992,8 @@ final class SetupDiagnosticReporter {
         }
     }
 
-    private void addSecretFileMappings(
-            List<PrivateContextMapping> mappings, SequencedSet<Path> workflowPaths, ConnectedBoardManifest manifest) {
-        for (SecretFileMapping secretFile : secretFileMappings(workflowPaths, manifest)) {
+    private void addSecretFileMappings(List<PrivateContextMapping> mappings, DiagnosticsContext context) {
+        for (SecretFileMapping secretFile : secretFileMappings(context)) {
             addMapping(
                     mappings,
                     "secret_file",
@@ -1812,9 +1812,8 @@ final class SetupDiagnosticReporter {
         table.appendTo(body);
     }
 
-    private void appendLocalSecretFileIdentifiers(
-            StringBuilder body, SequencedSet<Path> workflowPaths, ConnectedBoardManifest manifest) {
-        List<SecretFileMapping> secretFiles = secretFileMappings(workflowPaths, manifest);
+    private void appendLocalSecretFileIdentifiers(StringBuilder body, DiagnosticsContext context) {
+        SequencedSet<SecretFileMapping> secretFiles = secretFileMappings(context);
         if (secretFiles.isEmpty()) {
             return;
         }
@@ -1832,44 +1831,104 @@ final class SetupDiagnosticReporter {
         table.appendTo(body);
     }
 
-    private List<SecretFileMapping> secretFileMappings(
-            SequencedSet<Path> workflowPaths, ConnectedBoardManifest manifest) {
+    private SequencedSet<SecretFileMapping> secretFileMappings(DiagnosticsContext context) {
+        ConnectedBoardManifest manifest = context.selectedManifest();
         var editor = new WorkflowConfigEditor();
-        List<SecretFileMapping> secretFiles = new ArrayList<>();
-        for (Path workflow : workflowPaths) {
-            // Imported snapshots keep their source base; other paths retain the selected alias spelling.
-            Path referenceDirectory = manifest.selectWorkflow(workflow)
-                    .filter(board -> board.sourceWorkflowPath() != null)
-                    .map(ConnectedBoard::referenceDirectory)
-                    .orElseGet(() -> workflowDirectory(workflow));
-            editor.trackerCredentialReferences(workflow).ifPresent(credentials -> {
-                secretFileMapping(workflow, referenceDirectory, "tracker.api_key", credentials.apiKey())
-                        .ifPresent(secretFiles::add);
-                secretFileMapping(workflow, referenceDirectory, "tracker.api_token", credentials.apiToken())
-                        .ifPresent(secretFiles::add);
+        SequencedSet<SecretFileMapping> secretFiles = new LinkedHashSet<>();
+        Set<String> credentialValues = new HashSet<>();
+        // Startup resolves one snapshot of its sources. Reading an env file again for each variable
+        // could miss a credential that changed after the values to hide were collected.
+        Map<Path, EnvironmentSources> snapshots = new HashMap<>();
+        for (Path workflow : context.privateContextWorkflowPaths()) {
+            Optional<ConnectedBoard> connected = manifest.selectWorkflow(workflow);
+            Path referenceDirectory = secretFileBase(workflow, connected);
+            editor.trackerCredentialReferencesOfAnyKind(workflow).ifPresent(credentials -> {
+                for (Path envPath : startEnvPaths(workflow, connected, context.paths())) {
+                    EnvironmentSources sources = snapshots.computeIfAbsent(
+                            envPath,
+                            path -> WorkflowEnvironmentResolver.resolver(environment, path)
+                                    .snapshot());
+                    credentialValues.addAll(credentialValues(credentials, sources));
+                    secretFiles.addAll(secretFileMappings(workflow, referenceDirectory, credentials, sources));
+                }
             });
         }
+        // A path variable can name a credential by mistake; the private context must not print it.
+        secretFiles.removeIf(secretFile ->
+                credentialValues.stream().anyMatch(secretFile.path().toString()::contains));
         return secretFiles;
     }
 
-    private Optional<SecretFileMapping> secretFileMapping(
-            Path workflow, Path referenceDirectory, String credential, Optional<String> configuredValue) {
-        return configuredValue
-                .flatMap(value -> secretFilePath(referenceDirectory, value))
-                .map(path -> new SecretFileMapping(workflow, credential, path));
+    /// Only the managed snapshot of an imported workflow keeps the directory it was imported from. An
+    /// import resolves secret files next to the path it was given, which can be a link to the source.
+    private static Path secretFileBase(Path workflow, Optional<ConnectedBoard> connected) {
+        return connected
+                .filter(board -> board.sourceWorkflowPath() != null
+                        && board.workflowPath() != null
+                        && PathsEqual.samePath(board.workflowPath(), workflow))
+                .map(ConnectedBoard::referenceDirectory)
+                .orElseGet(() -> workflowDirectory(workflow));
     }
 
-    private Optional<Path> secretFilePath(Path referenceDirectory, String configuredValue) {
-        String prefix = "file:";
-        if (!configuredValue.startsWith(prefix)) {
-            return Optional.empty();
+    /// The env files that `start` reads for this workflow: the connected board's one and the one the
+    /// last start attempt read, which differs after `start --env`. A token printed by either start
+    /// must resolve. A workflow with neither starts with the default env file.
+    private static SequencedSet<Path> startEnvPaths(
+            Path workflow, Optional<ConnectedBoard> connected, LocalWorkerPaths paths) {
+        SequencedSet<Path> envPaths = new LinkedHashSet<>();
+        connected.map(board -> effectiveEnvPath(board, paths.defaultEnvPath())).ifPresent(envPaths::add);
+        new ManagedProcessStore(paths.stateHome()).recordedEnvPath(workflow).ifPresent(envPaths::add);
+        if (envPaths.isEmpty()) {
+            envPaths.add(paths.defaultEnvPath());
         }
+        return envPaths;
+    }
+
+    private static List<SecretFileMapping> secretFileMappings(
+            Path workflow,
+            Path referenceDirectory,
+            WorkflowConfigEditor.TrackerCredentialReferences credentials,
+            EnvironmentSources sources) {
+        List<SecretFileMapping> secretFiles = new ArrayList<>();
+        secretFilePath(referenceDirectory, "tracker.api_key", credentials.apiKey(), sources)
+                .map(path -> new SecretFileMapping(workflow, "tracker.api_key", path))
+                .ifPresent(secretFiles::add);
+        secretFilePath(referenceDirectory, "tracker.api_token", credentials.apiToken(), sources)
+                .map(path -> new SecretFileMapping(workflow, "tracker.api_token", path))
+                .ifPresent(secretFiles::add);
+        return secretFiles;
+    }
+
+    /// Every credential the sources hold, also one that a source with higher priority overrides: a
+    /// path variable can still hold the overridden value.
+    private static List<String> credentialValues(
+            WorkflowConfigEditor.TrackerCredentialReferences credentials, EnvironmentSources sources) {
+        return Stream.of(
+                        sources.everyValue(TrelloEnvironment.API_KEY),
+                        sources.everyValue(TrelloEnvironment.API_TOKEN),
+                        configuredCredentials(credentials.apiKey(), sources),
+                        configuredCredentials(credentials.apiToken(), sources))
+                .flatMap(List::stream)
+                .toList();
+    }
+
+    /// The credential that the workflow holds itself or takes from a variable. A `file:` value only
+    /// names a file, which diagnostics never reads.
+    private static List<String> configuredCredentials(Optional<String> configured, EnvironmentSources sources) {
+        return configured
+                .filter(Predicate.not(ConfigResolver::namesSecretFile))
+                .map(value -> EnvironmentReferences.referenceName(value)
+                        .map(sources::everyValue)
+                        .orElseGet(() -> List.of(value.strip())))
+                .orElseGet(List::of);
+    }
+
+    private static Optional<Path> secretFilePath(
+            Path referenceDirectory, String credential, Optional<String> configuredValue, EnvironmentSources sources) {
         try {
-            Path configuredPath = Path.of(
-                    ConfigResolver.expandPath(configuredValue.substring(prefix.length()), platformEnvironment::value));
-            Path secretFile = configuredPath.isAbsolute() ? configuredPath : referenceDirectory.resolve(configuredPath);
-            return Optional.of(secretFile.toAbsolutePath().normalize());
-        } catch (InvalidPathException e) {
+            return new ConfigResolver(sources).secretFile(referenceDirectory, credential, configuredValue.orElse(null));
+        } catch (ConfigException unresolvable) {
+            // Startup rejects the same value, so no file stands behind it.
             return Optional.empty();
         }
     }

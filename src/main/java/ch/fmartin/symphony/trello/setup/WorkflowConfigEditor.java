@@ -215,16 +215,22 @@ final class WorkflowConfigEditor {
     }
 
     Optional<TrackerCredentialReferences> trackerCredentialReferences(Path workflowPath) {
+        return trackerSection(workflowPath)
+                .filter(WorkflowConfigEditor::isTrelloTracker)
+                .map(TrackerCredentialReferences::from);
+    }
+
+    /// The same without a check of `tracker.kind`. Startup reads secret files before it checks the
+    /// kind, so diagnostics also needs the credentials of a workflow that has none or another one.
+    Optional<TrackerCredentialReferences> trackerCredentialReferencesOfAnyKind(Path workflowPath) {
+        return trackerSection(workflowPath).map(TrackerCredentialReferences::from);
+    }
+
+    private Optional<Map<?, ?>> trackerSection(Path workflowPath) {
         try {
-            SequencedMap<String, Object> yaml = parseYaml(read(workflowPath));
-            if (!(yaml.get("tracker") instanceof Map<?, ?> tracker)) {
-                return Optional.empty();
-            }
-            if (!isTrelloTracker(tracker)) {
-                return Optional.empty();
-            }
-            return Optional.of(new TrackerCredentialReferences(
-                    optionalString(tracker.get("api_key")), optionalString(tracker.get("api_token"))));
+            return parseYaml(read(workflowPath)).get("tracker") instanceof Map<?, ?> tracker
+                    ? Optional.of(tracker)
+                    : Optional.empty();
         } catch (IOException | JacksonException | TrelloBoardSetupException ignored) {
             return Optional.empty();
         }
@@ -1134,5 +1140,10 @@ final class WorkflowConfigEditor {
 
     record ReadWorkflow(String content, FrontMatter frontMatter) {}
 
-    record TrackerCredentialReferences(Optional<String> apiKey, Optional<String> apiToken) {}
+    record TrackerCredentialReferences(Optional<String> apiKey, Optional<String> apiToken) {
+        private static TrackerCredentialReferences from(Map<?, ?> tracker) {
+            return new TrackerCredentialReferences(
+                    optionalString(tracker.get("api_key")), optionalString(tracker.get("api_token")));
+        }
+    }
 }

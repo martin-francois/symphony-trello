@@ -475,12 +475,25 @@ public class ConfigResolver {
     }
 
     private Secret configuredSecret(Path workflowDirectory, String displayName, @Nullable String configured) {
-        if (configured != null && configured.startsWith(FILE_SECRET_PREFIX)) {
-            Path path = pathFailingOnMissingVariable(
-                    workflowDirectory, displayName + " secret file", configured.substring(FILE_SECRET_PREFIX.length()));
-            return new Secret(fileSecret(displayName, path), null, path, null);
+        return secretFile(workflowDirectory, displayName, configured)
+                .map(path -> new Secret(fileSecret(displayName, path), null, path, null))
+                .orElseGet(() -> new Secret(configured, null, null, null));
+    }
+
+    /// The file that a `file:` credential setting names, or empty for any other value. Fails like
+    /// startup when its path variable is unset. Diagnostics calls this too, so the token that a
+    /// failed start prints for the path maps back to the same path. Does not read the file.
+    public Optional<Path> secretFile(Path workflowDirectory, String displayName, @Nullable String configured) {
+        if (configured == null || !namesSecretFile(configured)) {
+            return Optional.empty();
         }
-        return new Secret(configured, null, null, null);
+        return Optional.of(pathFailingOnMissingVariable(
+                workflowDirectory, displayName + " secret file", configured.substring(FILE_SECRET_PREFIX.length())));
+    }
+
+    /// Whether a credential setting names a file instead of holding the credential or a variable.
+    public static boolean namesSecretFile(String configured) {
+        return configured.startsWith(FILE_SECRET_PREFIX);
     }
 
     private CredentialSources credentialSources(Path workflow, Secret... secrets) {

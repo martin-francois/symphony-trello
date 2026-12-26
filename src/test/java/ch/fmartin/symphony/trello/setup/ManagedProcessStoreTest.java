@@ -4,13 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.fmartin.symphony.trello.Sha3;
 import ch.fmartin.symphony.trello.process.PlatformEnvironment;
+import com.google.common.base.Splitter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class ManagedProcessStoreTest {
     @TempDir
@@ -55,7 +59,7 @@ final class ManagedProcessStoreTest {
         var store = new ManagedProcessStore(stateHome);
 
         // when
-        store.recordWorkflowPath(workflow);
+        store.recordStartAttempt(workflow, tempDir.resolve(".env"));
 
         // then
         assertThat(store.recordedWorkflowPaths())
@@ -66,6 +70,84 @@ final class ManagedProcessStoreTest {
     }
 
     @Test
+    void remembersTheEnvFileOfTheLastStartAttempt() throws Exception {
+        // given
+        Path stateHome = Files.createDirectories(tempDir.resolve("state"));
+        Path workflow = Files.writeString(tempDir.resolve("WORKFLOW.md"), "---\n---\n");
+        var store = new ManagedProcessStore(stateHome);
+        store.recordStartAttempt(workflow, tempDir.resolve(".env"));
+
+        // when
+        store.recordStartAttempt(
+                workflow, tempDir.resolve("other").resolve("..").resolve(".env.override"));
+
+        // then
+        assertThat(store.recordedEnvPath(workflow)).hasValue(tempDir.resolve(".env.override"));
+        assertThat(store.recordedWorkflowPaths()).containsExactly(workflow);
+    }
+
+    @Test
+    void readsTheRecordOfAVersionThatDidNotStoreTheEnvFile() throws Exception {
+        // given
+        Path stateHome = Files.createDirectories(tempDir.resolve("state"));
+        Path workflow = Files.writeString(tempDir.resolve("WORKFLOW.md"), "---\n---\n");
+        var store = new ManagedProcessStore(stateHome);
+        Files.writeString(store.files(workflow).workflowPathFile(), workflow.toString());
+
+        // when
+        var recorded = store.recordedWorkflowPaths();
+
+        // then
+        assertThat(recorded).containsExactly(workflow);
+        assertThat(store.recordedEnvPath(workflow)).isEmpty();
+    }
+
+    @Test
+    void readsTheEnvFileThatAStartThroughALinkRecorded() throws Exception {
+        // given
+        Path stateHome = Files.createDirectories(tempDir.resolve("state"));
+        Path workflow = Files.writeString(
+                Files.createDirectories(tempDir.resolve("real")).resolve("WORKFLOW.md"), "---\n---\n");
+        Path linked = Files.createSymbolicLink(tempDir.resolve("link"), tempDir.resolve("real"))
+                .resolve("WORKFLOW.md");
+        var store = new ManagedProcessStore(stateHome);
+
+        // when
+        store.recordStartAttempt(linked, tempDir.resolve(".env.link"));
+
+        // then
+        assertThat(store.recordedWorkflowPaths()).containsExactly(linked);
+        assertThat(store.recordedEnvPath(workflow)).hasValue(tempDir.resolve(".env.link"));
+    }
+
+    /// `W` is the workflow the record belongs to, `O` another one, `E` an env file, and `|` the
+    /// character between the two paths.
+    @ParameterizedTest
+    @ValueSource(strings = {"relative.md|E", "|E", "O|E", "O", "W|", "W|relative.env", "W|E|E"})
+    void ignoresAMalformedRecordAsAWhole(String template) throws Exception {
+        // given
+        Path stateHome = Files.createDirectories(tempDir.resolve("state"));
+        Path workflow = Files.writeString(tempDir.resolve("WORKFLOW.md"), "---\n---\n");
+        Path other = Files.writeString(tempDir.resolve("OTHER.md"), "---\n---\n");
+        var store = new ManagedProcessStore(stateHome);
+        Map<String, String> paths = Map.of(
+                "W", workflow.toString(),
+                "O", other.toString(),
+                "E", tempDir.resolve(".env").toString());
+        List<String> fields = new ArrayList<>();
+        for (String field : Splitter.on('|').split(template)) {
+            fields.add(paths.getOrDefault(field, field));
+        }
+
+        // when
+        Files.writeString(store.files(workflow).workflowPathFile(), String.join("\0", fields));
+
+        // then
+        assertThat(store.recordedWorkflowPaths()).isEmpty();
+        assertThat(store.recordedEnvPath(workflow)).isEmpty();
+    }
+
+    @Test
     void deletesTheRecordOfAStartAttempt() throws Exception {
         // given
         Path stateHome = tempDir.resolve("state");
@@ -73,7 +155,7 @@ final class ManagedProcessStoreTest {
         Path workflow = tempDir.resolve("WORKFLOW.md");
         Files.writeString(workflow, "---\n---\n");
         var store = new ManagedProcessStore(stateHome);
-        store.recordWorkflowPath(workflow);
+        store.recordStartAttempt(workflow, tempDir.resolve(".env"));
 
         // when
         boolean deleted = store.deleteWorkflowPathRecord(store.files(workflow));

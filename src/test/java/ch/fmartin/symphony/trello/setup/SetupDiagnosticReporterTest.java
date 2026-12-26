@@ -11,9 +11,11 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.fmartin.symphony.trello.config.LocalEnvironment;
 import ch.fmartin.symphony.trello.testsupport.RecordingTerminal;
 import ch.fmartin.symphony.trello.testsupport.TestWorkflows;
 import com.google.common.collect.ImmutableSet;
@@ -48,6 +50,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -2810,6 +2813,157 @@ final class SetupDiagnosticReporterTest {
         assertThat(report).doesNotContain("private-app-home");
     }
 
+    /// The env file is read to expand the path, so a workflow that uses a credential as a directory
+    /// name must not bring that credential into a report.
+    @CsvSource({
+        "file:$TRELLO_API_TOKEN/secret.txt, $TRELLO_API_TOKEN, TRELLO_API_TOKEN",
+        "synthetic-credential-value, file:$SYMPHONY_SECRETS/secret.txt, SYMPHONY_SECRETS",
+        "file:$SYMPHONY_SECRETS/secret.txt, synthetic-credential-value, SYMPHONY_SECRETS"
+    })
+    @ParameterizedTest
+    void diagnosticsNeverShowACredentialThatASecretFilePathRefersTo(String apiKey, String apiToken, String pathVariable)
+            throws Exception {
+        // given
+        Path configDir = Files.createDirectories(tempDir.resolve("credential-path-config"));
+        Path stateHome = tempDir.resolve("credential-path-state");
+        Path workflow =
+                Files.writeString(configDir.resolve("WORKFLOW.credential-path.md"), """
+                ---
+                tracker:
+                  kind: trello
+                  board_id: board-1
+                  api_key: %s
+                  api_token: %s
+                ---
+                Body
+                """.formatted(apiKey, apiToken));
+        Files.writeString(configDir.resolve(".env"), pathVariable + "=synthetic-credential-value\n");
+        String token = PrivateContextTokens.pathToken(
+                configDir, configDir.resolve("synthetic-credential-value").resolve("secret.txt"));
+        var reporter = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner());
+        var broadRequest = new SetupDiagnosticReporter.DiagnosticsRequest(
+                Optional.empty(),
+                Optional.empty(),
+                false,
+                false,
+                Optional.empty(),
+                Optional.of(configDir),
+                Optional.empty(),
+                Optional.of(stateHome),
+                Optional.empty(),
+                Optional.empty());
+
+        // when
+        String lookup =
+                reporter.renderReport(privateContextRequest(configDir, stateHome, Optional.empty(), token), true);
+        String privateContext = reporter.renderReport(broadRequest, true);
+        String publicReport = reporter.renderReport(broadRequest, false);
+
+        // then
+        assertThat(lookup).contains("- **lookup_status:** not_found").doesNotContain("synthetic-credential-value");
+        assertThat(privateContext).contains(workflow.toString()).doesNotContain("synthetic-credential-value");
+        assertThat(publicReport).doesNotContain("synthetic-credential-value");
+    }
+
+    /// The process environment overrides the credential of the env file, but the path variable still
+    /// holds the overridden one.
+    @ParameterizedTest
+    @ValueSource(strings = {"TRELLO_API_TOKEN", "SYNTHETIC_TOKEN"})
+    void privateContextNeverShowsACredentialThatAnotherSourceOverrides(String tokenVariable) throws Exception {
+        // given
+        Path configDir = Files.createDirectories(tempDir.resolve("overridden-credential-config"));
+        Path stateHome = tempDir.resolve("overridden-credential-state");
+        Path workflow =
+                Files.writeString(configDir.resolve("WORKFLOW.overridden-credential.md"), """
+                ---
+                tracker:
+                  kind: trello
+                  board_id: board-1
+                  api_key: file:$SYMPHONY_SECRETS/key.txt
+                  api_token: $%s
+                ---
+                Body
+                """.formatted(tokenVariable));
+        Files.writeString(configDir.resolve(".env"), """
+                %s=synthetic-overridden-value
+                SYMPHONY_SECRETS=synthetic-overridden-value
+                """.formatted(tokenVariable));
+        String token = PrivateContextTokens.pathToken(
+                configDir, configDir.resolve("synthetic-overridden-value").resolve("key.txt"));
+        var reporter = new SetupDiagnosticReporter(
+                Map.of(tokenVariable, "synthetic-effective-value"), new FakeCommandRunner());
+
+        // when
+        String lookup =
+                reporter.renderReport(privateContextRequest(configDir, stateHome, Optional.empty(), token), true);
+        String privateContext = reporter.renderReport(privateCommandRequest(configDir, stateHome), true);
+
+        // then
+        assertThat(lookup).contains("- **lookup_status:** not_found").doesNotContain("synthetic-overridden-value");
+        assertThat(privateContext).contains(workflow.toString()).doesNotContain("synthetic-overridden-value");
+    }
+
+    /// The env file holds another credential at every read, as if it were replaced between two reads.
+    @Test
+    void privateContextNeverShowsACredentialThatChangesWhileItIsRendered() throws Exception {
+        // given
+        Path configDir = Files.createDirectories(tempDir.resolve("changing-credential-config"));
+        Path workflow = Files.writeString(configDir.resolve("WORKFLOW.changing-credential.md"), """
+                ---
+                tracker:
+                  kind: trello
+                  board_id: board-1
+                  api_key: file:$TRELLO_API_TOKEN/key.txt
+                  api_token: $TRELLO_API_TOKEN
+                ---
+                Body
+                """);
+        var request = privateCommandRequest(configDir, tempDir.resolve("changing-credential-state"));
+        var reporter = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner());
+        var reads = new AtomicInteger();
+
+        // when
+        String privateContext;
+        try (var _ = mockStatic(
+                LocalEnvironment.class,
+                invocation -> "load".equals(invocation.getMethod().getName())
+                        ? Map.of("TRELLO_API_TOKEN", "synthetic-credential-" + reads.incrementAndGet())
+                        : invocation.callRealMethod())) {
+            privateContext = reporter.renderReport(request, true);
+        }
+
+        // then
+        assertThat(reads).as("the env file is read").hasPositiveValue();
+        assertThat(privateContext).contains(workflow.toString()).doesNotContain("synthetic-credential-");
+    }
+
+    @Test
+    void privateContextMapsNoSecretFileWhenItsVariableIsUnset() throws Exception {
+        // given
+        Path configDir = Files.createDirectories(tempDir.resolve("unset-variable-config"));
+        Path stateHome = tempDir.resolve("unset-variable-state");
+        Files.writeString(configDir.resolve("WORKFLOW.unset-variable.md"), """
+                ---
+                tracker:
+                  kind: trello
+                  board_id: board-1
+                  api_token: file:$SYMPHONY_SECRETS/token.txt
+                ---
+                Body
+                """);
+        String literalPathToken = PrivateContextTokens.pathToken(
+                configDir, configDir.resolve("$SYMPHONY_SECRETS").resolve("token.txt"));
+
+        // when
+        String lookup = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner())
+                .renderReport(privateContextRequest(configDir, stateHome, Optional.empty(), literalPathToken), true);
+
+        // then
+        assertThat(lookup)
+                .as("startup rejects an unset variable, so no such file exists to map")
+                .contains("- **lookup_status:** not_found");
+    }
+
     @Test
     void importedCredentialDiagnosticsUseTheSourceDirectoryWithoutReadingSecrets() throws Exception {
         // given
@@ -4661,7 +4815,8 @@ final class SetupDiagnosticReporterTest {
         assertThat(parsedSetupLocalRequest(reported.subList(1, reported.size())))
                 .as("setup-local parsed from %s", reported)
                 .isEqualTo(request);
-        assertThat(Files.readString(report.orElseThrow()))
+        assertThat(report.orElseThrow())
+                .content(StandardCharsets.UTF_8)
                 .contains(
                         "--board-name=\\<redacted> --active=\\<redacted> --active \\<redacted> --terminal=\\<redacted>"
                                 + " --in-progress=\\<redacted> --blocked=\\<redacted>");
@@ -5490,7 +5645,7 @@ final class SetupDiagnosticReporterTest {
                 ---
                 Body
                 """);
-        new ManagedProcessStore(stateHome).recordWorkflowPath(workflow);
+        new ManagedProcessStore(stateHome).recordStartAttempt(workflow, configDir.resolve(".env"));
         DiagnosticsTokenHasher.load(configDir);
         String secretFileToken = pathToken(diagnosticsKey(configDir), secretPath);
         var reporter = new SetupDiagnosticReporter(Map.of(), new FakeCommandRunner());
@@ -5519,7 +5674,7 @@ final class SetupDiagnosticReporterTest {
         Path workflow = tempDir.resolve("outside").resolve("WORKFLOW.deleted.md");
         Files.createDirectories(configDir);
         Files.createDirectories(stateHome);
-        new ManagedProcessStore(stateHome).recordWorkflowPath(workflow);
+        new ManagedProcessStore(stateHome).recordStartAttempt(workflow, configDir.resolve(".env"));
         DiagnosticsTokenHasher.load(configDir);
         String workflowToken = pathToken(diagnosticsKey(configDir), workflow);
 
