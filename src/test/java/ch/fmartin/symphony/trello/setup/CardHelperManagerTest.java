@@ -14,9 +14,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -24,29 +26,138 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 final class CardHelperManagerTest {
+    private static final long REPLACEMENT_PID = 67890;
+
     @TempDir
     Path temporary;
 
     @ParameterizedTest
-    @ValueSource(strings = {"start", "stop", "status"})
-    void liveUninspectableHelperNeverReportsSuccessOrSignalsTheProcess(String operation) throws Exception {
+    @ValueSource(strings = {"stop", "status"})
+    void uninspectablePidIsStaleWhenNoHelperHoldsTheLock(String operation) throws Exception {
         // given
         ReadyFixture fixture = readyFixture();
-        var manager = new CardHelperManager(fixture.platform(), Duration.ZERO);
         var output = new ByteArrayOutputStream();
         try (var out = new PrintStream(output)) {
 
             // when
-            Throwable failure = catchThrowable(() -> invoke(operation, manager, fixture.paths(), out));
+            invoke(operation, new CardHelperManager(fixture.platform()), fixture.paths(), out);
+
+            // then
+            assertThat(output.toString(StandardCharsets.UTF_8)).contains("Card helper is stopped.");
+            verify(fixture.platform(), never()).stop(anyLong(), any(), any());
+        }
+    }
+
+    @Test
+    void startReplacesTheStaleRecordOfAnUninspectablePidWithoutSignallingIt() throws Exception {
+        // given
+        ReadyFixture fixture = readyFixture();
+        byte[] stale = Files.readAllBytes(fixture.files().ready());
+        when(fixture.platform().isAlive(REPLACEMENT_PID)).thenReturn(true);
+        when(fixture.platform().commandArguments(REPLACEMENT_PID)).thenReturn(Optional.of(helperArguments(fixture)));
+        when(fixture.platform().start(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            writeReady(fixture.files(), REPLACEMENT_PID);
+            return new ManagedProcessHandle(REPLACEMENT_PID);
+        });
+        var output = new ByteArrayOutputStream();
+        try (var out = new PrintStream(output)) {
+
+            // when
+            new CardHelperManager(fixture.platform()).start(fixture.paths(), out);
+
+            // then
+            assertThat(output.toString(StandardCharsets.UTF_8)).contains("Started card helper.");
+            assertThat(Files.readAllBytes(fixture.files().ready())).isNotEqualTo(stale);
+            verify(fixture.platform(), never()).stop(anyLong(), any(), any());
+        }
+    }
+
+    @Test
+    void startDoesNotTakeTheStaleRecordForTheReadinessOfTheNewHelper() throws Exception {
+        // given
+        ReadyFixture fixture = readyFixture();
+        try (var lock = FileChannel.open(fixture.files().processLock(), StandardOpenOption.WRITE);
+                var out = new PrintStream(OutputStream.nullOutputStream())) {
+            when(fixture.platform().start(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+                // The new helper owns the lock before it publishes its own record.
+                lock.lock();
+                return new ManagedProcessHandle(REPLACEMENT_PID);
+            });
+            var manager = new CardHelperManager(fixture.platform(), Duration.ZERO);
+
+            // when
+            Throwable failure = catchThrowable(() -> manager.start(fixture.paths(), out));
+
+            // then
+            assertThat(failure).isInstanceOf(IOException.class).hasMessageContaining("cannot start card helper");
+            verify(fixture.platform(), never()).stop(eq(fixture.pid()), any(), any());
+        }
+    }
+
+    @Test
+    void startDoesNotTakeACrashedHelpersRecordForAReplacementThatGotTheSamePid() throws Exception {
+        // given
+        ReadyFixture fixture = readyFixture();
+        when(fixture.platform().isAlive(fixture.pid())).thenReturn(false);
+        when(fixture.platform().commandArguments(fixture.pid())).thenReturn(Optional.of(helperArguments(fixture)));
+        when(fixture.platform().start(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            // The replacement is alive with its final arguments before it publishes its own record.
+            when(fixture.platform().isAlive(fixture.pid())).thenReturn(true);
+            return new ManagedProcessHandle(fixture.pid());
+        });
+        var manager = new CardHelperManager(fixture.platform(), Duration.ZERO);
+        try (var out = new PrintStream(OutputStream.nullOutputStream())) {
+
+            // when
+            Throwable failure = catchThrowable(() -> manager.start(fixture.paths(), out));
+
+            // then
+            assertThat(failure).isInstanceOf(IOException.class).hasMessageContaining("cannot start card helper");
+        }
+    }
+
+    @CsvSource({"start,Card helper is already running.", "status,Card helper is running."})
+    @ParameterizedTest
+    void uninspectablePidIsTheHelperWhileTheLockIsHeld(String operation, String message) throws Exception {
+        // given
+        ReadyFixture fixture = readyFixture();
+        var output = new ByteArrayOutputStream();
+        try (var helper = FileChannel.open(fixture.files().processLock(), StandardOpenOption.WRITE);
+                var ignored = helper.lock();
+                var out = new PrintStream(output)) {
+
+            // when
+            invoke(operation, new CardHelperManager(fixture.platform()), fixture.paths(), out);
+
+            // then
+            assertThat(output.toString(StandardCharsets.UTF_8)).contains(message);
+            verify(fixture.platform(), never()).start(any(), any(), any(), any(), any());
+            verify(fixture.platform(), never()).stop(anyLong(), any(), any());
+        }
+    }
+
+    @Test
+    void stopReportsAHelperItCannotVerifyInsteadOfSignallingIt() throws Exception {
+        // given
+        ReadyFixture fixture = readyFixture();
+        var output = new ByteArrayOutputStream();
+        try (var helper = FileChannel.open(fixture.files().processLock(), StandardOpenOption.WRITE);
+                var ignored = helper.lock();
+                var out = new PrintStream(output)) {
+            var manager = new CardHelperManager(fixture.platform());
+
+            // when
+            Throwable failure = catchThrowable(() -> manager.stop(fixture.paths(), out));
 
             // then
             assertThat(failure).isInstanceOf(IOException.class).hasMessageContaining("cannot verify card helper");
             assertThat(output.toString(StandardCharsets.UTF_8)).isEmpty();
+            assertThat(fixture.files().ready()).isRegularFile();
             verify(fixture.platform(), never()).stop(anyLong(), any(), any());
-            verify(fixture.platform(), never()).start(any(), any(), any(), any(), any());
         }
     }
 
@@ -61,14 +172,23 @@ final class CardHelperManagerTest {
         }
     }
 
+    private static List<String> helperArguments(ReadyFixture fixture) {
+        return List.of("-Dsymphony.trello.card_helper_root=" + fixture.files().root(), CardHelperMain.class.getName());
+    }
+
+    private static void writeReady(CardHelperFiles files, long pid) throws IOException {
+        Files.write(
+                files.ready(),
+                CardHelperProtocol.json()
+                        .writeValueAsBytes(
+                                new CardHelperProtocol.Ready(CardHelperProtocol.VERSION, UUID.randomUUID(), pid)));
+    }
+
     @Test
     void identifiesTheHelperThroughPlatformArgumentsWithoutJdkArgumentSupport() throws Exception {
         // given
         ReadyFixture fixture = readyFixture();
-        when(fixture.platform().commandArguments(fixture.pid()))
-                .thenReturn(Optional.of(List.of(
-                        "-Dsymphony.trello.card_helper_root=" + fixture.files().root(),
-                        CardHelperMain.class.getName())));
+        when(fixture.platform().commandArguments(fixture.pid())).thenReturn(Optional.of(helperArguments(fixture)));
         var output = new ByteArrayOutputStream();
         try (var out = new PrintStream(output)) {
 
@@ -106,15 +226,13 @@ final class CardHelperManagerTest {
         var files = CardHelperFiles.from(paths);
         files.initialize(config);
         long pid = 12345;
-        Files.write(
-                files.ready(),
-                CardHelperProtocol.json()
-                        .writeValueAsBytes(
-                                new CardHelperProtocol.Ready(CardHelperProtocol.VERSION, UUID.randomUUID(), pid)));
+        writeReady(files, pid);
+        // Every helper that published readiness created this file; the lock on it ends with the process.
+        Files.createFile(files.processLock());
         var platform = mock(ManagedProcessPlatform.class);
         when(platform.isAlive(pid)).thenReturn(true);
-        when(platform.start(any(), any(), any(), any(), any())).thenReturn(new ManagedProcessHandle(67890));
-        when(platform.stop(eq(67890L), any(), any())).thenReturn(true);
+        when(platform.start(any(), any(), any(), any(), any())).thenReturn(new ManagedProcessHandle(REPLACEMENT_PID));
+        when(platform.stop(eq(REPLACEMENT_PID), any(), any())).thenReturn(true);
         return new ReadyFixture(paths, files, platform, pid);
     }
 
@@ -122,11 +240,7 @@ final class CardHelperManagerTest {
     void stoppedHelperDoesNotAdvertiseReadinessWhenShutdownHooksDoNotRun() throws Exception {
         // given
         ReadyFixture fixture = readyFixture();
-        Files.createFile(fixture.files().processLock());
-        when(fixture.platform().commandArguments(fixture.pid()))
-                .thenReturn(Optional.of(List.of(
-                        "-Dsymphony.trello.card_helper_root=" + fixture.files().root(),
-                        CardHelperMain.class.getName())));
+        when(fixture.platform().commandArguments(fixture.pid())).thenReturn(Optional.of(helperArguments(fixture)));
         when(fixture.platform().stop(eq(fixture.pid()), any(), any())).thenReturn(true);
         try (var out = new PrintStream(OutputStream.nullOutputStream())) {
 
