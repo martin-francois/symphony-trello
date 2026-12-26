@@ -24,8 +24,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /// The YAML rules of `SPEC.md` section 5.2 for workflow front matter: aliases resolve, merge keys and
-/// repeated keys fail with a `workflow_parse_error` that names the key, and front matter without
-/// content is an empty config.
+/// repeated keys fail with a `workflow_parse_error` that names the key, malformed tags fail with one
+/// that names the line, and front matter without content is an empty config.
 final class WorkflowFrontMatterYamlRulesTest {
     private static final String PARSE_ERROR = "workflow_parse_error";
     // The message shows a next-line character in a key as its escape, so the message stays one line.
@@ -299,12 +299,11 @@ final class WorkflowFrontMatterYamlRulesTest {
                 .containsExactlyInAnyOrderEntriesOf(Map.of("c", Map.of("<<", Map.of("a", 1))));
     }
 
-    @Test
-    void aKeyTagThatEndsInATruncatedEscapeIsInvalidYaml() {
+    @MethodSource("malformedTags")
+    @ParameterizedTest
+    void aMalformedTagFailsWithAMessageThatNamesItsLineAndTheFix(String frontMatter, String expectedMessage) {
         // given
-        // SnakeYAML decodes the "%0" at the end of the input to a NUL character, so the key's tag
-        // ends in a control character.
-        byte[] workflow = workflow("{!%0\n");
+        byte[] workflow = workflow(frontMatter);
 
         // when
         WorkflowException failure =
@@ -312,13 +311,115 @@ final class WorkflowFrontMatterYamlRulesTest {
 
         // then
         assertThat(failure)
-                .hasMessage("Workflow front matter is invalid YAML")
+                .hasMessage(expectedMessage)
                 .extracting(WorkflowException::code)
                 .isEqualTo(PARSE_ERROR);
     }
 
+    private static Stream<Arguments> malformedTags() {
+        return Stream.concat(
+                Stream.of("%+0", "%-0", "x%+0y", "!x%+0", "<tag:example.com,2026:x%+0>", "<x%+0>")
+                        .flatMap(suffix -> tagPlacements("!" + suffix, malformedEscape(2))),
+                Stream.concat(
+                        Stream.of("x%00", "x", "x%20", "%20x", "%21x", "!", "/x:y", "1x:y")
+                                .flatMap(content -> tagPlacements("!<" + content + ">", invalidVerbatimTag(2))),
+                        Stream.of(
+                                // SnakeYAML decodes the "%0" at the end of the input to a NUL character.
+                                arguments(named("truncated escape at the end", "{!%0\n"), malformedEscape(1)),
+                                arguments(
+                                        named("after an anchor and a character outside the BMP", """
+                                                a: "\uD83D\uDE00"
+                                                b: &x # comment
+                                                  !%+0 1
+                                                """),
+                                        malformedEscape(3)),
+                                arguments(
+                                        named("prefix of a TAG directive", "%TAG !e! !x%+0\n--- # first\na: 1\n"),
+                                        malformedEscape(1)))));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"!<x%20> a: 1\n", "!<%20x> a: 1\n", "!x%09 a: 1\n", "!<tag:yaml.org,2002:merge%20> a: 1\n"})
+    @ValueSource(strings = {"!%zz", "!%4", "!%-1", "!<tag:x%4>"})
+    void aMalformedEscapeThatTheYamlReaderItselfRejectsIsAParseErrorToo(String tag) {
+        // given
+        byte[] workflow = workflow("a: " + tag + " 1\n");
+
+        // when
+        WorkflowException failure =
+                catchThrowableOfType(WorkflowException.class, () -> loader.parse(WORKFLOW, workflow));
+
+        // then
+        assertThat(failure).extracting(WorkflowException::code).isEqualTo(PARSE_ERROR);
+    }
+
+    // Every place a tag can stand in: a key and a value, in block and flow style. The tag is on line 2.
+    private static Stream<Arguments> tagPlacements(String tag, String expectedMessage) {
+        return Stream.of(
+                arguments(named(tag + " on a block key", "z: 0\n" + tag + " a: 1\n"), expectedMessage),
+                arguments(named(tag + " on a block value", "z: 0\na: " + tag + " 1\n"), expectedMessage),
+                arguments(named(tag + " on a block mapping", "z:\n  " + tag + "\n  a: 1\n"), expectedMessage),
+                arguments(named(tag + " on a flow key", "z: 0\nc: {" + tag + " a: 1}\n"), expectedMessage),
+                arguments(named(tag + " on a flow value", "z: 0\nc: {a: " + tag + " 1}\n"), expectedMessage),
+                arguments(named(tag + " on a flow sequence", "z: 0\nc: " + tag + " [1]\n"), expectedMessage),
+                arguments(named(tag + " on an empty value", "z: 0\na: " + tag + "\n"), expectedMessage));
+    }
+
+    private static String malformedEscape(int line) {
+        return "Workflow front matter has a YAML tag with a %% that two hex digits don't follow (front matter line %d); "
+                        .formatted(line)
+                + "remove the tag or fix its escape";
+    }
+
+    private static String invalidVerbatimTag(int line) {
+        return ("Workflow front matter has a verbatim YAML tag !<...> that is neither a local tag starting with ! "
+                        + "nor a URI with a scheme (front matter line %d); remove the tag or fix it")
+                .formatted(line);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "!x",
+                "!x%20y",
+                "!%C3%a9",
+                "!",
+                "!<!x>",
+                "!<!x%20>",
+                "!<tag:example.com,2026:x>",
+                "!<urn:x%2By>",
+                "!<a+b-c.d:>"
+            })
+    void aValidCustomTagIsIgnoredOnKeysAndValues(String tag) {
+        // given
+        byte[] workflow = workflow(tag + " a: " + tag + " x\nc: {" + tag + " b: " + tag + " y}\n");
+
+        // when
+        WorkflowDefinition loaded = loader.parse(WORKFLOW, workflow);
+
+        // then
+        assertThat(loaded.config()).containsExactlyInAnyOrderEntriesOf(Map.of("a", "x", "c", Map.of("b", "y")));
+    }
+
+    @Test
+    void textThatOnlyLooksLikeAMalformedTagLoads() {
+        // given
+        byte[] workflow = workflow("""
+                a: "!%+0 x" # !%+0
+                b: x !<x%00>
+                c: |
+                  !%+0 date +%s
+                """);
+
+        // when
+        WorkflowDefinition loaded = loader.parse(WORKFLOW, workflow);
+
+        // then
+        assertThat(loaded.config())
+                .containsExactlyInAnyOrderEntriesOf(Map.of("a", "!%+0 x", "b", "x !<x%00>", "c", "!%+0 date +%s\n"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"!x%20 a: 1\n", "!%20x a: 1\n", "!x%09 a: 1\n", "!<tag:yaml.org,2002:merge%20> a: 1\n"})
     void aKeyWithACustomTagThatStartsOrEndsInWhitespaceLoadsLikeAnyCustomTaggedKey(String frontMatter) {
         // given
         byte[] workflow = workflow(frontMatter);

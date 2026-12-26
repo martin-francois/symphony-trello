@@ -28,6 +28,7 @@ import org.snakeyaml.engine.v2.events.NodeEvent;
 import org.snakeyaml.engine.v2.events.ScalarEvent;
 import org.snakeyaml.engine.v2.exceptions.Mark;
 import org.snakeyaml.engine.v2.nodes.Tag;
+import org.snakeyaml.engine.v2.parser.ParserImpl;
 import org.yaml.snakeyaml.nodes.NodeId;
 import org.yaml.snakeyaml.resolver.Resolver;
 import tools.jackson.core.JsonToken;
@@ -46,8 +47,9 @@ import tools.jackson.dataformat.yaml.YAMLReadFeature;
 /// Reads `WORKFLOW.md` front matter into the map that the workflow loader, the startup port check,
 /// and setup share. The reader preserves the scalar types of existing workflows. It
 /// applies the YAML rules of `SPEC.md` section 5.2. Aliases resolve to their anchored value,
-/// merge keys, repeated keys and multiple documents fail, and front matter without content is an empty map. ADR 0147
-/// explains why the rules sit on Jackson's event hook instead of another YAML library.
+/// merge keys, repeated keys, malformed tags and multiple documents fail, and front matter without
+/// content is an empty map. ADR 0147 explains why the rules sit on Jackson's event hook instead of
+/// another YAML library.
 public final class WorkflowFrontMatterYaml {
     /// The most YAML nodes that all aliases in one front matter may copy, so a few lines of nested
     /// aliases cannot expand into a huge config. A real workflow copies a few hundred at most. ADR
@@ -81,6 +83,10 @@ public final class WorkflowFrontMatterYaml {
 
         RuleViolation(YAMLParser parser, String message) {
             super(parser, message);
+        }
+
+        RuleViolation(YAMLParser parser, String message, Throwable cause) {
+            super(parser, message, cause);
         }
     }
 
@@ -161,10 +167,24 @@ public final class WorkflowFrontMatterYaml {
                 @Nullable LoadSettings settings,
                 Reader reader,
                 String source) {
-            super(context, ctxt, buffers, parserFeatures, formatFeatures, settings, reader);
+            super(context, ctxt, buffers, parserFeatures, formatFeatures, reader, engineParser(settings, source));
             this.source = source;
             if (LEADING_TAB.matcher(source).find()) {
                 throw new StreamReadException(this, "A line in workflow front matter starts with a tab");
+            }
+        }
+
+        // Jackson passes null settings when the factory has none, and then uses the engine's defaults.
+        private static ParserImpl engineParser(@Nullable LoadSettings settings, String source) {
+            LoadSettings effective = settings == null ? LoadSettings.builder().build() : settings;
+            return new ParserImpl(effective, new TagCheckingScanner(effective, source));
+        }
+
+        private @Nullable Event nextDocumentEvent() throws RuleViolation {
+            try {
+                return super.nextEvent();
+            } catch (TagCheckingScanner.MalformedTagException e) {
+                throw new RuleViolation(this, "Workflow front matter " + e.getMessage(), e);
             }
         }
 
@@ -211,7 +231,7 @@ public final class WorkflowFrontMatterYaml {
                 return delivered(copied);
             }
             copyingAlias = null;
-            Event event = super.nextEvent();
+            Event event = nextDocumentEvent();
             if (event instanceof DocumentEndEvent end) {
                 rejectTrailingContent(end.getEndMark().orElseThrow());
             }

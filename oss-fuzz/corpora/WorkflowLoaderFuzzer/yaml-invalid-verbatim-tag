@@ -1,0 +1,5 @@
+---
+a: !<x%00> 1
+b: !<tag:example.com,2026:x> 2
+---
+Body
