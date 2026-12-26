@@ -9,11 +9,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class WorkspaceManagerTest {
-    private final WorkspaceManager manager = new WorkspaceManager(new HookRunner());
+    private final WorkspaceManager manager = new WorkspaceManager(new HookRunner(UnaryOperator.identity()));
 
     @TempDir
     Path tempDir;

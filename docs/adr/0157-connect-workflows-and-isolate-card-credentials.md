@@ -288,7 +288,15 @@ because the worker's Codex child could still read another board's dotenv file or
 outside the config directory and inherit that board's custom credential variables.
 Child environments, including hooks, remove credential values and their source variables.
 [ADR 0172](0172-match-connected-board-credentials-by-value.md) describes how variables that copy a
-credential under another name are found. The
+credential under another name are found. A hook can run long after its configuration was resolved:
+`after_run` at the end of a session and `before_remove` during a later cleanup. The hook runner
+therefore resolves the connected boards again for each hook run and adds their sources to those the
+configuration already holds. Unlike a session start, it does not fail closed. Hooks are
+operator-trusted code outside the sandbox, so removing the variables is defence in depth, and a
+refused `before_remove` would leave workspaces behind because of an unrelated board. The worker logs
+the board it could not resolve and runs the hook without that board's current sources. Refreshing
+only the orchestrator's stored configuration was rejected because sessions and pending removals keep
+the configuration they started with. The
 Codex launch uses `bash -c` rather than a login shell: a login shell sources profile files that can
 export the removed variables again before `codex` starts, and `BASH_ENV` and `ENV` are removed for
 the same reason. Installed launchers do not need profile files to find `codex`; the wrapper, the

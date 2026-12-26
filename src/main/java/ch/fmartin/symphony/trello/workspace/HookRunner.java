@@ -3,11 +3,14 @@ package ch.fmartin.symphony.trello.workspace;
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.process.ProcessEnvironment;
 import ch.fmartin.symphony.trello.process.RuntimeProcessShutdown;
+import ch.fmartin.symphony.trello.setup.ConnectedWorkflowResolver;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import org.jboss.logging.Logger;
 import org.jspecify.annotations.Nullable;
 
@@ -15,6 +18,19 @@ import org.jspecify.annotations.Nullable;
 public class HookRunner {
     private static final Logger LOG = Logger.getLogger(HookRunner.class);
     private static final int LOG_OUTPUT_LIMIT = 4_096;
+
+    private final UnaryOperator<EffectiveConfig> credentialProtection;
+
+    @Inject
+    public HookRunner(ConnectedWorkflowResolver connectedWorkflows) {
+        this(connectedWorkflows::protectHook);
+    }
+
+    /// @param credentialProtection adds the credential sources known when a hook runs, because a
+    ///     hook can run long after its config was resolved
+    public HookRunner(UnaryOperator<EffectiveConfig> credentialProtection) {
+        this.credentialProtection = credentialProtection;
+    }
 
     public void runRequired(String name, @Nullable String script, Path cwd, EffectiveConfig config) {
         if (script == null || script.isBlank()) {
@@ -43,7 +59,7 @@ public class HookRunner {
             ProcessBuilder processBuilder = new ProcessBuilder(List.of("bash", "-c", script))
                     .directory(cwd.toFile())
                     .redirectErrorStream(true);
-            ProcessEnvironment.removeSecrets(processBuilder, config);
+            ProcessEnvironment.removeSecrets(processBuilder, credentialProtection.apply(config));
             Path workspaceParent = cwd.toAbsolutePath().normalize().getParent();
             if (workspaceParent != null) {
                 ProcessEnvironment.limitGitDiscovery(processBuilder, workspaceParent);
