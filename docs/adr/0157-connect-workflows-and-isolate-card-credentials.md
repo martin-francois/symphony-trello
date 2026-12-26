@@ -236,6 +236,43 @@ uninstall before file removal, preserving the installation for recovery. It does
 to remain usable. Each initialized helper retains private lifecycle metadata identifying its config
 and manifest. Updates enumerate those identities, stop every helper for the selected config before
 replacing code, and restart them afterwards. Helpers for another config directory remain running.
+
+One config directory has one helper per manifest and state home, however an operator spells the
+directory. The identity comes from the real path of the config directory, and from the real path of a
+nondefault manifest's directory plus the manifest's name. Every spelling therefore reaches the same
+process lock and request storage, also when two first starts run at once. A link that points elsewhere
+selects the other configuration's helper without any stored state. The helper is started with the
+real paths, so it keeps serving its own configuration after such a change. The config directory is
+resolved once and a manifest inside it is derived from the result, so a link that changes meanwhile
+cannot combine two configurations. If the end of a path is missing or unreadable, its nearest
+resolvable ancestor is resolved and the rest is kept, so a removed config directory keeps its helper
+stoppable. Lifecycle commands for all manifests compare what the recorded and the selected directory
+lead to now.
+
+Two other designs were rejected. An identity from the path's text gave one configuration two helpers.
+Text identities with markers that led each spelling to the first registered helper sent clients to the
+wrong configuration after a link changed, and two first starts through different spellings took
+different locks.
+
+A restricted client may be unable to resolve a config directory that its sandbox denies. When the
+selected config directory differs from its real path, the generated external profile therefore sets
+`SYMPHONY_TRELLO_CONFIG_DIR` and `SYMPHONY_TRELLO_STATE_HOME` for the client's commands, and
+`SYMPHONY_TRELLO_MANIFEST` for a nondefault manifest under a link. The default manifest is not named,
+because the variable would also apply to other config directories. Restricted worker sessions need no
+such values, because their profile denies the helper's request storage. These limits remain:
+
+* A client that cannot resolve a link must use the real path if it passes `--config-dir` itself.
+* After changing a config link, generate the profile again. Until then the client keeps using the
+  previous configuration's helper, which is the only one its profile permits.
+* Changing a config link does not stop the previous configuration's helper. Stop it first, or select
+  the previous directory by its real path. Updates and uninstall handle only the selected one.
+* A link whose target was removed no longer selects that configuration's helper. Its text is not
+  followed, because it can name an unrelated directory. Stop the helper with `card-helper stop --all`,
+  the removed directory's real path as `--config-dir`, and the installation's `--state-home`.
+* A config directory that is moved and replaced by a link gets the identity of its new real path. While
+  the helper of the previous path runs, a start is refused and names `card-helper stop --all`, which
+  stops both. Reusing that helper was rejected, because clients look for it under the new identity. A
+  link created only after a second helper was started at the new path is reported at the next start.
 Retained helper metadata does not establish that the old launcher exists. Reinstallation with a
 missing launcher proceeds when no recorded helper PID is running. If a recorded PID remains live,
 the installer refuses replacement and asks the operator to restore the launcher or verify and stop

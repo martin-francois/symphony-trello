@@ -24,6 +24,9 @@ final class CardHelperInstallations {
                 CardHelperProtocol.MAX_REQUEST_BYTES);
     }
 
+    /// Returns the initialized installations of the selected config directory with the paths that
+    /// were recorded. A recorded directory can lead elsewhere now, for example after it was moved and
+    /// replaced by a link, so its helper is found by comparing what both paths lead to.
     static List<LocalWorkerPaths> find(LocalWorkerPaths paths) throws IOException {
         Path home = paths.stateHome().resolve("card-helper");
         if (!Files.exists(home, LinkOption.NOFOLLOW_LINKS)) {
@@ -32,6 +35,7 @@ final class CardHelperInstallations {
         if (!Files.isDirectory(home, LinkOption.NOFOLLOW_LINKS)) {
             throw invalid();
         }
+        Path selected = CardHelperFiles.resolve(paths).configDir();
         List<LocalWorkerPaths> result = new ArrayList<>();
         try (var directories = Files.newDirectoryStream(home)) {
             for (Path root : directories) {
@@ -53,17 +57,21 @@ final class CardHelperInstallations {
                 if (registration == null || registration.configDir() == null || registration.manifestPath() == null) {
                     throw invalid();
                 }
-                if (!paths.configDir()
-                        .equals(Path.of(registration.configDir())
-                                .toAbsolutePath()
-                                .normalize())) {
+                LocalWorkerPaths installation = new LocalWorkerPaths(
+                                paths.appHome(),
+                                Path.of(registration.configDir())
+                                        .toAbsolutePath()
+                                        .normalize(),
+                                paths.workspaceRoot(),
+                                paths.stateHome())
+                        .withManifestPath(Path.of(registration.manifestPath()));
+                if (!CardHelperFiles.resolve(installation).configDir().equals(selected)) {
                     continue;
                 }
-                LocalWorkerPaths selected = paths.withManifestPath(Path.of(registration.manifestPath()));
-                if (!CardHelperFiles.from(selected).root().equals(root)) {
+                if (!CardHelperFiles.identifiedBy(installation).root().equals(root)) {
                     throw invalid();
                 }
-                result.add(selected);
+                result.add(installation);
             }
         }
         return List.copyOf(result);

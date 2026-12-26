@@ -828,7 +828,9 @@ The helper works while board workers are stopped. From a trusted terminal, run
 `symphony-trello card-helper start`, then `symphony-trello card-helper profile --agent-workspace PATH`.
 Use the external agent's project directory as `PATH`; omitting the option selects the current directory. Merge the printed
 TOML into the external agent's Codex configuration and select its printed `default_permissions`
-profile before starting the agent. The generated profile denies reads of config, credentials and
+profile before starting the agent. If the config directory is reached through a link, the TOML also sets its
+real path in `shell_environment_policy.set`, because the agent may be unable to resolve the link. Generate the
+profile again after changing the link. The generated profile denies reads of config, credentials and
 runtime state, which includes worker logs and the private files of every helper. It permits writes to
 that project and the selected helper's request queue, and keeps that helper's responses and installed
 code read-only. Changing the agent's working directory does not grant additional writes. Start the agent

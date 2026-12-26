@@ -1,5 +1,9 @@
 package ch.fmartin.symphony.trello.setup;
 
+import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.CONFIG_DIR_ENV;
+import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.MANIFEST_ENV;
+import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.STATE_HOME_ENV;
+
 import ch.fmartin.symphony.trello.config.ProtectedPaths;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,7 +22,8 @@ final class CardHelperProfile {
 
     static String render(LocalWorkerPaths paths, Path agentWorkspace, Map<String, String> environment)
             throws IOException {
-        CardHelperFiles helper = CardHelperFiles.from(paths);
+        LocalWorkerPaths resolved = CardHelperFiles.resolve(paths);
+        CardHelperFiles helper = CardHelperFiles.identifiedBy(resolved);
         Set<Path> workspaces =
                 ProtectedPaths.aliases(Set.of(agentWorkspace.toAbsolutePath().normalize()));
         Set<Path> queueParents = ProtectedPaths.aliases(Set.of(helper.requests().getParent()));
@@ -101,7 +106,37 @@ final class CardHelperProfile {
                     .append(json.writeValueAsString(rule.getValue()))
                     .append('\n');
         }
+        Map<String, String> selection = resolvedSelection(paths, resolved);
+        if (!selection.isEmpty()) {
+            result.append("\n[shell_environment_policy.set]\n");
+            for (var variable : selection.entrySet()) {
+                result.append(variable.getKey())
+                        .append(" = ")
+                        .append(json.writeValueAsString(variable.getValue()))
+                        .append('\n');
+            }
+        }
         return result.toString();
+    }
+
+    /// The denied config directory can be a link that the client may not resolve. Without the real
+    /// path the client would look for the helper of the link's own name. The state directory goes
+    /// along, because its default is beside the selected config directory.
+    private static Map<String, String> resolvedSelection(LocalWorkerPaths paths, LocalWorkerPaths resolved) {
+        Map<String, String> selection = new TreeMap<>();
+        if (!sameText(resolved.configDir(), paths.configDir())) {
+            selection.put(CONFIG_DIR_ENV, resolved.configDir().toString());
+            selection.put(STATE_HOME_ENV, resolved.stateHome().toString());
+        }
+        if (!resolved.usesDefaultManifest() && !sameText(resolved.manifestPath(), paths.manifestPath())) {
+            selection.put(MANIFEST_ENV, resolved.manifestPath().toString());
+        }
+        return selection;
+    }
+
+    /// Windows paths are equal in any case, but the helper's identity depends on their text.
+    private static boolean sameText(Path first, Path second) {
+        return first.toString().equals(second.toString());
     }
 
     /// The shared parent cannot be denied, because that would also hide the selected helper's files.

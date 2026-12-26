@@ -5,6 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -26,6 +33,37 @@ final class AtomicFilesTest {
         assertThat(temporary).hasParentRaw(target.getParent());
         assertThat(target).hasContent("replacement");
         assertThat(temporary).doesNotExist();
+    }
+
+    @Test
+    void overlappingReplacementsOfOneFileAllSucceed() throws Exception {
+        // given
+        int writers = 4;
+        Path target = Files.writeString(directory.resolve("installation.json"), "original");
+        var together = new CyclicBarrier(writers);
+        Callable<Path> replaceRepeatedly = () -> {
+            together.await(30, TimeUnit.SECONDS);
+            for (int round = 0; round < 50; round++) {
+                Path temporary = AtomicFiles.siblingTemporaryFile(target);
+                Files.writeString(temporary, "replacement");
+                AtomicFiles.replace(temporary, target);
+            }
+            return target;
+        };
+
+        // when
+        List<Future<Path>> replacements;
+        try (var executor = Executors.newFixedThreadPool(writers)) {
+            replacements = executor.invokeAll(Collections.nCopies(writers, replaceRepeatedly));
+        }
+
+        // then
+        assertThat(replacements)
+                .as("no replacement fails because another one touches the file")
+                .extracting(Future::state)
+                .containsOnly(Future.State.SUCCESS);
+        assertThat(directory).isDirectoryNotContaining("glob:**.tmp");
+        assertThat(target).hasContent("replacement");
     }
 
     @Test

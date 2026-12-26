@@ -154,7 +154,7 @@ jobs:
       - name: Card helper process and filesystem tests
         if: ${{ env.ISOLATE_OPENREWRITE != 'true' }}
         timeout-minutes: 10
-        run: .\mvnw.cmd -B -ntp '-Dsurefire.timeout=180' '-Djunit.parallel.enabled=false' '-Dtest=CardHelperProcessTest,CardHelperServerTest,CardHelperFilesTest,CardHelperUninstallTest,CardHelperManagerTest,CardHelperProfileTest,WindowsManagedProcessPlatformTest,RuntimeProcessShutdownTest' test
+        run: .\mvnw.cmd -B -ntp '-Dsurefire.timeout=180' '-Djunit.parallel.enabled=false' '-Dtest=AtomicFilesTest,CardHelperProcessTest,CardHelperServerTest,CardHelperFilesTest,CardHelperUninstallTest,CardHelperManagerTest,CardHelperProfileTest,WindowsManagedProcessPlatformTest,RuntimeProcessShutdownTest' test
       - name: Card helper timeout thread dumps
         if: ${{ failure() && env.ISOLATE_OPENREWRITE != 'true' }}
         shell: pwsh

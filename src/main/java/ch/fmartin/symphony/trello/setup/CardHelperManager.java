@@ -1,6 +1,7 @@
 package ch.fmartin.symphony.trello.setup;
 
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.CONFIG_DIR_ENV;
+import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.MANIFEST_ENV;
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.STATE_HOME_ENV;
 
 import ch.fmartin.symphony.trello.process.PlatformEnvironment;
@@ -55,14 +56,17 @@ final class CardHelperManager {
 
     void stopAll(LocalWorkerPaths paths, PrintStream out) throws IOException {
         for (LocalWorkerPaths installation : CardHelperInstallations.find(paths)) {
-            stop(installation, out);
+            stop(CardHelperFiles.identifiedBy(installation), out);
         }
     }
 
-    void start(LocalWorkerPaths paths, PrintStream out) throws IOException {
-        CardHelperFiles files = CardHelperFiles.from(paths);
+    void start(LocalWorkerPaths selected, PrintStream out) throws IOException {
+        // The helper keeps serving this configuration when a link on the selected path changes later.
+        LocalWorkerPaths paths = CardHelperFiles.resolve(selected);
+        CardHelperFiles files = CardHelperFiles.identifiedBy(paths);
         files.initialize(paths.configDir());
         CardHelperInstallations.save(paths, files);
+        requireNoPreviousHelper(paths, files);
         if (running(files).isPresent()) {
             out.println("Card helper is already running.");
             return;
@@ -78,7 +82,7 @@ final class CardHelperManager {
                     Map.of(
                             CONFIG_DIR_ENV,
                             paths.configDir().toString(),
-                            "SYMPHONY_TRELLO_MANIFEST",
+                            MANIFEST_ENV,
                             paths.manifestPath().toString(),
                             STATE_HOME_ENV,
                             paths.stateHome().toString(),
@@ -102,6 +106,7 @@ final class CardHelperManager {
                         }
                     }
                 }
+                stopWhenAnotherHelperServes(files, started);
                 out.println("Started card helper.");
             } catch (IOException | RuntimeException | InterruptedException failure) {
                 try {
@@ -120,8 +125,37 @@ final class CardHelperManager {
         }
     }
 
+    /// Of two overlapping starts only one helper gets the process lock. The other one exits by itself,
+    /// but when it is still starting while the first one is stopped, it would get the free lock and run on.
+    private void stopWhenAnotherHelperServes(CardHelperFiles files, ManagedProcessHandle started) throws IOException {
+        boolean anotherServes = readinessRecord(files)
+                .filter(ready -> ready.pid() != started.pid())
+                .isPresent();
+        if (anotherServes && !platform.stop(started.pid(), STOP_TIMEOUT, KILL_TIMEOUT)) {
+            throw new IOException(
+                    "cannot stop the surplus card helper of an overlapping start: inspect the helper process from a trusted terminal");
+        }
+    }
+
+    /// A helper started before its config directory was moved and replaced by a link has the identity
+    /// of the previous real path. It serves the same configuration, but clients no longer reach it.
+    private void requireNoPreviousHelper(LocalWorkerPaths paths, CardHelperFiles files) throws IOException {
+        for (LocalWorkerPaths installation : CardHelperInstallations.find(paths)) {
+            CardHelperFiles recorded = CardHelperFiles.identifiedBy(installation);
+            if (!recorded.equals(files)
+                    && CardHelperFiles.from(installation).equals(files)
+                    && running(recorded).isPresent()) {
+                throw new IOException(
+                        "cannot start card helper: one that was started before the config directory moved still serves this configuration; run symphony-trello card-helper stop --all with the same config and state directories, then start the helper again");
+            }
+        }
+    }
+
     void stop(LocalWorkerPaths paths, PrintStream out) throws IOException {
-        CardHelperFiles files = CardHelperFiles.from(paths);
+        stop(CardHelperFiles.from(paths), out);
+    }
+
+    private void stop(CardHelperFiles files, PrintStream out) throws IOException {
         // Plain branching because the present branch stops the helper with checked IO.
         Optional<RunningHelper> running = running(files);
         if (running.isEmpty()) {
@@ -196,7 +230,12 @@ final class CardHelperManager {
     }
 
     static boolean ownsProcess(List<String> arguments, CardHelperFiles files) {
-        return arguments.contains(CardHelperMain.class.getName()) && arguments.contains(marker(files));
+        return arguments.contains(CardHelperMain.class.getName())
+                && arguments.stream()
+                        .filter(argument -> argument.startsWith(HELPER_MARKER))
+                        .map(argument -> Path.of(argument.substring(HELPER_MARKER.length())))
+                        // A state directory selected through a link leads to the same helper.
+                        .anyMatch(root -> PathsEqual.samePath(root, files.root()));
     }
 
     private static String marker(CardHelperFiles files) {

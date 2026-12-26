@@ -4,6 +4,7 @@ import static ch.fmartin.symphony.trello.setup.ConnectedWorkflowResolver.require
 import static ch.fmartin.symphony.trello.setup.ConnectedWorkflowResolver.stableBoardIdentifiers;
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.APP_HOME_ENV;
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.CONFIG_DIR_ENV;
+import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.MANIFEST_ENV;
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.STATE_HOME_ENV;
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.WORKSPACE_ROOT_ENV;
 
@@ -409,7 +410,7 @@ final class LocalWorkerManager {
                 envPath.toString(),
                 CONFIG_DIR_ENV,
                 paths.configDir().toString(),
-                "SYMPHONY_TRELLO_MANIFEST",
+                MANIFEST_ENV,
                 paths.manifestPath().toString(),
                 WORKSPACE_ROOT_ENV,
                 paths.workspaceRoot().toString(),

@@ -3,6 +3,7 @@ package ch.fmartin.symphony.trello.setup;
 import static ch.fmartin.symphony.trello.setup.SetupCliOptionNames.STATE_HOME;
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.APP_HOME_ENV;
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.CONFIG_DIR_ENV;
+import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.MANIFEST_ENV;
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.STATE_HOME_ENV;
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.WORKSPACE_ROOT_ENV;
 
@@ -22,6 +23,10 @@ record LocalWorkerPaths(Path appHome, Path configDir, Path workspaceRoot, Path s
                 workspaceRoot,
                 stateHome,
                 manifest.toAbsolutePath().normalize());
+    }
+
+    boolean usesDefaultManifest() {
+        return manifestPath.equals(configDir.resolve(ConnectedBoardManifest.FILE_NAME));
     }
 
     private static final String APP_HOME_PROPERTY = "symphony.trello.app.home";
@@ -89,7 +94,7 @@ record LocalWorkerPaths(Path appHome, Path configDir, Path workspaceRoot, Path s
         CliInputValidation.rejectExistingNonDirectoryPath("--workspace-root", resolvedWorkspaceRoot);
         CliInputValidation.rejectExistingNonDirectoryPath(STATE_HOME, resolvedStateHome);
         CliInputValidation.rejectExistingNonDirectoryPath("--app-home", resolvedAppHome);
-        Path manifest = envPath(environment, "SYMPHONY_TRELLO_MANIFEST")
+        Path manifest = envPath(environment, MANIFEST_ENV)
                 .orElseGet(() -> resolvedConfigDir.resolve(ConnectedBoardManifest.FILE_NAME));
         return new LocalWorkerPaths(resolvedAppHome, resolvedConfigDir, resolvedWorkspaceRoot, resolvedStateHome)
                 .withManifestPath(manifest);
