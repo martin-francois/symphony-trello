@@ -221,7 +221,10 @@ unavailable inspection from a known foreign process. A live worker with unavaila
 fails lifecycle operations and retains its PID record and connection for recovery.
 
 Uninstall identifies the helper through its recorded PID, installation marker, main class and
-config argument before signalling it with native process tools. A live PID with unavailable command inspection stops
+config argument before signalling it with native process tools. The recorded state and config paths
+must name the same directories as the selected ones; both uninstallers resolve links before comparing
+them, because the helper records normalized paths while an operator may select another spelling.
+Comparing the exact text skipped such a live helper silently. A live PID with unavailable command inspection stops
 uninstall before file removal, preserving the installation for recovery. It does not require the app or Java
 to remain usable. Each initialized helper retains private lifecycle metadata identifying its config
 and manifest. Updates enumerate those identities, stop every helper for the selected config before

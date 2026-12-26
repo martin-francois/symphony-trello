@@ -3782,7 +3782,11 @@ final class InstallerScriptTest {
         Files.writeString(app.resolve(".symphony-trello-install"), "marker");
         Files.writeString(ready, "{\"pid\":123456789}");
         Path signal = temporaryDirectory.resolve("unexpected-signal");
-        List<String> launcher = uninspectableHelperUninstallLauncher(powershell, inspectable, signal);
+        List<String> launcher = helperInspectionUninstallLauncher(
+                temporaryDirectory,
+                powershell,
+                inspectable ? Optional.of("unrelated-program") : Optional.empty(),
+                signal);
         Map<String, String> environment = withEnvironment(
                 nonWindowsPowerShellEnvironment(),
                 Map.of("HOME", home.toString(), "SYMPHONY_HOME", installation.toString()));
@@ -3808,57 +3812,10 @@ final class InstallerScriptTest {
         }
     }
 
-    private List<String> uninspectableHelperUninstallLauncher(boolean powershell, boolean inspectable, Path signal)
-            throws IOException {
-        if (powershell) {
-            List<String> launcher = powershellCommand();
-            assumeFalse(launcher.isEmpty());
-            Path script = temporaryDirectory.resolve("helper-inspection.ps1");
-            String commandLine = inspectable ? "'unrelated-program'" : "$null";
-            Files.writeString(script, """
-                    function Get-CimInstance {
-                      [CmdletBinding()] param($ClassName, $Filter)
-                      [pscustomobject]@{ CommandLine = %s }
-                    }
-                    function Get-Process {
-                      [CmdletBinding()] param($Id)
-                      if ($Id -eq 123456789) { [pscustomobject]@{ Id = $Id } }
-                      else { Microsoft.PowerShell.Management\\Get-Process @PSBoundParameters }
-                    }
-                    function Stop-Process {
-                      [CmdletBinding()] param($Id, [switch]$Force)
-                      Set-Content -LiteralPath %s -Value 'unexpected signal'
-                      throw 'cannot signal fixture process: expected inspection to prevent signalling'
-                    }
-                    & %s @args
-                    exit $LASTEXITCODE
-                    """.formatted(
-                    commandLine,
-                    powerShellLiteral(signal.toString()),
-                    powerShellLiteral(Path.of("uninstall.ps1").toAbsolutePath().toString())));
-            return command(launcher, "-NoProfile", "-File", script.toString());
-        }
-        assumeTrue(commandExists("bash"));
-        Path script = temporaryDirectory.resolve("helper-inspection.sh");
-        Files.writeString(script, """
-                #!/usr/bin/env bash
-                kill() {
-                  if [[ "$1" == -0 && "$2" == 123456789 ]]; then return 0; fi
-                  printf 'unexpected signal' > %s
-                  return 1
-                }
-                ps() { %s; }
-                source %s "$@"
-                """.formatted(
-                        shellQuote(signal.toString()),
-                        inspectable ? "printf 'unrelated-program\\n'" : "return 1",
-                        shellQuote(Path.of("uninstall.sh").toAbsolutePath().toString())));
-        return List.of("bash", script.toString());
-    }
-
+    @CsvSource({"true,config", "true,config/", "true,app/../config", "false,config"})
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void posixUninstallStopsOnlyOwnedCardHelperWithoutTheInstalledCli(boolean belongsToInstall) throws Exception {
+    void posixUninstallStopsOnlyOwnedCardHelperWithoutTheInstalledCli(boolean belongsToInstall, String selectedConfig)
+            throws Exception {
         // given
         assumeTrue(commandExists("bash"));
         Path home = Files.createDirectories(temporaryDirectory.resolve("helper-home"));
@@ -3883,7 +3840,13 @@ final class InstallerScriptTest {
 
             // when
             ProcessResult result = runUnchecked(
-                    Map.of("HOME", home.toString(), "SYMPHONY_HOME", symphonyHome.toString()),
+                    Map.of(
+                            "HOME",
+                            home.toString(),
+                            "SYMPHONY_HOME",
+                            symphonyHome.toString(),
+                            "SYMPHONY_TRELLO_CONFIG_DIR",
+                            symphonyHome + "/" + selectedConfig),
                     "bash",
                     "uninstall.sh",
                     "--yes",

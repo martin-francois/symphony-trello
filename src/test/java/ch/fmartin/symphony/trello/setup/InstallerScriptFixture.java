@@ -2,6 +2,8 @@ package ch.fmartin.symphony.trello.setup;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 
 import ch.fmartin.symphony.trello.testsupport.CapturedStreams;
@@ -36,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -1874,5 +1877,54 @@ final class InstallerScriptFixture {
                 deleteRecursively(cleanupRoot);
             }
         }
+    }
+
+    /// Runs the uninstaller against a synthetic live helper PID. Its inspection returns the given
+    /// command line, or nothing; any signal to it leaves the `signal` file behind.
+    static List<String> helperInspectionUninstallLauncher(
+            Path temporaryDirectory, boolean powershell, Optional<String> commandLine, Path signal) throws Exception {
+        if (powershell) {
+            List<String> launcher = powershellCommand();
+            assumeFalse(launcher.isEmpty());
+            Path script = temporaryDirectory.resolve("helper-inspection.ps1");
+            Files.writeString(script, """
+                    function Get-CimInstance {
+                      [CmdletBinding()] param($ClassName, $Filter)
+                      [pscustomobject]@{ CommandLine = %s }
+                    }
+                    function Get-Process {
+                      [CmdletBinding()] param($Id)
+                      if ($Id -eq 123456789) { [pscustomobject]@{ Id = $Id } }
+                      else { Microsoft.PowerShell.Management\\Get-Process @PSBoundParameters }
+                    }
+                    function Stop-Process {
+                      [CmdletBinding()] param($Id, [switch]$Force)
+                      Set-Content -LiteralPath %s -Value 'unexpected signal'
+                      throw 'cannot signal fixture process: expected inspection to prevent signalling'
+                    }
+                    & %s @args
+                    exit $LASTEXITCODE
+                    """.formatted(
+                    commandLine.map(InstallerScriptFixture::powerShellLiteral).orElse("$null"),
+                    powerShellLiteral(signal.toString()),
+                    powerShellLiteral(Path.of("uninstall.ps1").toAbsolutePath().toString())));
+            return command(launcher, "-NoProfile", "-File", script.toString());
+        }
+        assumeTrue(commandExists("bash"));
+        Path script = temporaryDirectory.resolve("helper-inspection.sh");
+        Files.writeString(script, """
+                #!/usr/bin/env bash
+                kill() {
+                  if [[ "$1" == -0 && "$2" == 123456789 ]]; then return 0; fi
+                  printf 'unexpected signal' > %s
+                  return 1
+                }
+                ps() { %s; }
+                source %s "$@"
+                """.formatted(
+                shellQuote(signal.toString()),
+                commandLine.map(value -> "printf '%s\\n' " + shellQuote(value)).orElse("return 1"),
+                shellQuote(Path.of("uninstall.sh").toAbsolutePath().toString())));
+        return List.of("bash", script.toString());
     }
 }

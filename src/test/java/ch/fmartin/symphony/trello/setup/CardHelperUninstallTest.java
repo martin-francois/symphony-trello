@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.StringJoiner;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -119,6 +120,58 @@ final class CardHelperUninstallTest {
         assertThat(fixture.state()).isDirectory();
     }
 
+    @CsvSource({
+        "false,config,state,true",
+        "false,config/,state,true",
+        "false,workspaces/../config,state,true",
+        "false,config-alias,state,true",
+        "false,config,state/,true",
+        "false,config,state-alias,true",
+        "false,other-config,state,false",
+        "true,config,state,true",
+        "true,config/,state,true",
+        "true,workspaces/../config,state,true",
+        "true,config-alias,state,true",
+        "true,config,state/,true",
+        "true,config,state-alias,true",
+        "true,other-config,state,false"
+    })
+    @ParameterizedTest
+    void uninstallFindsTheHelperThroughEverySpellingOfItsDirectories(
+            boolean powershell, String selectedConfig, String selectedState, boolean owned) throws Exception {
+        // given
+        Fixture fixture = fixture(powershell, true, selectedState);
+        Path home = fixture.home();
+        Path config = Files.createDirectory(home.resolve("config"));
+        Files.createDirectory(home.resolve("other-config"));
+        Files.createDirectory(home.resolve("workspaces"));
+        directoryLink(home.resolve("config-alias"), config);
+        directoryLink(home.resolve("state-alias"), fixture.state());
+        Path helper = Files.createDirectories(fixture.state().resolve("card-helper/installation"));
+        Files.writeString(helper.resolve("ready.json"), "{\"pid\":123456789}");
+        String quote = powershell ? "\"" : "";
+        String commandLine = "java %1$s-Dsymphony.trello.card_helper_root=%2$s%1$s %3$s %1$s%4$s%1$s %1$s%2$s%1$s"
+                .formatted(quote, helper, CardHelperMain.class.getName(), config);
+        Path signal = temporary.resolve("unexpected-signal");
+        List<String> command = new ArrayList<>(
+                helperInspectionUninstallLauncher(temporary, powershell, Optional.of(commandLine), signal));
+        command.addAll(fixture.options());
+        command.add("--dry-run");
+        var environment = new LinkedHashMap<>(fixture.environment());
+        environment.put("SYMPHONY_TRELLO_CONFIG_DIR", home + "/" + selectedConfig);
+        environment.put("SYMPHONY_TRELLO_STATE_HOME", home + "/" + selectedState);
+
+        // when
+        ProcessResult result = run(environment, command.toArray(String[]::new));
+
+        // then
+        result.assertSuccess();
+        assertThat(result.output().contains("trusted card helper pid=123456789"))
+                .as("uninstall selects exactly the helpers of its configuration:%n%s", result.output())
+                .isEqualTo(owned);
+        assertThat(signal).doesNotExist();
+    }
+
     private static ProcessResult answerCleanupPrompts(
             boolean powershell, Map<String, String> environment, List<String> arguments) throws Exception {
         if (powershell) {
@@ -134,19 +187,22 @@ final class CardHelperUninstallTest {
     }
 
     private Path linkedStorage(Path storage) throws Exception {
-        Path alias = temporary.resolve("storage-alias");
+        return directoryLink(temporary.resolve("storage-alias"), storage);
+    }
+
+    private static Path directoryLink(Path alias, Path target) throws Exception {
         if (isWindows()) {
-            run(Map.of(), "cmd.exe", "/d", "/c", "mklink", "/J", alias.toString(), storage.toString())
+            run(Map.of(), "cmd.exe", "/d", "/c", "mklink", "/J", alias.toString(), target.toString())
                     .assertSuccess();
             return alias;
         }
-        return Files.createSymbolicLink(alias, storage);
+        return Files.createSymbolicLink(alias, target);
     }
 
     private Fixture fixture(boolean powershell, boolean stateExists, String stateSpelling) throws Exception {
         List<String> shell = powershell ? powershellCommand() : isWindows() ? List.of() : List.of("bash");
         assumeFalse(shell.isEmpty());
-        Path home = Files.createDirectory(temporary.resolve("installation"));
+        Path home = Files.createDirectory(temporary.resolve("installation with spaces"));
         Path state = home.resolve("state");
         if (stateExists) {
             Files.createDirectory(state);
@@ -166,20 +222,26 @@ final class CardHelperUninstallTest {
         environment.put("LOCALAPPDATA", operatorHome.resolve("local").toString());
         environment.put(
                 "SYMPHONY_TRELLO_STATE_HOME", home.resolve(stateSpelling).toString());
-        List<String> arguments = new ArrayList<>(shell);
-        if (powershell) {
-            arguments.addAll(List.of("-NoProfile", "-File"));
-        }
-        arguments.addAll(List.of(
-                powershell ? "./uninstall.ps1" : "uninstall.sh",
+        List<String> options = List.of(
                 "--yes",
                 "--bin-dir",
                 temporary.resolve("bin").toString(),
                 "--prefix",
-                temporary.resolve("app").toString()));
-        return new Fixture(home, state, storage, Map.copyOf(environment), List.copyOf(arguments));
+                temporary.resolve("app").toString());
+        List<String> arguments = new ArrayList<>(shell);
+        if (powershell) {
+            arguments.addAll(List.of("-NoProfile", "-File"));
+        }
+        arguments.add(powershell ? "./uninstall.ps1" : "uninstall.sh");
+        arguments.addAll(options);
+        return new Fixture(home, state, storage, Map.copyOf(environment), List.copyOf(arguments), options);
     }
 
     private record Fixture(
-            Path home, Path state, Path storage, Map<String, String> environment, List<String> arguments) {}
+            Path home,
+            Path state,
+            Path storage,
+            Map<String, String> environment,
+            List<String> arguments,
+            List<String> options) {}
 }
