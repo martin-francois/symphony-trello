@@ -3,6 +3,7 @@ package ch.fmartin.symphony.trello.setup;
 import ch.fmartin.symphony.trello.config.ConfigResolver;
 import ch.fmartin.symphony.trello.config.CredentialSources;
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
+import ch.fmartin.symphony.trello.process.ProcessEnvironment;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.io.IOException;
@@ -69,8 +70,9 @@ public class ConnectedWorkflowResolver {
         try {
             ConnectedBoardManifest manifest = loadManifest(paths);
             ConnectedBoard board = ownBoard(manifest, config.workflowPath(), paths.configDir());
-            return config.withCredentialSources(
-                    config.credentialSources().withAll(otherBoardsCredentialSources(manifest, board, paths)));
+            return config.withCredentialSources(config.credentialSources()
+                    .withAll(otherBoardsCredentialSources(manifest, board, paths))
+                    .withAll(ownCredentialSources(board, paths)));
         } catch (IOException failure) {
             throw manifestUnavailable(failure);
         }
@@ -88,6 +90,18 @@ public class ConnectedWorkflowResolver {
 
     private static ConnectedBoardManifest loadManifest(LocalWorkerPaths paths) throws IOException {
         return new ConnectedBoardRepository(paths.manifestPath()).loadForLifecycle();
+    }
+
+    /// The own board's credential sources as they are now, so a rotated key or token is recognized
+    /// before the worker reloads. A worker keeps running on its last valid configuration when its own
+    /// workflow or credential file becomes unusable, so that failure is only reported.
+    private CredentialSources ownCredentialSources(ConnectedBoard board, LocalWorkerPaths paths) {
+        try {
+            return credentialSourcesOf(board, environment, paths.configDir());
+        } catch (TrelloBoardSetupException failure) {
+            LOG.warnf("session_credentials outcome=partial reason=%s", failure.getMessage());
+            return new CredentialSources(Set.of(), Set.of());
+        }
     }
 
     private CredentialSources otherBoardsCredentialSources(
@@ -114,10 +128,11 @@ public class ConnectedWorkflowResolver {
     }
 
     /// The credential files and variable names of every given board, resolved in the trusted
-    /// process. A restricted worker or external agent is confined by this union, so one board's
-    /// dotenv, `file:` secret, source workflow or custom variable stays hidden from another board's
-    /// session. A board that cannot be resolved fails the caller closed: the operator repairs or
-    /// disconnects it from a trusted terminal.
+    /// process. The names include every variable that holds a copy of a board's key or token under
+    /// another name. The secret values stay local to this resolution. A restricted worker or external
+    /// agent is confined by this union, so one board's dotenv, `file:` secret, source workflow or
+    /// custom variable stays hidden from another board's session. A board that cannot be resolved
+    /// fails the caller closed: the operator repairs or disconnects it from a trusted terminal.
     static CredentialSources credentialSourcesOf(
             List<ConnectedBoard> boards, Map<String, String> environment, Path configDir) {
         var sources = new CredentialSources(Set.of(), Set.of());
@@ -137,7 +152,8 @@ public class ConnectedWorkflowResolver {
                             false,
                             configDir);
             requireSelectedBoard(board, config);
-            return config.credentialSources();
+            return config.credentialSources()
+                    .withEnvironmentVariables(ProcessEnvironment.variablesContainingCredentials(environment, config));
         } catch (TrelloBoardSetupException failure) {
             // The underlying message names "the selected workflow", which is another board here.
             throw new TrelloBoardSetupException(

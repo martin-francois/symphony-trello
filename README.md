@@ -2347,8 +2347,8 @@ credentials, and Codex approval/sandbox settings appropriate to the board's trus
 Approval settings come from [`WORKFLOW.md`](#workflow-contract). Restricted workers use a named
 Codex permission profile on both thread and turn requests. It preserves configured workspace and
 additional writable roots while denying config, runtime state and actual credential sources.
-Installed code and wrapper directories stay read-only, and the child environment excludes credential
-variables and aliases. On Linux, Codex refuses a protected wrapper directory that crosses a writable
+Installed code and wrapper directories stay read-only. The child environment excludes the credential
+variables of every connected board and other variables that contain one of their keys or tokens. On Linux, Codex refuses a protected wrapper directory that crosses a writable
 symlink. Use a real installation directory outside that symlink path.
 Custom launcher programs and hooks remain trusted operator code; protect any launcher dependencies
 outside the installation yourself. Explicit `danger-full-access` remains available and permits
