@@ -41,6 +41,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -1007,6 +1008,10 @@ final class InstallerScriptFixture {
                   echo 'openjdk version "25.0.1" 2026-04-21' >&2
                   exit 0
                 fi
+                if [[ "${1:-}" == */Sha3File.java ]]; then
+                  echo "${SYMPHONY_FAKE_ARCHIVE_CHECKSUM:?}"
+                  exit 0
+                fi
                 if [[ "$*" == *"ch.fmartin.symphony.trello.setup.TrelloBoardSetupMain"* ]]; then
                   java_args=()
                   raw_cli_args=()
@@ -1507,6 +1512,13 @@ final class InstallerScriptFixture {
     /// GitHub CLI. PowerShell installs the zip and the POSIX installer the tar.gz archive.
     static Path createReleaseAssets(Path temporaryDirectory, String version, boolean withSignatureBundle)
             throws Exception {
+        return createReleaseAssets(temporaryDirectory, version, withSignatureBundle, isWindows());
+    }
+
+    /// Writes the zip archive for `install.ps1` or the tar.gz archive for `install.sh`, whatever the
+    /// platform, because the PowerShell tests also run on Linux.
+    static Path createReleaseAssets(
+            Path temporaryDirectory, String version, boolean withSignatureBundle, boolean zipArchive) throws Exception {
         String rootName = "symphony-trello-" + version;
         Path staging = temporaryDirectory.resolve("release-staging-" + version);
         Path assets = temporaryDirectory.resolve("release-assets-" + version);
@@ -1516,7 +1528,7 @@ final class InstallerScriptFixture {
         Files.writeString(quarkusApp.resolve("quarkus-run.jar"), "placeholder app\n");
         writeCodexSkill(staging.resolve(rootName));
         Path archive;
-        if (isWindows()) {
+        if (zipArchive) {
             archive = assets.resolve(rootName + ".zip");
             try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
                 zip.putNextEntry(new ZipEntry(rootName + "/target/quarkus-app/quarkus-run.jar"));
@@ -1540,6 +1552,33 @@ final class InstallerScriptFixture {
 
     private static String sha3Hex(Path file) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA3-256").digest(Files.readAllBytes(file)));
+    }
+
+    /// The first field of `checksums.txt`, which the fake `java` prints in place of a computed hash.
+    static String releaseArchiveChecksum(Path assets) throws IOException {
+        return Splitter.on(' ')
+                .split(Files.readString(assets.resolve("checksums.txt")))
+                .iterator()
+                .next();
+    }
+
+    /// Copies `install.ps1` with a download command that reads from `assets`, because the container
+    /// that runs PowerShell on Linux cannot reach a server on the host.
+    static Path powershellInstallerDownloadingFrom(Path temporaryDirectory, Path assets) throws IOException {
+        String errorPreference = "$ErrorActionPreference = \"Stop\"";
+        String installer = Files.readString(Path.of("install.ps1"));
+        assertThat(installer).contains(errorPreference);
+        Path copy = temporaryDirectory.resolve("local-download-install.ps1");
+        Files.writeString(
+                copy, installer.replaceFirst(Pattern.quote(errorPreference), Matcher.quoteReplacement("""
+                function Invoke-WebRequest {
+                  param([switch]$UseBasicParsing, [string]$Uri, [string]$OutFile)
+                  $asset = Join-Path %s (Split-Path -Leaf $Uri)
+                  Copy-Item -LiteralPath $asset -Destination $OutFile -ErrorAction Stop
+                }
+                %s""".formatted(
+                                powerShellLiteral(assets.toString()), errorPreference))));
+        return copy;
     }
 
     /// Serves release assets over HTTP because PowerShell 7 cannot download `file:` URLs.
@@ -1644,6 +1683,10 @@ final class InstallerScriptFixture {
                 exit /b 0
                 """);
         Files.writeString(fakeBin.resolve("fake-java.ps1"), """
+                if ($args.Count -gt 0 -and $args[0] -like "*Sha3File.java") {
+                  Write-Output $env:SYMPHONY_FAKE_ARCHIVE_CHECKSUM
+                  exit 0
+                }
                 if ($args.Count -gt 0 -and $args[0] -eq "-version") {
                   [Console]::Error.WriteLine('openjdk version "25.0.1" 2026-04-21')
                   exit 0
