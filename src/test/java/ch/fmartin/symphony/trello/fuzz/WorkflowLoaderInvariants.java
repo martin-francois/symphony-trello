@@ -12,6 +12,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,7 @@ import org.snakeyaml.engine.v2.parser.ParserImpl;
 import org.snakeyaml.engine.v2.scanner.ScannerImpl;
 import org.snakeyaml.engine.v2.scanner.StreamReader;
 import org.snakeyaml.engine.v2.schema.CoreSchema;
+import org.snakeyaml.engine.v2.tokens.DirectiveToken;
 import org.snakeyaml.engine.v2.tokens.Token;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -65,6 +67,7 @@ public final class WorkflowLoaderInvariants {
     private static final Pattern WORKFLOW_LINE_END = Pattern.compile("\r\n|\r|\n");
     private static final LoadSettings YAML_SETTINGS =
             LoadSettings.builder().setSchema(new CoreSchema()).build();
+    private static final Pattern URI_SCHEME = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*");
     private static final Splitter WORKFLOW_LINES = Splitter.on(WORKFLOW_LINE_END);
     // An explicit empty key, "?," in a flow sequence, becomes {"": null}: three nodes for two bytes. The
     // factor leaves headroom for denser forms. Aliases may add at most the alias limit on top, so
@@ -147,6 +150,10 @@ public final class WorkflowLoaderInvariants {
             check(result.definition() == null, "front matter with several documents is rejected");
             return;
         }
+        if (hasMalformedTag(frontMatter)) {
+            check(result.definition() == null, "front matter with a malformed tag is rejected");
+            return;
+        }
         Node root;
         try {
             root = compose(frontMatter);
@@ -196,6 +203,58 @@ public final class WorkflowLoaderInvariants {
             return documentEnded;
         }
         return false;
+    }
+
+    /// Detects a tag, or the prefix of a `%TAG` directive, that `SPEC.md` section 5.2 rejects, by walking
+    /// its code points independently of the production reader. The differential corpus excludes these
+    /// deliberately changed inputs.
+    public static boolean hasMalformedTag(String frontMatter) {
+        int[] codePoints = frontMatter.codePoints().toArray();
+        try {
+            var scanner = new ScannerImpl(YAML_SETTINGS, new StreamReader(YAML_SETTINGS, frontMatter));
+            while (!scanner.checkToken(Token.ID.StreamEnd)) {
+                Token token = scanner.next();
+                boolean tag = token.getTokenId() == Token.ID.Tag;
+                boolean tagDirective = token instanceof DirectiveToken<?> directive
+                        && DirectiveToken.TAG_DIRECTIVE.equals(directive.getName());
+                if (tag || tagDirective) {
+                    int start = token.getStartMark().orElseThrow().getIndex();
+                    int end = token.getEndMark().orElseThrow().getIndex();
+                    var written = new String(codePoints, start, end - start);
+                    if (hasMalformedEscape(written.substring(1)) || tag && isInvalidVerbatimTag(written)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (YamlEngineException | IllegalArgumentException invalidYaml) {
+            // Invalid YAML fails in the loader for its own reason.
+            return false;
+        }
+        return false;
+    }
+
+    private static boolean hasMalformedEscape(String text) {
+        for (int percent = text.indexOf('%'); percent >= 0; percent = text.indexOf('%', percent + 1)) {
+            if (percent + 2 >= text.length()
+                    || !HexFormat.isHexDigit(text.charAt(percent + 1))
+                    || !HexFormat.isHexDigit(text.charAt(percent + 2))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isInvalidVerbatimTag(String tag) {
+        if (!tag.startsWith("!<")) {
+            return false;
+        }
+        String content = tag.substring(2, tag.length() - 1);
+        if (content.startsWith("!")) {
+            return content.length() == 1;
+        }
+        int schemeEnd = content.indexOf(':');
+        return schemeEnd < 0
+                || !URI_SCHEME.matcher(content.substring(0, schemeEnd)).matches();
     }
 
     /// Uses the workflow reader's YAML dialect while keeping composition independent of Jackson.

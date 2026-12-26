@@ -516,6 +516,12 @@ block and flow style, at every nesting level, and inside sequences.
   path. Keys compare by their text, so `a`, `"a"`, and `'a'` are the same key, and so are `1` and
   `"1"`. A key that an alias supplies counts the same way, and the message names it by the alias,
   such as `*name`, so that it never shows a value.
+- A malformed tag on a key, a scalar, a sequence, or a map is a `workflow_parse_error`. A tag is
+  malformed when it contains a `%` that is not followed by two hexadecimal digits, or when it is a
+  verbatim tag `!<...>` whose content is neither a local tag (`!` followed by at least one character)
+  nor a URI with a scheme. Only the scheme of the URI is checked. The rule for `%` also applies to the prefix that a `%TAG` directive
+  defines. A valid escape such as `%20` still loads, and a well-formed tag that YAML does not define is
+  still ignored.
 
 Returned workflow object:
 
@@ -4126,6 +4132,9 @@ that a second formatting pass leaves the source unchanged.
   `workflow_parse_error`
 - A front matter merge key or a key repeated in one map returns `workflow_parse_error` naming the
   key's path
+- A front matter tag with a malformed `%` escape and an invalid verbatim tag return
+  `workflow_parse_error`, on keys and values, in block and flow style, while valid escapes and
+  verbatim tags load
 - Config defaults apply when OPTIONAL values are missing
 - `tracker.kind` validation enforces currently supported kind (`trello`)
 - `tracker.api_key` works, including `$VAR` indirection
