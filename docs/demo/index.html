@@ -350,7 +350,7 @@
         gap: 26px;
         padding: 0 160px;
       }
-      #s01 [data-enter] {
+      [data-intro-block] {
         transform-origin: center;
         backface-visibility: hidden;
         will-change: transform;
@@ -673,11 +673,11 @@
         data-track-index="1"
       >
         <header class="center-stack" data-reading-copy>
-          <div class="brand-pill" data-enter>Symphony for Trello</div>
-          <h1 id="intro-title" class="intro-title" data-enter>
+          <div class="brand-pill" data-intro-block>Symphony for Trello</div>
+          <h1 id="intro-title" class="intro-title" data-intro-block>
             From Trello card to merged pull request
           </h1>
-          <p class="intro-sub" data-enter>
+          <p class="intro-sub" data-intro-block>
             A real run: you plan work in Trello, Codex implements it, and Symphony keeps the
             handoff moving.
           </p>
@@ -1238,7 +1238,11 @@
         reflective: REFLECTIVE_READING_WORDS_PER_MINUTE,
       });
       const MOVE_SCENE_LIFT_PX = 380;
-      const BOARD_REVEAL_DURATION = 0.7;
+      const CAPTION_LIFT_DURATION = 0.7;
+      // The lifting caption crosses the board's place. By this time it is above
+      // the board, so the two are never drawn over each other.
+      const BOARD_REVEAL_DELAY = 0.3;
+      const BOARD_REVEAL_DURATION = 0.5;
       const INTRO_ZOOM_DELAY = 0.9;
       const INTRO_ZOOM_SCALE = 1.08;
 
@@ -1506,7 +1510,7 @@
           }
 
           // Give the explanation undivided attention, then lift it into its
-          // caption position while the board arrives. Only after that reveal
+          // caption position before the board arrives. Only after that reveal
           // can the cursor or Symphony badge begin moving toward the card.
           animate(
             scene.querySelector(".cap"),
@@ -1515,7 +1519,7 @@
               { translate: "0px 0px" },
             ],
             t0 + actionLead,
-            BOARD_REVEAL_DURATION,
+            CAPTION_LIFT_DURATION,
           );
           animate(
             scene.querySelector(".board-win"),
@@ -1523,7 +1527,7 @@
               { opacity: 0, translate: "0px 30px" },
               { opacity: 1, translate: "0px 0px" },
             ],
-            t0 + actionLead,
+            t0 + actionLead + BOARD_REVEAL_DELAY,
             BOARD_REVEAL_DURATION,
           );
         }
@@ -1708,10 +1712,11 @@
         }
       }
 
-      // Let the entrance settle, then scale each block around its own center
+      // The intro is on screen from frame 0, because the README player shows that
+      // frame until someone presses play. After a short still, scale each block around its own center
       // at a steady rate until the scene changes. Scaling the full stack also
       // moves the blocks apart, which makes the text appear to wobble.
-      for (const introBlock of document.querySelectorAll("#s01 [data-enter]")) {
+      for (const introBlock of document.querySelectorAll("[data-intro-block]")) {
         animate(
           introBlock,
           [{ scale: 1 }, { scale: INTRO_ZOOM_SCALE }],
@@ -2006,9 +2011,12 @@
         { at: 4.5, left: 24, top: 22, width: 980 },
       ]);
 
-      // The GitHub camera containers deliberately overflow their clipped
-      // window bodies while panning; opt them out of the overflow audit.
-      for (const fit of document.querySelectorAll(".gh-fit, .board-fit, .hero-board")) {
+      // The camera containers deliberately overflow their clipped window bodies
+      // while panning, and the hero tiles show the top of a longer page like a
+      // browser window does; opt them out of the overflow audit.
+      for (const fit of document.querySelectorAll(
+        ".gh-fit, .board-fit, .hero-board, .hero-tile img",
+      )) {
         fit.setAttribute("data-layout-allow-overflow", "");
       }
 
