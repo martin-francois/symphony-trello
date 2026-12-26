@@ -7828,6 +7828,122 @@ final class InstallerScriptTest {
     }
 
     @Test
+    void powershellSourceInstallAndUninstallUseBracketedPathsLiterallyWhenAvailable() throws Exception {
+        // given
+        List<String> pwsh = powershellCommand();
+        assumeFalse(pwsh.isEmpty());
+        assumeTrue(commandExists("git"));
+        Path sourceRepository = createPowerShellSourceRepository(temporaryDirectory);
+        Path fakeBin = createPowerShellFakeToolchain(temporaryDirectory);
+        Path symphonyHome = temporaryDirectory.resolve("ps-literal-home[one]");
+        Path binDirectory = temporaryDirectory.resolve("ps-literal-bin[one]");
+        Path appHome = Files.createDirectories(symphonyHome.resolve("app"));
+        Files.writeString(appHome.resolve(".symphony-trello-install"), "installer-managed archive\n");
+        // Outside Windows, PowerShell itself expands wildcards in arguments to programs such as git, so
+        // a sibling app would redirect git there although the installer passes the literal path.
+        List<Path> siblingFiles = wildcardSiblingFiles("ps-literal-homeo", "ps-literal-bino", isWindows());
+        Path fakeLog = temporaryDirectory.resolve("ps-literal.log");
+
+        // when
+        ProcessResult install = runPowerShellSourceCheckoutInstall(
+                pwsh, sourceRepository, fakeBin, symphonyHome, binDirectory, fakeLog);
+        install.assertSuccess();
+        boolean installedLiterally = Files.isDirectory(appHome.resolve(".git"))
+                && Files.isRegularFile(binDirectory.resolve("symphony-trello.ps1"))
+                && Files.isRegularFile(binDirectory.resolve("symphony-trello.cmd"))
+                && Files.isRegularFile(symphonyHome.resolve("state/install-context.properties"));
+        Files.writeString(
+                binDirectory.resolve("codex.ps1"),
+                // Windows can hand out the temporary directory in its short form, which the installer expands.
+                "$CodexNpmPrefix = "
+                        + powerShellLiteral(symphonyHome.toRealPath().resolve("npm").toString()));
+        Files.writeString(symphonyHome.resolve("state/WORKFLOW.stale.pid"), "not-a-pid\n");
+        ProcessResult uninstall = runPowerShellUninstall(
+                pwsh, symphonyHome, binDirectory, Map.of(), List.of("--yes-local-data", "--remove-all-local-data"));
+
+        // then
+        assertThat(installedLiterally)
+                .as("the installer writes every file below the bracketed directories")
+                .isTrue();
+        uninstall.assertSuccess();
+        assertThat(uninstall.output()).contains("SKIP  invalid stale pid: WORKFLOW.stale");
+        assertThat(regularFilesUnder(binDirectory)).isEmpty();
+        assertThat(List.of("app", "config", "workspaces", "state"))
+                .allSatisfy(name -> assertThat(symphonyHome.resolve(name)).doesNotExist());
+        assertThat(siblingFiles).allSatisfy(file -> assertThat(file).hasContent("unrelated sibling\n"));
+    }
+
+    @Test
+    void powershellReleaseInstallUsesABracketedPrefixLiterallyWhenAvailable() throws Exception {
+        // given
+        List<String> pwsh = powershellCommand();
+        assumeFalse(pwsh.isEmpty());
+        Path assets = createReleaseAssets(temporaryDirectory, FAKE_APP_VERSION, false, true);
+        ReleaseArchiveUpdate installed = releaseArchiveUpdate("ps-literal-release[one]", FAKE_APP_VERSION);
+        installed.environment().put("SYMPHONY_FAKE_ARCHIVE_CHECKSUM", releaseArchiveChecksum(assets));
+        List<Path> siblingFiles = wildcardSiblingFiles("ps-literal-releaseo-home", "ps-literal-releaseo-bin", true);
+
+        // when
+        ProcessResult result = installed.runPowerShell(
+                pwsh, powershellInstallerDownloadingFrom(temporaryDirectory, assets), "--version", FAKE_APP_VERSION);
+
+        // then
+        result.assertSuccess();
+        assertThat(installed.appHome().resolve("target/quarkus-app/quarkus-run.jar"))
+                .isRegularFile();
+        assertThat(siblingFiles).allSatisfy(file -> assertThat(file).hasContent("unrelated sibling\n"));
+    }
+
+    @ParameterizedTest
+    @Tag(NATIVE_WINDOWS)
+    @ValueSource(strings = {"pwsh", "powershell"})
+    void powershellReleaseInstallUsesBracketedPathsLiterallyOnWindows(String host) throws Exception {
+        // given
+        assumeTrue(isWindows());
+        assumeTrue(commandExists(host));
+        Path bracketedTemp = Files.createDirectories(temporaryDirectory.resolve("temp[one]"));
+        Path sibling = Files.createDirectories(temporaryDirectory.resolve("literal-homeo/app"));
+        Files.writeString(sibling.resolve("keep.txt"), "unrelated sibling\n");
+
+        // when
+        ReleaseArchiveInstall install = runReleaseArchiveInstall(
+                List.of(host, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "./install.ps1"),
+                ReleaseSignatureCheck.VERIFIED_WITH_GITHUB_CLI.release,
+                temporaryDirectory.resolve("literal-home[one]"),
+                Map.of(
+                        "TMP", bracketedTemp.toString(),
+                        "TEMP", bracketedTemp.toString(),
+                        // Windows PowerShell cannot load the PowerShell 7 modules a parent pwsh lists here.
+                        "PSModulePath", ""));
+
+        // then
+        install.result().assertSuccess();
+        assertThat(install.appHome().resolve("target/quarkus-app/quarkus-run.jar"))
+                .isRegularFile();
+        assertThat(sibling.resolve("keep.txt")).hasContent("unrelated sibling\n");
+    }
+
+    /// Fills an unrelated home and command directory. A test names them so that the wildcard pattern
+    /// `<name>[one]` of its own directory matches them, such as `<name>o`.
+    private List<Path> wildcardSiblingFiles(String home, String bin, boolean withApp) throws IOException {
+        Path siblingHome = temporaryDirectory.resolve(home);
+        Path siblingBin = temporaryDirectory.resolve(bin);
+        List<Path> files = new ArrayList<>(List.of(
+                siblingHome.resolve("config/keep.txt"),
+                siblingHome.resolve("workspaces/keep.txt"),
+                siblingHome.resolve("state/WORKFLOW.keep.pid"),
+                siblingBin.resolve("symphony-trello.ps1")));
+        if (withApp) {
+            files.add(siblingHome.resolve("app/keep.txt"));
+        }
+        for (Path file : files) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "unrelated sibling\n");
+        }
+        return files;
+    }
+
+    @Test
     void posixUninstallerRequiresSeparateConfirmationForLocalUserData() throws Exception {
         // given
         assumeTrue(commandExists("bash"));
@@ -10239,19 +10355,22 @@ final class InstallerScriptTest {
         }
 
         ProcessResult runPowerShell(List<String> pwsh) throws Exception {
-            return run(
-                    environment,
-                    command(
-                                    pwsh,
-                                    "-NoProfile",
-                                    "-File",
-                                    "./install.ps1",
-                                    "--no-onboard",
-                                    "--prefix",
-                                    appHome.toString(),
-                                    "--bin-dir",
-                                    binDirectory.toString())
-                            .toArray(String[]::new));
+            return runPowerShell(pwsh, Path.of("./install.ps1"));
+        }
+
+        ProcessResult runPowerShell(List<String> pwsh, Path installer, String... extraArguments) throws Exception {
+            List<String> arguments = new ArrayList<>(command(
+                    pwsh,
+                    "-NoProfile",
+                    "-File",
+                    installer.toString(),
+                    "--no-onboard",
+                    "--prefix",
+                    appHome.toString(),
+                    "--bin-dir",
+                    binDirectory.toString()));
+            arguments.addAll(List.of(extraArguments));
+            return run(environment, arguments.toArray(String[]::new));
         }
 
         void assertAppUntouched() {
@@ -11216,9 +11335,18 @@ final class InstallerScriptTest {
 
     private ReleaseArchiveInstall runReleaseArchiveInstall(List<String> installer, ReleaseArchiveScenario release)
             throws Exception {
+        return runReleaseArchiveInstall(
+                installer, release, temporaryDirectory.resolve("release-archive-home"), Map.of());
+    }
+
+    private ReleaseArchiveInstall runReleaseArchiveInstall(
+            List<String> installer,
+            ReleaseArchiveScenario release,
+            Path symphonyHome,
+            Map<String, String> extraEnvironment)
+            throws Exception {
         Path assets = createReleaseAssets(temporaryDirectory, release.version(), release.withSignatureBundle());
         Path fakeGitHubCli = createFakeGitHubCli(temporaryDirectory);
-        Path symphonyHome = temporaryDirectory.resolve("release-archive-home");
         Path appHome = symphonyHome.resolve("app");
         Path fakeLog = temporaryDirectory.resolve("release-archive.log");
         Files.writeString(fakeLog, "");
@@ -11236,6 +11364,7 @@ final class InstallerScriptTest {
             environment.put("SYMPHONY_FAKE_GH_ATTESTATION", release.gitHubCli().mode);
             // The fixture removes inherited NO_COLOR; even an empty value makes PowerShell strip ANSI.
             environment.put("CLICOLOR_FORCE", "1");
+            environment.putAll(extraEnvironment);
             List<String> command = new ArrayList<>(installer);
             command.addAll(List.of(
                     "--no-onboard",
@@ -11677,20 +11806,29 @@ final class InstallerScriptTest {
     private static ProcessResult runPowerShellUninstall(
             List<String> pwsh, Path symphonyHome, Path binDirectory, Map<String, String> extraEnvironment)
             throws Exception {
+        return runPowerShellUninstall(pwsh, symphonyHome, binDirectory, extraEnvironment, List.of());
+    }
+
+    private static ProcessResult runPowerShellUninstall(
+            List<String> pwsh,
+            Path symphonyHome,
+            Path binDirectory,
+            Map<String, String> extraEnvironment,
+            List<String> extraArguments)
+            throws Exception {
         Map<String, String> environment = new LinkedHashMap<>(nonWindowsPowerShellEnvironment());
         environment.put("SYMPHONY_HOME", symphonyHome.toString());
         environment.putAll(extraEnvironment);
-        return run(
-                environment,
-                command(
-                                pwsh,
-                                "-NoProfile",
-                                "-File",
-                                Path.of("uninstall.ps1").toAbsolutePath().toString(),
-                                "--yes",
-                                "--bin-dir",
-                                binDirectory.toString())
-                        .toArray(String[]::new));
+        List<String> arguments = new ArrayList<>(command(
+                pwsh,
+                "-NoProfile",
+                "-File",
+                Path.of("uninstall.ps1").toAbsolutePath().toString(),
+                "--yes",
+                "--bin-dir",
+                binDirectory.toString()));
+        arguments.addAll(extraArguments);
+        return run(environment, arguments.toArray(String[]::new));
     }
 
     private static ProcessResult runPowerShellSourceCheckoutInstall(
