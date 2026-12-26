@@ -440,6 +440,9 @@ final class SetupDiagnosticReporter {
             case "trello_write_outcome_unknown" ->
                 Optional.of(
                         "Check Trello for any board or list that may already have been created before rerunning setup.");
+            case CardHelperProtocol.START_FAILED_CODE ->
+                Optional.of(
+                        "Fix the problem above, then run symphony-trello card-helper start from a trusted terminal, with the same --config-dir and --state-home options if you passed any. The workers need no restart.");
             case "setup_trello_board_limit" ->
                 Optional.of(
                         "Archive or delete unused Trello boards, choose a different Trello Workspace with --workspace-id, or connect an existing board with import-board.");

@@ -70,6 +70,9 @@ $ReleaseSignerIdentity = "https://github.com/$ReleaseRepository/.github/workflow
 $FirstSignedReleaseVersion = "1.2.0"
 $SecurityReportUrl = "https://github.com/$ReleaseRepository/security/advisories/new"
 $ScheduledTaskName = "Symphony for Trello"
+# The installed command's start --all exits with this status when the workers run and only the card
+# helper is missing. ADR 0171 records why the two are reported separately.
+$CardHelperNotStartedExitCode = 3
 $WindowsUserProfile = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
 $WindowsProfileRoot = if ($env:APPDATA) { $env:APPDATA } else { Join-Path $WindowsUserProfile "AppData\Roaming" }
 $StartupFolder = Join-Path $WindowsProfileRoot "Microsoft\Windows\Start Menu\Programs\Startup"
@@ -1150,6 +1153,29 @@ function Enable-WindowsAutostart {
   return Install-StartupFolderCommand
 }
 
+function Restart-CardHelpers {
+  Invoke-Step "restart card helper" { & "$BinDir\symphony-trello.ps1" card-helper start --all --config-dir $ConfigDir --state-home $StateHome }
+}
+
+function Stop-WithoutCardHelper([string]$RecoveryCommand) {
+  [Console]::Error.WriteLine("")
+  [Console]::Error.WriteLine("The managed workers were started, but the card helper was not, so symphony-trello card commands are unavailable.")
+  [Console]::Error.WriteLine("Fix the problem above, then run: $InstalledCommand $RecoveryCommand")
+  exit $CardHelperNotStartedExitCode
+}
+
+# Repeats a restart that failed before the workers were started, because start --all can have started
+# the helper of the selected manifest in the meantime.
+function Resume-FailedCardHelperRestart {
+  if (-not $CardHelperRestartFailed) { return }
+  try {
+    Restart-CardHelpers
+  } catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    Stop-WithoutCardHelper "card-helper start --all"
+  }
+}
+
 function Start-ManagedWorkers {
   if (-not (Enable-WindowsAutostart)) {
     Write-Status "NOTE" "  Autostart was not configured. After reboot or login, run: $InstalledCommand start --all"
@@ -1158,7 +1184,16 @@ function Start-ManagedWorkers {
     Write-Status "WOULD" " run: $BinDir\symphony-trello.ps1 start --all"
     return
   }
-  Invoke-Step "$BinDir\symphony-trello.ps1 start --all" { & "$BinDir\symphony-trello.ps1" start --all }
+  try {
+    Invoke-Step "$BinDir\symphony-trello.ps1 start --all" { & "$BinDir\symphony-trello.ps1" start --all }
+  } catch {
+    if ($global:LASTEXITCODE -ne $CardHelperNotStartedExitCode) { throw }
+    # A pending second helper restart decides the result, so do not stop before it.
+    if (-not $CardHelperRestartFailed) {
+      Write-Status "OK" "  Managed workers started"
+      Stop-WithoutCardHelper "card-helper start"
+    }
+  }
   Write-Status "OK" "  Managed workers started"
 }
 
@@ -2399,8 +2434,17 @@ Install-CodexSkill
 Write-InstallContext
 Set-TelemetryEnvironmentPreference
 Invoke-GeneratedWorkflowCheck
+$CardHelperRestartFailed = $false
 if ($RestartCardHelper) {
-  Invoke-Step "restart card helper" { & "$BinDir\symphony-trello.ps1" card-helper start --all --config-dir $ConfigDir --state-home $StateHome }
+  try {
+    Restart-CardHelpers
+  } catch {
+    # A failed helper must not keep the workers stopped.
+    if (-not $WorkerPhasePlanned) { throw }
+    $CardHelperRestartFailed = $true
+    [Console]::Error.WriteLine($_.Exception.Message)
+    Write-Status "NOTE" "  The card helper did not restart. The installer tries again after it started the managed workers."
+  }
 }
 
 Offer-PathSetup
@@ -2417,6 +2461,7 @@ if ($SetupPhasePlanned) {
     Write-Status "OK" "  Setup complete"
     Start-InstallerPhase $WorkerPhaseTitle $WorkersRecovery
     Start-ManagedWorkersWithoutInstallerCompletion
+    Resume-FailedCardHelperRestart
     Set-InstallerCompletionMode "print"
     Invoke-Step "$BinDir\symphony-trello.ps1 setup-local" { & "$BinDir\symphony-trello.ps1" setup-local }
   } finally {
@@ -2427,6 +2472,7 @@ if ($SetupPhasePlanned) {
 } elseif ($WorkerPhasePlanned) {
   Start-InstallerPhase $WorkerPhaseTitle $WorkersRecovery
   Start-ManagedWorkersWithoutInstallerCompletion
+  Resume-FailedCardHelperRestart
 } elseif ($UpdatingExistingApp -and (Test-Path -LiteralPath $AutostartEnvironmentPath -PathType Leaf)) {
   Write-AutostartEnvironmentFile
 }

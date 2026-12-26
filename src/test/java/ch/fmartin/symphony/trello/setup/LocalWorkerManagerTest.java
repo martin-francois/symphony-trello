@@ -239,6 +239,33 @@ final class LocalWorkerManagerTest {
         verify(fixture.platform, times(2)).start(any(), eq(fixture.paths.appHome()), any(), any(), any());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void failedCardHelperLeavesTheStartedWorkerRunningAndIsReportedSeparately(boolean all) throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        ConnectedBoard board = fixture.connectedBoard("board-1", "Queue");
+        fixture.save(board);
+        fixture.stubHealthyStartedWorker(board, 42);
+        var helperFailure = new IOException("cannot start card helper: inspect the helper logs");
+        doThrow(helperFailure).when(fixture.cardHelper).start(any(), any());
+
+        // when
+        Throwable thrown =
+                catchThrowable(() -> fixture.start(all ? fixture.startAllRequest() : fixture.startRequest("Queue")));
+
+        // then
+        verify(fixture.platform).start(any(), eq(fixture.paths.appHome()), any(), any(), any());
+        verify(fixture.platform, never()).stop(anyLong(), any(), any());
+        assertThat(thrown)
+                .isInstanceOfSatisfying(
+                        TrelloBoardSetupException.class,
+                        failure -> assertThat(failure.code()).isEqualTo("setup_card_helper_start_failed"))
+                .hasMessageContaining("selected workers are running, but the card helper did not start")
+                .hasMessageContaining(helperFailure.getMessage())
+                .hasCause(helperFailure);
+    }
+
     @Test
     void startFailsWhenAnotherWorkerProvidesHealthButNewProcessExited() throws Exception {
         // given

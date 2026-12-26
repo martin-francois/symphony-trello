@@ -113,6 +113,7 @@ final class SetupDiagnosticReporterTest {
                 "trello_write_outcome_unknown");
         List<String> unexpectedFailureCodes = List.of(
                 "setup_card_helper_outcome_unknown",
+                "setup_card_helper_start_failed",
                 "setup_card_helper_invalid_request",
                 "setup_card_helper_response_too_large",
                 "setup_workflow_write_failed",

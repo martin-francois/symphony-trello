@@ -250,6 +250,7 @@ final class InstallerScriptLifecycleTest {
                         "symphony-trello\" start --all",
                         "symphony-trello\" stop",
                         "Restart=on-failure",
+                        "SuccessExitStatus=3",
                         "RestartSec=10s",
                         "StartLimitBurst=12",
                         "StartLimitIntervalSec=300");
@@ -587,6 +588,40 @@ final class InstallerScriptLifecycleTest {
         // then
         result.assertSuccess();
         assertThat(proof).hasContent("start --all");
+    }
+
+    @CsvSource({"pwsh,3,3", "pwsh,2,1", "powershell.exe,3,3", "powershell.exe,2,1"})
+    @ParameterizedTest
+    void powershellInstallerReportsAMissingCardHelperSeparatelyOnWindows(
+            String launcher, int startStatus, int expectedStatus) throws Exception {
+        // given
+        assumeTrue(isWindows());
+        Path script = temporaryDirectory.resolve("missing-helper.ps1");
+        Path bin = Files.createDirectory(temporaryDirectory.resolve("bin"));
+        Files.writeString(bin.resolve("symphony-trello.ps1"), "exit " + startStatus);
+        Files.writeString(script, """
+                trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
+                %s
+                function Enable-WindowsAutostart { return $true }
+                function Write-Status {}
+                $DryRun = $false
+                $CardHelperNotStartedExitCode = 3
+                $CardHelperRestartFailed = $false
+                $InstalledCommand = 'symphony-trello'
+                $BinDir = %s
+                Start-ManagedWorkers
+                """.formatted(
+                        scriptFunctions("install.ps1", "Invoke-Step", "Stop-WithoutCardHelper", "Start-ManagedWorkers"),
+                        powerShellLiteral(bin.toString())));
+
+        // when
+        ProcessResult result = runWindowsPowerShellScript(launcher, script);
+
+        // then
+        assertThat(result.exitCode()).as(result.output()).isEqualTo(expectedStatus);
+        assertThat(result.output().contains("then run: symphony-trello card-helper start"))
+                .as("only a missing card helper has the helper recovery:%n%s", result.output())
+                .isEqualTo(startStatus == 3);
     }
 
     @CsvSource({"pwsh,false", "pwsh,true", "powershell.exe,false", "powershell.exe,true"})
