@@ -7232,6 +7232,24 @@ final class InstallerScriptTest {
         }
     }
 
+    /// Under `$ErrorActionPreference = "Stop"`, Windows PowerShell ends the script when a program writes to a
+    /// redirected
+    /// stderr. `Invoke-NativeCommand` is the only place that may redirect it.
+    @ParameterizedTest
+    @ValueSource(strings = {"install.ps1", "uninstall.ps1"})
+    void windowsScriptsRedirectNativeStderrOnlyThroughInvokeNativeCommand(String script) throws Exception {
+        // given
+        Pattern redirectedProgram = Pattern.compile("& [a-z][\\w.]*[ )].*(2>|\\*>)");
+
+        // when
+        List<String> lines = Files.readAllLines(Path.of(script));
+
+        // then
+        assertThat(lines)
+                .filteredOn(line -> redirectedProgram.matcher(line).find())
+                .allMatch(line -> line.contains("Invoke-NativeCommand { & "));
+    }
+
     /// PowerShell refuses a repeated parameter with its own message before the script starts, so only the exit code
     /// is the same for `-File`.
     @CsvSource(textBlock = """
@@ -7898,14 +7916,18 @@ final class InstallerScriptTest {
 
     @ParameterizedTest
     @Tag(NATIVE_WINDOWS)
-    @ValueSource(strings = {"pwsh", "powershell"})
+    @ValueSource(strings = {"pwsh", "powershell.exe"})
     void powershellReleaseInstallUsesBracketedPathsLiterallyOnWindows(String host) throws Exception {
         // given
         assumeTrue(isWindows());
-        assumeTrue(commandExists(host));
         Path bracketedTemp = Files.createDirectories(temporaryDirectory.resolve("temp[one]"));
         Path sibling = Files.createDirectories(temporaryDirectory.resolve("literal-homeo/app"));
         Files.writeString(sibling.resolve("keep.txt"), "unrelated sibling\n");
+        Path javaStub = Files.createDirectories(temporaryDirectory.resolve("java-stub"));
+        Files.writeString(javaStub.resolve("java.cmd"), "@echo Picked up JAVA_TOOL_OPTIONS 1>&2\r\n@exit /b 0\r\n");
+        String launcher = powerShellLiteral(temporaryDirectory
+                .resolve("release-archive-bin/symphony-trello.ps1")
+                .toString());
 
         // when
         ReleaseArchiveInstall install = runReleaseArchiveInstall(
@@ -7913,13 +7935,30 @@ final class InstallerScriptTest {
                 ReleaseSignatureCheck.VERIFIED_WITH_GITHUB_CLI.release,
                 temporaryDirectory.resolve("literal-home[one]"),
                 Map.of(
-                        "TMP", bracketedTemp.toString(),
-                        "TEMP", bracketedTemp.toString(),
+                        "TMP",
+                        bracketedTemp.toString(),
+                        "TEMP",
+                        bracketedTemp.toString(),
+                        // Java announces this setting on stderr, which must not count as a failure or a checksum.
+                        "JAVA_TOOL_OPTIONS",
+                        "-Dsymphony.stderr.test=true",
                         // Windows PowerShell cannot load the PowerShell 7 modules a parent pwsh lists here.
-                        "PSModulePath", ""));
+                        "PSModulePath",
+                        ""));
+        ProcessResult redirectedLauncher = run(
+                Map.of("PATH", javaStub + File.pathSeparator + System.getenv("PATH"), "PSModulePath", ""),
+                host,
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "$ErrorActionPreference = 'Stop'; & " + launcher
+                        + " --version 2>&1 | Out-Null; 'launcher exit ' + $LASTEXITCODE");
 
         // then
         install.result().assertSuccess();
+        redirectedLauncher.assertSuccess();
+        assertThat(redirectedLauncher.output()).contains("launcher exit 0");
         assertThat(install.appHome().resolve("target/quarkus-app/quarkus-run.jar"))
                 .isRegularFile();
         assertThat(sibling.resolve("keep.txt")).hasContent("unrelated sibling\n");

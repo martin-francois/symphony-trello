@@ -105,6 +105,16 @@ function Write-Status([string]$Label, [string]$Text) {
 }
 # <<< output style <<<
 
+# Windows PowerShell turns redirected native stderr into a terminating error under "Stop", even when the
+# program succeeds. Every program whose stderr is captured or hidden runs through this function. Its
+# stderr lines arrive as ErrorRecords, and an empty line renders as the exception type name.
+function Invoke-NativeCommand([scriptblock]$NativeCommand) {
+  $ErrorActionPreference = "Continue"
+  & $NativeCommand 2>&1 | ForEach-Object {
+    if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" }
+  }
+}
+
 function Assert-ExplicitPathOptionValue([string]$ParameterName, [string]$OptionName, [string]$Value) {
   if ($ScriptBoundParameters.ContainsKey($ParameterName) -and [string]::IsNullOrWhiteSpace($Value)) {
     throw "$OptionName must not be blank."
@@ -863,8 +873,8 @@ function Remove-WindowsAutostart {
   }
   if (Get-Command schtasks.exe -ErrorAction SilentlyContinue) {
     Write-Status "STOP" "  Windows Scheduled Task: $ScheduledTaskName"
-    & schtasks.exe /End /TN $ScheduledTaskName *> $null
-    & schtasks.exe /Delete /TN $ScheduledTaskName /F *> $null
+    Invoke-NativeCommand { & schtasks.exe /End /TN $ScheduledTaskName } | Out-Null
+    Invoke-NativeCommand { & schtasks.exe /Delete /TN $ScheduledTaskName /F } | Out-Null
   }
   if ($hasStartupCommand) {
     Remove-ManagedPath $StartupCommandPath
