@@ -11,6 +11,8 @@
  * docs/adr/0149-check-hyperframes-updates-by-rendering-in-ci.md.
  */
 
+import {delimiter} from "node:path";
+import {fileURLToPath} from "node:url";
 import {runRenderStep} from "./readme-demo-process.ts";
 
 export const HYPERFRAMES_VERSION = "0.10.51";
@@ -22,6 +24,20 @@ export function hyperframesPnpmArgs(cliArgs: readonly string[]): string[] {
   return ["dlx", HYPERFRAMES_PACKAGE, ...cliArgs];
 }
 
+/** Holds the `docker` wrapper that gives the renderer container a writable state directory. */
+const DOCKER_WRAPPER_DIRECTORY = fileURLToPath(new URL("readme-demo-docker", import.meta.url));
+
+function hyperframesEnvironment(): NodeJS.ProcessEnv {
+  // On Windows the CLI only finds docker.exe, never a shell script.
+  if (process.platform === "win32") {
+    return process.env;
+  }
+  return {
+    ...process.env,
+    PATH: `${DOCKER_WRAPPER_DIRECTORY}${delimiter}${process.env.PATH ?? ""}`,
+  };
+}
+
 export function runHyperframes(cliArgs: readonly string[], cwd: string): void {
-  runRenderStep("pnpm", hyperframesPnpmArgs(cliArgs), cwd);
+  runRenderStep("pnpm", hyperframesPnpmArgs(cliArgs), cwd, hyperframesEnvironment());
 }
