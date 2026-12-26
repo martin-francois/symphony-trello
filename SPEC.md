@@ -1016,6 +1016,10 @@ If implemented, setup commands SHOULD:
   the same board concurrently
 - preserve an existing workflow's `agent.max_concurrent_agents` value when regenerating the
   workflow unless the operator explicitly changes it
+- keep every front-matter comment and every line that holds no changed setting when editing an
+  existing workflow, including the comments inside a `trello_tools` section kept on regeneration;
+  read the edited front matter again and write it only when it holds exactly the intended settings;
+  otherwise fail with `setup_workflow_invalid` and leave the file unchanged
 - emit enough output for the operator to know which board and workflow file were created or imported
 
 This Java implementation provides:
@@ -4657,6 +4661,9 @@ that a second formatting pass leaves the source unchanged.
   drive that does not exist for `install.ps1`.
 - installed-wrapper defaults keep the installed workspace and state roots when the installed config
   directory is passed explicitly
+- setup edits of the server port, follow-up card settings, review settings, and Codex access change
+  only the edited settings: comments, quoting, line endings, anchors, and all other lines stay. An
+  edit that cannot reach the intended settings fails and leaves the file unchanged
 - installer-managed setup forwards the configured state home to managed worker startup
 - `logs` without log files names the searched state home and prints the `start` command quoted for
   POSIX shells, PowerShell, and `cmd`, also with `--follow`

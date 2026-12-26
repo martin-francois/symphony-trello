@@ -17,6 +17,7 @@ import ch.fmartin.symphony.trello.config.WorkflowServerPortClassification;
 import ch.fmartin.symphony.trello.workflow.CodexSandboxPolicy;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import ch.fmartin.symphony.trello.workflow.WorkflowException;
+import ch.fmartin.symphony.trello.workflow.WorkflowFrontMatterEditor;
 import ch.fmartin.symphony.trello.workflow.WorkflowFrontMatterYaml;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -28,21 +29,15 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.dataformat.yaml.YAMLFactory;
-import tools.jackson.dataformat.yaml.YAMLMapper;
-import tools.jackson.dataformat.yaml.YAMLWriteFeature;
 
 final class WorkflowConfigEditor {
-    private static final ObjectMapper YAML = new YAMLMapper(YAMLFactory.builder()
-            .disable(YAMLWriteFeature.WRITE_DOC_START_MARKER)
-            .build());
     private static final Pattern FRONT_MATTER =
             Pattern.compile("\\A---\\R(?<yaml>.*?)\\R---\\R(?<body>.*)\\z", Pattern.DOTALL);
     private static final Set<PosixFilePermission> POSIX_WRITE_PERMISSIONS =
@@ -717,7 +712,7 @@ final class WorkflowConfigEditor {
             }
         }
         yaml.put("trello_tools", tools);
-        write(workflowPath, original.content(), yaml, original.frontMatter().body());
+        write(workflowPath, original, yaml);
     }
 
     /// The configured review round limit, the default when the key is missing, or empty when the
@@ -741,7 +736,7 @@ final class WorkflowConfigEditor {
                 .ifPresent(ignored ->
                         repository.put(EffectiveConfig.CodexReviewConfig.EXTENDED_MAX_ROUNDS_KEY, maxRounds));
         yaml.put("repository", repository);
-        write(workflowPath, original.content(), yaml, original.frontMatter().body());
+        write(workflowPath, original, yaml);
     }
 
     /// Reads a round limit the way config resolution does, so `"3"` and `3.0` count as `3`.
@@ -760,9 +755,11 @@ final class WorkflowConfigEditor {
             Function<String, Optional<String>> environmentResolver)
             throws IOException {
         String content = Files.readString(workflowPath);
+        FrontMatter previousFrontMatter;
         SequencedMap<String, Object> previous;
         try {
-            previous = parseYaml(FrontMatter.parse(content));
+            previousFrontMatter = FrontMatter.parse(content);
+            previous = parseYaml(previousFrontMatter);
         } catch (JacksonException | TrelloBoardSetupException ignored) {
             // Explicit regeneration can replace malformed workflows; no settings can be recovered safely.
             return generated;
@@ -782,8 +779,15 @@ final class WorkflowConfigEditor {
             followUps.put("enabled", false);
             tools.put("follow_up_cards", followUps);
         }
+        Map<String, Object> generatedSettings = parseYaml(replacement);
         yaml.put("trello_tools", tools);
-        return "---\n" + YAML.writeValueAsString(yaml) + "---\n" + replacement.body();
+        String withPreviousTools = WorkflowFrontMatterEditor.withSectionFrom(
+                previousFrontMatter.yaml(), "trello_tools", replacement.yaml());
+        // The kept lines can use an alias whose anchor is outside them. Then only the values are kept.
+        return WorkflowFrontMatterEditor.withSettings(withPreviousTools, yaml)
+                .or(() -> WorkflowFrontMatterEditor.withSettings(replacement.yaml(), yaml))
+                .map(edited -> FrontMatter.replaceYaml(generated, edited))
+                .orElseThrow(() -> settingsNotEditable(generatedSettings, yaml));
     }
 
     private static Map<String, Object> section(Object value) {
@@ -810,11 +814,7 @@ final class WorkflowConfigEditor {
         }
         server.put("port", port);
         yaml.put("server", server);
-        write(
-                workflowPath,
-                readWorkflow.content(),
-                yaml,
-                readWorkflow.frontMatter().body());
+        write(workflowPath, readWorkflow, yaml);
     }
 
     void applyCodexAccess(Path workflowPath, List<Path> additionalWritableRoots, boolean dangerFullAccess)
@@ -847,11 +847,7 @@ final class WorkflowConfigEditor {
             throw new TrelloBoardSetupException(
                     "setup_workflow_invalid", "Cannot update Codex access because " + e.getMessage(), e);
         }
-        write(
-                workflowPath,
-                readWorkflow.content(),
-                yaml,
-                readWorkflow.frontMatter().body());
+        write(workflowPath, readWorkflow, yaml);
     }
 
     private static FrontMatter read(Path workflowPath) throws IOException {
@@ -875,9 +871,25 @@ final class WorkflowConfigEditor {
         return yaml;
     }
 
-    private static void write(Path workflowPath, String expectedContent, SequencedMap<String, Object> yaml, String body)
+    private static void write(Path workflowPath, ReadWorkflow original, SequencedMap<String, Object> intended)
             throws IOException {
-        writeAtomically(workflowPath, expectedContent, "---\n" + YAML.writeValueAsString(yaml) + "---\n" + body);
+        SequencedMap<String, Object> current = parseYaml(original.frontMatter());
+        String edited = WorkflowFrontMatterEditor.withSettings(
+                        original.frontMatter().yaml(), intended)
+                .orElseThrow(() -> settingsNotEditable(current, intended));
+        writeAtomically(workflowPath, original.content(), FrontMatter.replaceYaml(original.content(), edited));
+    }
+
+    private static TrelloBoardSetupException settingsNotEditable(
+            Map<String, Object> current, Map<String, Object> intended) {
+        List<String> sections = intended.keySet().stream()
+                .filter(section -> !Objects.equals(current.get(section), intended.get(section)))
+                .toList();
+        return new TrelloBoardSetupException(
+                "setup_workflow_invalid",
+                "Cannot change these workflow sections without changing other front matter: "
+                        + String.join(", ", sections)
+                        + ". Write each section without YAML anchors, aliases, or tags, then rerun setup.");
     }
 
     private static void writeAtomically(Path workflowPath, String expectedContent, String content) throws IOException {
@@ -1107,6 +1119,16 @@ final class WorkflowConfigEditor {
                         "setup_workflow_frontmatter_missing", "Workflow has no YAML front matter.");
             }
             return new FrontMatter(matcher.group("yaml"), matcher.group("body"));
+        }
+
+        /// Returns a workflow that [#parse(String)] accepts with other front matter. The delimiter
+        /// lines and the body stay as written.
+        static String replaceYaml(String workflow, String yaml) {
+            var matcher = FRONT_MATTER.matcher(workflow);
+            if (!matcher.matches()) {
+                throw new IllegalArgumentException("workflow has no front matter to replace");
+            }
+            return workflow.substring(0, matcher.start("yaml")) + yaml + workflow.substring(matcher.end("yaml"));
         }
     }
 
