@@ -103,6 +103,36 @@ final class LocalSetupCodexReviewTest extends LocalSetupFixtureSupport {
     }
 
     @Test
+    void changedAnswersKeepEveryCommentOfTheWorkflow() throws IOException {
+        // given
+        runSetup(arguments(false, true)).assertSuccess();
+        Files.writeString(
+                workflow(),
+                Files.readString(workflow()).replace("\nrepository:\n", "\nrepository:\n  # keep this note\n"));
+        List<String> commentsBefore = new ArrayList<>(Files.readAllLines(workflow()));
+        commentsBefore.removeIf(line -> !isComment(line));
+
+        // when
+        SetupRunResult result = runSetupWithInput("\ny\nn\n", "--no-start");
+
+        // then
+        result.assertSuccess();
+        assertThat(config())
+                .extracting(
+                        config -> config.repository().codexReview().maxRounds(),
+                        config -> config.trelloTools().followUpCards().enabled())
+                .containsExactly(0, true);
+        assertThat(Files.readAllLines(workflow()))
+                .filteredOn(LocalSetupCodexReviewTest::isComment)
+                .contains("  # keep this note")
+                .containsExactlyElementsOf(commentsBefore);
+    }
+
+    private static boolean isComment(String line) {
+        return line.stripLeading().startsWith("#");
+    }
+
+    @Test
     void nonInteractiveSetupDoesNotAskAndKeepsTheDefaultLoop() {
         // given
 

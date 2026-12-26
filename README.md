@@ -1571,6 +1571,9 @@ When `setup-local check` reports a port conflict, run `repair-port` without edit
 selects an available port, updates both the workflow and connected-board metadata, and restarts a
 running managed worker.
 
+When setup changes a setting in an existing workflow file, it keeps your comments and all other
+lines as they are.
+
 If `SYMPHONY_HTTP_PORT` or `QUARKUS_HTTP_PORT` is set in the board environment or service
 environment, that value takes precedence over `server.port`, and `repair-port` refuses to run while
 the override is defined. Remove it before using `repair-port`. To keep managing the port through the
