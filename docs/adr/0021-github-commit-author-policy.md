@@ -57,8 +57,34 @@ GitHub account, and verifies the whole PR range before Human Review. A live repr
 checking only newly-created commits is insufficient: an existing PR branch can already contain a
 wrong-author commit and still receive a new correctly-authored commit. The generated workflow now
 explicitly allows a narrow author-only rewrite of the current non-default task PR branch followed by
-`git push --force-with-lease` when the PR range contains wrong-author commits. It still refuses to
-rewrite the default branch, an unnamed branch, or unrelated human-owned work.
+`git push --force-with-lease --force-if-includes` when the PR range contains wrong-author commits. It
+still refuses to rewrite the default branch, an unnamed branch, or unrelated human-owned work.
+
+Another person stays the author of their commits. Before a rewrite, the push-pr skill asks GitHub
+about every wrong-author commit, and it stops and reports the commits instead of rewriting them when:
+
+* another account opened a pull request that contains the commit; or
+* GitHub links the commit to another account. The address `codex@openai.com` is the exception. GitHub
+  links it to an account, but it is Codex's generic identity.
+
+The skill asks by commit, because a branch that starts from a fetched pull request can have another
+name and no remote-tracking ref. GitHub doesn't know a commit that nobody pushed, also when it is a
+rebased copy of a contributor's commit. The skill rewrites such a commit only when its author is Codex,
+or when the checkout created it: the reflog of `HEAD` records the commit, and its author is also its
+committer. A rebase and a cherry-pick keep the original author and record a new committer, and a fetch
+records no commit. A generic local identity that was rebased under another identity therefore stops
+for a person as well. Any other failed lookup stops the rewrite. Two other ways to recognize another person's commit were
+rejected:
+
+* Rewrite only commits that the current session created. An existing PR branch can already contain a
+  generic Codex author from an earlier session, and the live reproduction above needs that commit
+  fixed.
+* Rewrite only a fixed list of generic identities. A container or service user can commit under any
+  local name, so the list would never be complete.
+
+A rewritten branch is pushed with `--force-if-includes`, because the tracking lease alone accepts a
+rewrite that started before a fetch brought in newer remote commits, and the push then drops them.
+[ADR 0137](0137-one-cohesive-change-per-commit-in-main.md) uses the same command for this repository.
 
 A live deployed run showed that merely referencing `.codex/skills/commit/SKILL.md` in the generated
 workflow is not enough when the target repository does not contain Symphony's skills. The Java
@@ -94,10 +120,18 @@ can keep the existing local Git identity because there is no GitHub PR author to
 * Bad, because a prompt/skill instruction cannot enforce authoring as strongly as a dedicated Git
   wrapper would.
 * Bad, because private-email accounts need GitHub CLI auth with the `user:email` scope.
-* Bad, because author-only rewrites still change commit hashes and require `--force-with-lease` on
-  the task branch.
+* Bad, because author-only rewrites still change commit hashes and require `--force-with-lease
+  --force-if-includes` on the task branch.
+* Good, because a rewrite cannot take the authorship of another person's commits, and a force-push
+  cannot drop commits that reached the remote branch after the rewrite started.
+* Bad, because a card that continues another person's pull request stops for a human decision when a
+  commit on it is not authored as the authenticated account.
 
 ### Confirmation
+
+`CodexSkillGitHistoryTest` runs the shell blocks of the push-pr and repo-sync skills against real Git
+repositories. It covers another person's pull request, commits linked to another account, failed
+lookups, generic Codex authors, and newer remote commits.
 
 Run `./mvnw -q -Dtest=CodexSkillStructureTest,TrelloBoardSetupTest,WorkspaceManagerTest test` and
 confirm the generated workflow, packaged workspace skills, and repository-local source skills

@@ -507,9 +507,11 @@ Before moving to "Human Review", verify every commit in the PR's merge-base-to-H
 authored as the authenticated GitHub login and email. This includes commits that were already present when
 continuing an existing PR. A PR with any commit authored as `Codex <codex@openai.com>` or another
 generic identity is not ready for Human Review. For the current non-default task PR branch, this
-workflow allows an author-only history rewrite followed by `git push --force-with-lease` to fix
-wrong-author commits. Do not rewrite the default branch, an unnamed branch, or a branch that contains
-unrelated human-owned work; move the card to "Blocked" with the exact mismatch instead.
+workflow allows an author-only history rewrite followed by
+`git push --force-with-lease --force-if-includes` to fix wrong-author commits. Do not rewrite the
+default branch, an unnamed branch, a pull request that someone else opened, commits that GitHub links
+to another person, or a branch that contains unrelated human-owned work; move the card to "Blocked"
+with the exact mismatch instead.
 
 This PR requirement applies when the card asks for code, documentation, configuration, tests, or
 other version-controlled repository changes. It does not apply when the card explicitly asks for a

@@ -1943,6 +1943,10 @@ commits show the wrong author, check `gh auth status`, `gh api user`, `gh api us
 repository's local `git config user.name`, `git config user.email`, and
 `git config symphony-trello.github-author-verified` inside the task checkout.
 
+Before Codex pushes, it changes the author of wrong-author commits on the card's own branch. It never
+changes the author of commits on a pull request that someone else opened, or of commits that GitHub
+links to another account. It stops and reports those commits instead.
+
 ### Codex Review Before Handoff
 
 Codex reviews its own changes before it hands them off, so a change is already reviewed when you
