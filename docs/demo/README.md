@@ -30,7 +30,7 @@ node scripts/render-readme-demo.ts
 The script runs the composition checks, renders the MP4 at constant-quality CRF 26, and extracts its
 poster frame. It fails if the MP4 is not a single silent H.264 stream of the expected length, does
 not exceed 6 MiB, reaches GitHub's 10 MB free-plan video-attachment limit, or has missing text in
-representative intro, board, review, phone, or closing regions. After every check passes, it updates
+its first frame or in representative intro, board, review, phone, or closing regions. After every check passes, it updates
 `render-manifest.json` with the exact render-input file list and SHA-256
 values for the inputs, MP4, and poster. It also fails instead of writing the manifest when any input
 changes while the render is running. HyperFrames reads an immutable temporary snapshot populated
@@ -130,8 +130,10 @@ fixed visual-action duration. It shifts the scene's visual motion until after th
 every cumulative scene start and the composition duration. Changing either rate therefore adjusts
 the complete timeline without editing individual timings. A short progress line indicates the
 reading interval and disappears when the visual action starts. In card-movement scenes, the
-explanation is centered on its own during the reading hold. It then lifts into caption position while
-the board fades in; the cursor or Symphony badge starts only after that reveal.
+explanation is centered on its own during the reading hold. It then lifts into caption position. The
+board fades in only after the caption has left the board's place, and the cursor or Symphony badge
+starts only after that reveal. The intro has no entrance: README visitors see frame 0 until they press
+play, so the title is complete in that frame.
 
 For iterating on the composition, run the pinned CLI in this directory from the repository root.
 The wrapper reads the version from `scripts/readme-demo-hyperframes.ts`, so these commands never go
@@ -146,6 +148,27 @@ ffmpeg -i docs/assets/demo.mp4 -ss 42.5 -frames:v 1 /tmp/demo-frame.png
 
 Extract review stills from the rendered MP4 so they use the same browser and font render as the
 committed video.
+
+### Accepted check findings
+
+`check` still reports the findings below. They were reviewed in the rendered video on 2026-12-26 and
+are intentional. Treat any other finding as a possible defect: look at the frame it names before you
+change the composition or add a row here.
+
+| Finding | What the frames show | Why it stays |
+| --- | --- | --- |
+| `line_unread` for the card title in `#s09` | The title rests for 0.94 seconds before the drag. It stays visible during the drag and for the rest of the scene. Frames 1 and 2 below. | The same card title is in every earlier board scene and in the open card of `#s03`. The scene is about the move, which its caption explains. |
+| `text_below_floor` for 70 elements | Card and list texts, window titles, and small Codex Workpad labels. No caption is in the list. Frames 1 to 4 below. | These parts show the real interface as evidence. The captions, all at least 28 pixels, carry the story. Larger board text would push the source or target list of a move out of view. |
+| `film_silent` and `audio_none` | Not visible. | The video is silent on purpose, and the render fails if it has an audio stream. |
+| `composition_file_too_large`, `timeline_track_too_dense`, and `nested_structure_needs_subcomposition` | Not visible. | The composition is one file on purpose. See [Structure](#structure). |
+
+The hero images and the camera containers are larger than the windows that show them, like a page in a
+browser window. `index.html` marks them with `data-layout-allow-overflow`, so `check` does not report
+that clipping.
+
+![Four frames of the demo: the card in Human Review before the drag, the same card in Ready for Codex after the drag, the Codex Workpad, and the closing frame with both windows](../assets/readme-demo-accepted-findings.webp)
+
+The frames are from `docs/assets/demo.mp4` at 72.6, 76.4, 45.5, and 136.0 seconds.
 
 ## Updating HyperFrames
 
@@ -240,7 +263,8 @@ To render by hand on the Renovate branch:
   starts and the composition duration before building the board overlays and every animation. The
   file stays monolithic on purpose: the scenes share the
   board geometry constants and list builder, which sub-composition files would have to duplicate,
-  so the `composition_file_too_large` and `timeline_track_too_dense` lint warnings are accepted.
+  so the lint warnings that ask for smaller files are accepted (see
+  [Accepted check findings](#accepted-check-findings)).
 - `index.motion.json` — motion assertions `check` verifies against the seeked timeline. It omits
   HyperFrames' optional `duration` field so the composition duration is not duplicated.
 - `render-manifest.json` — generated freshness proof checked by the script-test CI job.
