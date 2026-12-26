@@ -6041,7 +6041,9 @@ Credential boundary and lifecycle:
   of the card operation it is executing. A client MUST treat a record older than 30 seconds as an
   unavailable helper, both before submitting a request and while waiting for its reply, and MUST
   withdraw a request the helper has not claimed when it stops waiting. A claimed request without a
-  reply keeps the uncertain outcome.
+  reply keeps the uncertain outcome. An interrupt after the request is published
+  follows the same rule: it MUST report `setup_card_helper_outcome_unknown` when the request is
+  claimed, because the helper may already execute it.
 - Restricted external agents MUST use the operator-generated profile before starting their session.
   It grants writes only to the installation's request directory beneath a sibling of runtime state
   named `<state-directory-name>-card-requests`, keeps replies and installation

@@ -59,17 +59,12 @@ final class CardHelperClient implements CardCommandRunner {
                     ready.generation(), clock.millis() + responseTimeout.toMillis(), CardHelperProtocol.from(request)));
             CardHelperFiles.publish(files.requests(), files.request(id), bytes, CardHelperProtocol.MAX_REQUEST_BYTES);
             return awaitReply(files, id, watcher, out);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IOException(
-                    "cannot wait for card result: inspect the board before retrying the operation", interrupted);
         }
     }
 
-    /// Once the request is published the helper may be executing it, so an IO failure here is an
-    /// unknown outcome rather than a plain read or write error.
-    private int awaitReply(CardHelperFiles files, UUID id, WatchService watcher, PrintStream out)
-            throws InterruptedException {
+    /// Once the request is published the helper may be executing it, so an IO failure or interrupt
+    /// here is an unknown outcome unless the client can still withdraw the request.
+    private int awaitReply(CardHelperFiles files, UUID id, WatchService watcher, PrintStream out) {
         try {
             long deadline = System.nanoTime() + responseTimeout.toNanos();
             while (!Files.exists(files.response(id), LinkOption.NOFOLLOW_LINKS)) {
@@ -89,6 +84,9 @@ final class CardHelperClient implements CardCommandRunner {
             return renderReply(files, id, out);
         } catch (IOException failure) {
             throw abandon(files, id, failure);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw abandon(files, id, interrupted);
         }
     }
 

@@ -2,6 +2,7 @@ package ch.fmartin.symphony.trello.setup;
 
 import ch.fmartin.symphony.trello.time.ApplicationClock;
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
@@ -373,14 +374,12 @@ final class CardHelperServer implements AutoCloseable {
         }
         RequestScan scan = requestScan;
         requestScan = null;
+        // A failed heartbeat stop stays the reported failure; failures to clean up are suppressed.
         try (lockChannel;
                 watcher;
-                scan) {
-            try {
-                stopHeartbeat();
-            } finally {
-                Files.deleteIfExists(files.ready());
-            }
+                scan;
+                Closeable _ = () -> Files.deleteIfExists(files.ready())) {
+            stopHeartbeat();
         }
     }
 
