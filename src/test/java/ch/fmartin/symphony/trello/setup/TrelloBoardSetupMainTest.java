@@ -1135,6 +1135,51 @@ final class TrelloBoardSetupMainTest {
                 .stderrEmpty();
     }
 
+    @CsvSource({"posix, false", "posix, true", "powershell, false", "cmd, false"})
+    @ParameterizedTest(name = "{0}, follow={1}")
+    void logsWithoutLogFilesNamesTheSearchedStateHomeAndTheStartCommand(String shell, boolean follow) throws Exception {
+        // given
+        Path configDir = tempDir.resolve("logs-missing O'Brien config");
+        Path stateHome = tempDir.resolve("logs-missing state");
+        Path workflow = configDir.resolve("WORKFLOW.board-a.md");
+        Path env = configDir.resolve(".env.board-a");
+        Path command = tempDir.resolve("bin/Symphony O'Brien/symphony-trello");
+        Files.createDirectories(configDir);
+        Files.writeString(workflow, TestWorkflows.workflowWithBoardAndPort("board-id", 19195));
+        new ConnectedBoardRepository(configDir.resolve(ConnectedBoardManifest.FILE_NAME))
+                .save(new ConnectedBoardManifest(List.of(ConnectedBoardBuilder.connectedBoard(workflow)
+                        .withBoardName("Board A")
+                        .withEnvPath(env)
+                        .build())));
+        List<String> arguments = new ArrayList<>(List.of(
+                "logs",
+                "--config-dir",
+                configDir.toString(),
+                "--state-home",
+                stateHome.toString(),
+                "--workflow",
+                workflow.toString()));
+        if (follow) {
+            arguments.add("--follow");
+        }
+
+        // when
+        CliRunResult result = runCli(
+                Map.of(SHELL_PROPERTY, shell, CLI_COMMAND_PROPERTY, command.toString()),
+                arguments.toArray(String[]::new));
+
+        // then
+        result.assertFailure(SETUP_FAILURE)
+                .stderrContains(
+                        "setup_failed code=setup_logs_missing message=No managed log files found in state home "
+                                + stateHome + ".",
+                        ShellCommandRenderer.executable(command.toString(), shell)
+                                + " start --env " + ShellCommandRenderer.argument(env.toString(), shell)
+                                + " --workflow " + ShellCommandRenderer.argument(workflow.toString(), shell)
+                                + " --config-dir " + ShellCommandRenderer.argument(configDir.toString(), shell)
+                                + " --state-home " + ShellCommandRenderer.argument(stateHome.toString(), shell));
+    }
+
     @Test
     void diagnosticsOutputWriteFailureDoesNotLeakPrivatePath() throws Exception {
         // given

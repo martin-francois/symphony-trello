@@ -18,19 +18,18 @@ final class LocalLogTailer {
     private static final int TAIL_CHUNK_SIZE = 8 * 1024;
 
     void printRecent(List<Path> logFiles, int maxLines, PrintStream out) throws IOException {
-        boolean printed = false;
         for (Path logFile : logFiles) {
             if (!isRegularLogFile(logFile)) {
                 continue;
             }
-            printed = true;
             for (String line : tailLines(logFile, maxLines)) {
                 out.println(line);
             }
         }
-        if (!printed) {
-            throw new TrelloBoardSetupException("setup_logs_missing", "No managed log files found.");
-        }
+    }
+
+    boolean hasLogs(List<Path> logFiles) {
+        return logFiles.stream().anyMatch(LocalLogTailer::isRegularLogFile);
     }
 
     /// Follow mode polls each log file by path every 500 ms instead of using `WatchService`:

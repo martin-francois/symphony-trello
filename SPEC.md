@@ -1055,7 +1055,10 @@ This Java implementation provides:
   NOT report whether autostart is installed, enabled, active, or expected after login or reboot. A
   responding local worker does not prove that every downstream Trello, GitHub, Codex, or network
   operation is succeeding. Installer-managed autostart remains a setup and deployment concern.
-- `logs [--board NAME | --workflow PATH] [--follow]`: prints or follows managed local worker logs
+- `logs [--board NAME | --workflow PATH] [--follow]`: prints or follows managed local worker logs.
+  When the state home holds no log file for the selected workflow, the command MUST fail with
+  `setup_logs_missing`, name the state home it searched, and print the shell-correct `start` command
+  for that workflow with the same config directory and state home
 - `migrate-workflows [--board NAME | --workflow PATH] [--dry-run] [--non-interactive]
   [--from-version VERSION] [--mark-migrated]`: checks generated workflow bodies after an update or
   a supported downgrade as defined in Section 19.4.1
@@ -4652,6 +4655,8 @@ that a second formatting pass leaves the source unchanged.
 - installed-wrapper defaults keep the installed workspace and state roots when the installed config
   directory is passed explicitly
 - installer-managed setup forwards the configured state home to managed worker startup
+- `logs` without log files names the searched state home and prints the `start` command quoted for
+  POSIX shells, PowerShell, and `cmd`, also with `--follow`
 - installer updates stop workers tracked in configured and legacy state roots, restart them in the
   configured root, and leave legacy logs available as history
 
