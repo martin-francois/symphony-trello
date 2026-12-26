@@ -137,8 +137,19 @@ commit and open pull requests. Topic-specific rules live in the pages linked und
   input that one intermediate layer accepted. Rejecting an input earlier when the authoritative
   downstream system already rejects it is a compatible fail-fast improvement unless the documented
   contract promises acceptance or pass-through. Record the downstream evidence in the pull request.
-- For a breaking change, write down what breaks and the migration path operators, contributors, or
-  users should follow. Do not add hidden compatibility fallbacks merely to soften the break.
+- A breaking change tells people who run Symphony what they need to pay attention to when they update.
+  A change that affects only contributors, such as a repository script, a development tool, or CI, is
+  never breaking: use no `!`, no `BREAKING CHANGE:` footer and no `breaking change` label, and explain
+  the step for contributors in the commit body and `CONTRIBUTING.md` or the page of that tool.
+  Commitlint rejects breaking markers on the types `build`, `chore`, `ci`, `docs`, `style`, and
+  `test`.
+- For a breaking change, write down what breaks and the migration path users should follow. Do not add
+  hidden compatibility fallbacks merely to soften the break.
+- Write the `BREAKING CHANGE:` footer for a user who knows the README but not the code, because the
+  release notes copy it word for word. Compare with the latest release, not with `main`: something
+  that no release contains yet cannot break. Say who is affected, what they notice, and what to do,
+  with the exact command or setting. Give the reason in one short clause. Leave out class names,
+  internal terms, and how the change was built. Use a list when it covers several cases.
 - Breaking changes must use both Conventional Commit markers in the message that reaches `main`: `!`
   before the colon in the type or scope, and a `BREAKING CHANGE:` footer. The `!` makes the break
   visible in commit-title-only views, and the footer lets release automation include the reason and

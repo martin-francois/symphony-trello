@@ -168,5 +168,12 @@ The chosen option, described in the decision outcome.
 
 ## More Information
 
+Because users read these footers, only a change that affects people who run Symphony is breaking, and
+the footer describes it from their point of view. Contributor-only changes carry no marker. Commitlint
+enforces the part that a commit shows by itself: it rejects breaking markers on the types `build`,
+`chore`, `ci`, `docs`, `style`, and `test`. A user-facing break in the build, such as a newer required
+Java version, uses `feat` or `fix`. Review checks the wording. Reconsider the type list if a
+user-facing break does not fit one of the remaining types.
+
 Remove the script and switch back to configuration when Release Please can combine GitHub-generated
 notes with commit footers, for example through one of the feature requests above.

@@ -29,7 +29,8 @@ user-visible change, write `None`.
 
 ## Compatibility Decision
 
-Choose one option.
+Choose one option. Only usage by people who run Symphony counts. A change that affects only
+contributors is compatible.
 
 - [ ] Compatible: no previously supported, working usage stops working
 - [ ] Breaking: previously supported, working usage stops working
