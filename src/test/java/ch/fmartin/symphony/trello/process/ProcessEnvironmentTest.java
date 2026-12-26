@@ -13,8 +13,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 final class ProcessEnvironmentTest {
 
@@ -63,6 +66,25 @@ final class ProcessEnvironmentTest {
 
         // then
         assertThat(environment).containsExactlyEntriesOf(Map.of("PATH", "/usr/bin"));
+    }
+
+    @CsvSource({"'        ','        '", "'',''", "/usr,1"})
+    @ParameterizedTest(name = "credentials [{0}] and [{1}]")
+    void keepsUnrelatedVariablesWhenACredentialIsTooShortOrBlankToIdentifyThem(String apiKey, String apiToken) {
+        // given
+        Map<String, String> unrelated = Map.of("PATH", "/usr/bin", "SHLVL", "1", "BANNER", "wide        gap");
+        Map<String, String> environment = new HashMap<>(unrelated);
+        var config = new ConfigResolver(name -> Optional.empty())
+                .resolve(new WorkflowDefinition(
+                        tempDir.resolve("WORKFLOW.md"),
+                        Map.of("tracker", Map.of("api_key", apiKey, "api_token", apiToken)),
+                        ""));
+
+        // when
+        ProcessEnvironment.removeSecrets(environment, config);
+
+        // then
+        assertThat(environment).containsExactlyInAnyOrderEntriesOf(unrelated);
     }
 
     @Test

@@ -1104,9 +1104,11 @@ directory, runtime state, and the source workflow, dotenv sources and resolved c
 every board in the manifest, including canonical aliases, so one board's session cannot read another
 board's secrets. It MUST keep the installation read-only and refuse workspace grants nested in
 protected paths. Child environments MUST remove every connected board's credential source variables,
-aliases containing the worker's own resolved key or token, and shell startup injection variables,
-and the Codex launch MUST use a non-login shell so profile files cannot export removed variables
-again. A worker MUST resolve every connected board's credential sources at start and again before
+every variable whose value contains a connected board's resolved key or token, and shell startup
+injection variables. A key or token shorter than 8 characters or blank MUST NOT remove a variable by
+its value, because such text occurs in unrelated variables. A worker MUST use another board's key and
+token only to find those variables and MUST NOT keep, log or persist the values. The Codex launch
+MUST use a non-login shell so profile files cannot export removed variables again. A worker MUST resolve every connected board's credential sources at start and again before
 it starts agent sessions, so a board connected after the worker started is denied to later sessions
 without a restart. The sessions one poll tick starts share one resolution; a retry or usage-limit
 probe that starts a session between ticks resolves the sources itself. When another connected board
@@ -4574,7 +4576,7 @@ that a second formatting pass leaves the source unchanged.
   old logs; reimporting the same board MUST retain them. `ManagedWorkflowImportTest` covers both
   boundaries alongside the existing local lifecycle tests.
 - Connected-workflow and helper tests MUST cover snapshot imports, source aliases, relative credential
-  resolution, raw-worker refusal, recovery with missing or malformed configuration, disconnect and
+  resolution, removal of variables that copy another board's credentials, raw-worker refusal, recovery with missing or malformed configuration, disconnect and
   policy-edit races, and helper shutdown during an accepted write. Mutation checks MUST show that
   removing each lock or shutdown guard fails its owning race test.
 - Helper process tests MUST execute card commands without a worker, reject linked, special,

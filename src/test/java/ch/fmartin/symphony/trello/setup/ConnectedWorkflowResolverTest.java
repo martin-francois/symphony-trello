@@ -168,6 +168,50 @@ final class ConnectedWorkflowResolverTest {
     }
 
     @Test
+    void sessionDropsVariablesThatCopyAnotherBoardsCredentialsWithoutKeepingTheValues() throws Exception {
+        // given
+        Path configDir = Files.createDirectory(temporary.resolve("config"));
+        Path managed = configDir.resolve("WORKFLOW.queue.md");
+        Path otherManaged = Files.writeString(configDir.resolve("WORKFLOW.other.md"), """
+                ---
+                tracker:
+                  kind: trello
+                  board_id: board-2
+                  api_key: synthetic-other-key
+                  api_token: $OTHER_TOKEN
+                ---
+                Other
+                """);
+        Path otherEnv = Files.writeString(temporary.resolve("other.env"), "OTHER_TOKEN=synthetic-other-token\n");
+        new ConnectedBoardRepository(configDir.resolve(ConnectedBoardManifest.FILE_NAME))
+                .save(new ConnectedBoardManifest(List.of(
+                        board("board-1", managed, temporary.resolve("credentials.env"), null),
+                        board("board-2", otherManaged, otherEnv, null))));
+        Map<String, String> workerEnvironment = Map.of(
+                "SYMPHONY_TRELLO_CONFIG_DIR",
+                configDir.toString(),
+                "OTHER_BOARD_TOKEN_COPY",
+                "synthetic-other-token",
+                "OTHER_BOARD_URL",
+                "https://example.invalid/?key=synthetic-other-key",
+                "EDITOR",
+                "vi");
+        var resolver = new ConnectedWorkflowResolver(workerEnvironment);
+        var loaded = resolver.resolveRuntime(definition(managed), new ConfigResolver(name -> Optional.empty()));
+        var child = new ProcessBuilder();
+        child.environment().clear();
+        child.environment().putAll(workerEnvironment);
+
+        // when
+        var session = resolver.protectSession(loaded);
+        ProcessEnvironment.removeSecrets(child, session);
+
+        // then
+        assertThat(child.environment()).containsOnlyKeys("SYMPHONY_TRELLO_CONFIG_DIR", "EDITOR");
+        assertThat(session.toString()).doesNotContain("synthetic-other");
+    }
+
+    @Test
     void sessionFindsTheWorkersOwnBoardTheSameWayAsTheLoad() throws Exception {
         // given
         Path configDir = Files.createDirectory(temporary.resolve("config"));

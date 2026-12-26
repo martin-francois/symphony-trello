@@ -3,6 +3,7 @@ package ch.fmartin.symphony.trello.setup;
 import ch.fmartin.symphony.trello.config.ConfigResolver;
 import ch.fmartin.symphony.trello.config.CredentialSources;
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
+import ch.fmartin.symphony.trello.process.ProcessEnvironment;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.io.IOException;
@@ -108,10 +109,11 @@ public class ConnectedWorkflowResolver {
     }
 
     /// The credential files and variable names of every given board, resolved in the trusted
-    /// process. A restricted worker or external agent is confined by this union, so one board's
-    /// dotenv, `file:` secret, source workflow or custom variable stays hidden from another board's
-    /// session. A board that cannot be resolved fails the caller closed: the operator repairs or
-    /// disconnects it from a trusted terminal.
+    /// process. The names include every variable that holds a copy of a board's key or token under
+    /// another name. The secret values stay local to this resolution. A restricted worker or external
+    /// agent is confined by this union, so one board's dotenv, `file:` secret, source workflow or
+    /// custom variable stays hidden from another board's session. A board that cannot be resolved
+    /// fails the caller closed: the operator repairs or disconnects it from a trusted terminal.
     static CredentialSources credentialSourcesOf(
             List<ConnectedBoard> boards, Map<String, String> environment, Path configDir) {
         var sources = new CredentialSources(Set.of(), Set.of());
@@ -131,7 +133,8 @@ public class ConnectedWorkflowResolver {
                             false,
                             configDir);
             requireSelectedBoard(board, config);
-            return config.credentialSources();
+            return config.credentialSources()
+                    .withEnvironmentVariables(ProcessEnvironment.variablesContainingCredentials(environment, config));
         } catch (TrelloBoardSetupException failure) {
             // The underlying message names "the selected workflow", which is another board here.
             throw new TrelloBoardSetupException(
