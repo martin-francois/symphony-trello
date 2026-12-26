@@ -7,6 +7,9 @@ import ch.fmartin.symphony.trello.telemetry.InstalledVersion;
 import ch.fmartin.symphony.trello.telemetry.TelemetryEnvironment;
 import ch.fmartin.symphony.trello.telemetry.TelemetryStateStore;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -22,6 +25,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 final class ManagedWorkflowImportTest {
+    private static final PrintStream OUT =
+            new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8);
     private static final TrelloBoardSetup.BoardInfo BOARD =
             new TrelloBoardSetup.BoardInfo("board-1", "SYNTH001", "Queue", "https://trello.com/b/SYNTH001");
     private static final String WORKFLOW = """
@@ -46,7 +51,7 @@ final class ManagedWorkflowImportTest {
         Fixture fixture = installedFixture(Map.of());
 
         // when
-        fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
+        fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
 
         // then
         assertThat(new TelemetryStateStore(fixture.paths().stateHome()).read())
@@ -60,15 +65,15 @@ final class ManagedWorkflowImportTest {
     void reimportCountsOnlyANewBoardIdentity(boolean retarget) throws Exception {
         // given
         Fixture fixture = installedFixture(Map.of());
-        fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
+        fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
         if (retarget) {
             Files.writeString(fixture.source(), WORKFLOW.replace("board-1", "board-2"));
         }
 
         // when
         ConnectedBoard connected =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
-        fixture.importer().connect(fixture.paths(), connected.workflowPath(), Optional.empty(), ignored -> {});
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
+        fixture.importer().connect(fixture.paths(), connected.workflowPath(), Optional.empty(), ignored -> {}, OUT);
 
         // then
         assertThat(new TelemetryStateStore(fixture.paths().stateHome()).read())
@@ -92,7 +97,8 @@ final class ManagedWorkflowImportTest {
                         fixture.paths(),
                         fixture.source(),
                         explicitDotenv ? Optional.of(dotenv) : Optional.empty(),
-                        ignored -> {});
+                        ignored -> {},
+                        OUT);
 
         // then
         assertThat(fixture.repository().loadForLifecycle().boards()).hasSize(1);
@@ -111,8 +117,8 @@ final class ManagedWorkflowImportTest {
                 "invalid JSON");
 
         // when
-        Throwable failure = catchThrowable(
-                () -> fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}));
+        Throwable failure = catchThrowable(() ->
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT));
 
         // then
         assertThat(failure).isInstanceOf(IOException.class);
@@ -127,7 +133,7 @@ final class ManagedWorkflowImportTest {
         // given
         Fixture fixture = fixture();
         ConnectedBoard first =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
         Path link = Files.createSymbolicLink(
                 temporary.resolve("config-alias"), fixture.paths().configDir());
         var alias = new LocalWorkerPaths(
@@ -139,7 +145,7 @@ final class ManagedWorkflowImportTest {
 
         // when
         ConnectedBoard connected =
-                fixture.importer().connect(alias, first.workflowPath(), Optional.empty(), stopped::add);
+                fixture.importer().connect(alias, first.workflowPath(), Optional.empty(), stopped::add, OUT);
 
         // then
         assertThat(connected).isEqualTo(first);
@@ -153,13 +159,13 @@ final class ManagedWorkflowImportTest {
         // given
         Fixture fixture = fixture();
         ConnectedBoard first =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
         Files.writeString(fixture.source(), WORKFLOW.replace("---\nInitial", "server:\n  port: 0\n---\nInitial"));
         List<ConnectedBoard> stopped = new ArrayList<>();
 
         // when
-        Throwable failure = catchThrowable(
-                () -> fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add));
+        Throwable failure = catchThrowable(() ->
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add, OUT));
 
         // then
         assertThat(failure).isInstanceOf(TrelloBoardSetupException.class).hasMessageContaining("stable HTTP port");
@@ -184,7 +190,7 @@ final class ManagedWorkflowImportTest {
 
         // when
         ConnectedBoard connected =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
 
         // then
         assertThat(connected.serverPort()).isEqualTo(19090);
@@ -197,7 +203,7 @@ final class ManagedWorkflowImportTest {
         // given
         Fixture fixture = fixture();
         ConnectedBoard first =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
         var files = new ManagedProcessStore(fixture.paths().stateHome()).files(first.workflowPath());
         Files.createDirectories(fixture.paths().stateHome());
         Files.writeString(files.stdoutLog(), "previous board output");
@@ -209,7 +215,7 @@ final class ManagedWorkflowImportTest {
 
         // when
         ConnectedBoard connected =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add);
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add, OUT);
 
         // then
         assertThat(stopped).containsExactly(first);
@@ -240,7 +246,7 @@ final class ManagedWorkflowImportTest {
 
         // when
         ConnectedBoard connected =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add);
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add, OUT);
 
         // then
         assertThat(stopped).containsExactly(previous);
@@ -255,7 +261,8 @@ final class ManagedWorkflowImportTest {
         var paths = fixture.paths().withManifestPath(temporary.resolve("registry/boards.json"));
 
         // when
-        ConnectedBoard connected = fixture.importer().connect(paths, fixture.source(), Optional.empty(), ignored -> {});
+        ConnectedBoard connected =
+                fixture.importer().connect(paths, fixture.source(), Optional.empty(), ignored -> {}, OUT);
 
         // then
         assertThat(connected.workflowPath()).hasContent(WORKFLOW);
@@ -278,7 +285,7 @@ final class ManagedWorkflowImportTest {
 
         // when
         ConnectedBoard connected =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add);
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add, OUT);
 
         // then
         assertThat(stopped).isEmpty();
@@ -299,7 +306,7 @@ final class ManagedWorkflowImportTest {
 
         // when
         ConnectedBoard connected =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
 
         // then
         assertThat(connected.dangerFullAccess())
@@ -317,17 +324,17 @@ final class ManagedWorkflowImportTest {
             String id = config.tracker().boardId();
             return new TrelloBoardSetup.BoardInfo(id, id, id, "https://trello.com/b/" + id);
         });
-        importer.connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
+        importer.connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
         Path other = fixture.source().resolveSibling("other.md");
         Files.writeString(other, WORKFLOW.replace("board-1", "board-2"));
-        importer.connect(fixture.paths(), other, Optional.empty(), ignored -> {});
+        importer.connect(fixture.paths(), other, Optional.empty(), ignored -> {}, OUT);
         ConnectedBoardManifest before = fixture.repository().load();
         Files.writeString(fixture.source(), WORKFLOW.replace("board-1", "board-2"));
         List<ConnectedBoard> stopped = new ArrayList<>();
 
         // when
         Throwable failure = catchThrowable(
-                () -> importer.connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add));
+                () -> importer.connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add, OUT));
 
         // then
         assertThat(failure).isInstanceOf(TrelloBoardSetupException.class).hasMessageContaining("disconnect", "before");
@@ -347,7 +354,7 @@ final class ManagedWorkflowImportTest {
 
         // when
         ConnectedBoard connected =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
 
         // then
         assertThat(GeneratedWorkflowStore.find(store.records(), connected.workflowPath()))
@@ -370,10 +377,15 @@ final class ManagedWorkflowImportTest {
 
         // when
         ConnectedBoard connected = fixture.importer()
-                .connect(fixture.paths(), fixture.source(), Optional.empty(), board -> {
-                    assertThat(fixture.paths().manifestPath()).doesNotExist();
-                    stopped.add(board);
-                });
+                .connect(
+                        fixture.paths(),
+                        fixture.source(),
+                        Optional.empty(),
+                        board -> {
+                            assertThat(fixture.paths().manifestPath()).doesNotExist();
+                            stopped.add(board);
+                        },
+                        OUT);
 
         // then
         assertThat(stopped)
@@ -389,7 +401,7 @@ final class ManagedWorkflowImportTest {
         Fixture fixture = fixture();
         List<ConnectedBoard> stopped = new ArrayList<>();
         ConnectedBoard first =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add);
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add, OUT);
         String edited = WORKFLOW.replace("Initial instructions", "Updated instructions");
         Files.writeString(fixture.source(), edited);
         assertThat(first.workflowPath()).hasContent(WORKFLOW);
@@ -398,7 +410,7 @@ final class ManagedWorkflowImportTest {
 
         // when
         ConnectedBoard second =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add);
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add, OUT);
 
         // then
         assertThat(second.workflowPath()).isEqualTo(first.workflowPath()).hasContent(edited);
@@ -415,14 +427,19 @@ final class ManagedWorkflowImportTest {
         Fixture fixture = fixture();
         List<ConnectedBoard> stopped = new ArrayList<>();
         ConnectedBoard first =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add);
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add, OUT);
         Files.writeString(fixture.source(), WORKFLOW.replace("Initial instructions", "Updated instructions"));
 
         // when
-        Throwable thrown = catchThrowable(
-                () -> fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), board -> {
-                    throw new IOException("synthetic stop failure");
-                }));
+        Throwable thrown = catchThrowable(() -> fixture.importer()
+                .connect(
+                        fixture.paths(),
+                        fixture.source(),
+                        Optional.empty(),
+                        board -> {
+                            throw new IOException("synthetic stop failure");
+                        },
+                        OUT));
 
         // then
         assertThat(thrown).isInstanceOf(IOException.class).hasMessage("synthetic stop failure");
@@ -437,12 +454,12 @@ final class ManagedWorkflowImportTest {
         Fixture fixture = fixture();
         List<ConnectedBoard> stopped = new ArrayList<>();
         ConnectedBoard first =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add);
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), stopped::add, OUT);
         Files.delete(fixture.source());
 
         // when
         ConnectedBoard selected =
-                fixture.importer().connect(fixture.paths(), first.workflowPath(), Optional.empty(), stopped::add);
+                fixture.importer().connect(fixture.paths(), first.workflowPath(), Optional.empty(), stopped::add, OUT);
 
         // then
         assertThat(selected).isEqualTo(first);
@@ -455,12 +472,12 @@ final class ManagedWorkflowImportTest {
         // given
         Fixture fixture = fixture();
         ConnectedBoard first =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
         fixture.repository().save(fixture.repository().loadForLifecycle().withoutBoard(first.boardId()));
 
         // when
         ConnectedBoard reconnected =
-                fixture.importer().connect(fixture.paths(), first.workflowPath(), Optional.empty(), ignored -> {});
+                fixture.importer().connect(fixture.paths(), first.workflowPath(), Optional.empty(), ignored -> {}, OUT);
 
         // then
         assertThat(reconnected.workflowPath()).isEqualTo(first.workflowPath()).hasContent(WORKFLOW);
@@ -476,7 +493,7 @@ final class ManagedWorkflowImportTest {
         // given
         Fixture fixture = fixture();
         ConnectedBoard first =
-                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {});
+                fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
         Files.delete(first.workflowPath());
         Path otherSource =
                 Files.createDirectory(temporary.resolve("other-source")).resolve("WORKFLOW.md");
@@ -485,7 +502,7 @@ final class ManagedWorkflowImportTest {
 
         // when
         ConnectedBoard second =
-                fixture.importer().connect(fixture.paths(), otherSource, Optional.empty(), stopped::add);
+                fixture.importer().connect(fixture.paths(), otherSource, Optional.empty(), stopped::add, OUT);
 
         // then
         assertThat(second.workflowPath()).isNotEqualTo(first.workflowPath());

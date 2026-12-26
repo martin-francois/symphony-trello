@@ -127,7 +127,11 @@ final class LocalWorkerManager {
             new ManagedProcessStore(paths.stateHome())
                     .recordWorkflowPath(request.workflow().orElseThrow());
             board = workflowImport.connect(
-                    paths, request.workflow().orElseThrow(), request.envPath(), replaced -> stop(paths, replaced, out));
+                    paths,
+                    request.workflow().orElseThrow(),
+                    request.envPath(),
+                    replaced -> stopWorker(paths, new ManagedProcessStore(paths.stateHome()), replaced, out),
+                    out);
         } else {
             board = ConnectedWorkflowResolver.select(manifest, request.board(), Optional.empty(), "start");
         }
@@ -269,7 +273,11 @@ final class LocalWorkerManager {
             throws IOException {
         if (!ManagedWorkflowImport.managed(board.workflowPath(), paths.configDir())) {
             board = workflowImport.connect(
-                    paths, board.workflowPath(), Optional.of(envPath), replaced -> stop(paths, replaced, out));
+                    paths,
+                    board.workflowPath(),
+                    Optional.of(envPath),
+                    replaced -> stopWorker(paths, new ManagedProcessStore(paths.stateHome()), replaced, out),
+                    out);
         }
         validateWorkerWorkflowPath(board.workflowPath());
         validateWorkerEnvPath(envPath);
@@ -279,6 +287,24 @@ final class LocalWorkerManager {
         ManagedProcessStore.ManagedProcessFiles files = store.files(board.workflowPath());
         Files.createDirectories(paths.stateHome());
         startWithProcessLock(paths, board, envPath, explicitEnvOverride, out, store, files, workflowEnvironment);
+        settleUpdateRestart(paths, board, out);
+    }
+
+    /// The worker already runs or stopped as asked, so a record that cannot be updated is reported
+    /// instead of failing the command.
+    private static void settleUpdateRestart(LocalWorkerPaths paths, ConnectedBoard board, PrintStream out) {
+        try {
+            var record = new UpdateRestartRecord(paths.configDir());
+            record.forget(board.workflowPath());
+            if (board.sourceWorkflowPath() != null) {
+                record.forget(board.sourceWorkflowPath());
+            }
+        } catch (IOException e) {
+            out.println(SetupFailureCauses.withCause(
+                    "cannot update " + UpdateRestartRecord.FILE_NAME
+                            + ": the next installer update may start this worker again; delete the file in the config directory",
+                    e));
+        }
     }
 
     private static void validateWorkerEnvPath(Path envPath) {
@@ -1039,12 +1065,22 @@ final class LocalWorkerManager {
 
     private void stop(LocalWorkerPaths paths, ManagedProcessStore store, ConnectedBoard board, PrintStream out)
             throws IOException {
+        stopWorker(paths, store, board, out);
+        if (!UpdateRestartRecord.STOP_FOR_UPDATE.equals(environment.get(UpdateRestartRecord.INSTALLER_UPDATE_ENV))) {
+            settleUpdateRestart(paths, board, out);
+        }
+    }
+
+    /// Stops without settling whether an update still has to start the board, for a caller that starts
+    /// it again.
+    private void stopWorker(LocalWorkerPaths paths, ManagedProcessStore store, ConnectedBoard board, PrintStream out)
+            throws IOException {
         ManagedProcessStore.ManagedProcessFiles files = store.files(board.workflowPath());
         if (!Files.isDirectory(paths.stateHome())) {
             stopLocked(paths, store, board, out, files);
-            return;
+        } else {
+            stopWithProcessLock(paths, store, board, out, files);
         }
-        stopWithProcessLock(paths, store, board, out, files);
     }
 
     private void stopLocked(

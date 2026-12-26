@@ -1206,6 +1206,8 @@ final class InstallerScriptFixture {
                       else
                         echo "Usage: symphony-trello migrate-workflows"
                       fi
+                    elif [[ "${raw_cli_args[0]:-}" == "card-helper" ]]; then
+                      echo "Usage: symphony-trello card-helper"
                     else
                       echo "Usage: symphony-trello"
                     fi
@@ -1565,20 +1567,26 @@ final class InstallerScriptFixture {
     /// Copies `install.ps1` with a download command that reads from `assets`, because the container
     /// that runs PowerShell on Linux cannot reach a server on the host.
     static Path powershellInstallerDownloadingFrom(Path temporaryDirectory, Path assets) throws IOException {
-        String errorPreference = "$ErrorActionPreference = \"Stop\"";
-        String installer = Files.readString(Path.of("install.ps1"));
-        assertThat(installer).contains(errorPreference);
         Path copy = temporaryDirectory.resolve("local-download-install.ps1");
-        Files.writeString(
-                copy, installer.replaceFirst(Pattern.quote(errorPreference), Matcher.quoteReplacement("""
+        Files.writeString(copy, withPowerShellPrelude(Files.readString(Path.of("install.ps1")), """
                 function Invoke-WebRequest {
                   param([switch]$UseBasicParsing, [string]$Uri, [string]$OutFile)
                   $asset = Join-Path %s (Split-Path -Leaf $Uri)
                   Copy-Item -LiteralPath $asset -Destination $OutFile -ErrorAction Stop
                 }
-                %s""".formatted(
-                                powerShellLiteral(assets.toString()), errorPreference))));
+                """.formatted(
+                        powerShellLiteral(assets.toString()))));
         return copy;
+    }
+
+    /// Adds functions that replace commands for the whole installer. They go before its first statement,
+    /// because the parameters must stay at the top.
+    static String withPowerShellPrelude(String installer, String functions) {
+        String errorPreference = "$ErrorActionPreference = \"Stop\"";
+        assertThat(installer).contains(errorPreference);
+        // The launchers that the installer writes hold the same line further down.
+        return installer.replaceFirst(
+                Pattern.quote(errorPreference), Matcher.quoteReplacement(functions + errorPreference));
     }
 
     /// Serves release assets over HTTP because PowerShell 7 cannot download `file:` URLs.
@@ -1722,6 +1730,8 @@ final class InstallerScriptFixture {
                       if ($env:SYMPHONY_FAKE_MIGRATION_HELP) { Write-Output $env:SYMPHONY_FAKE_MIGRATION_HELP }
                       elseif ($env:SYMPHONY_FAKE_WITHOUT_WORKFLOW_MIGRATION) { Write-Output "Usage: symphony-trello" }
                       else { Write-Output "Usage: symphony-trello migrate-workflows" }
+                    } elseif ($args -contains "card-helper") {
+                      Write-Output "Usage: symphony-trello card-helper"
                     } else { Write-Output "Usage: symphony-trello" }
                     exit 0
                   }

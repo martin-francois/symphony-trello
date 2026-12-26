@@ -78,7 +78,6 @@ LAUNCH_AGENT_DIR="$HOME/Library/LaunchAgents"
 LAUNCH_AGENT_LABEL="ch.fmartin.symphony-trello"
 LAUNCH_AGENT_PATH="$LAUNCH_AGENT_DIR/$LAUNCH_AGENT_LABEL.plist"
 INSTALLER_COMPLETION_ENV="SYMPHONY_TRELLO_INSTALLER_COMPLETION"
-CONNECTED_BOARDS_FILE_NAME="connected-boards.json"
 # Codex reads personal skills from $CODEX_HOME/skills. The marker file tells a later install or the
 # uninstaller that this installer owns the skill directory, so a directory the user made stays.
 CODEX_SKILL_NAME="symphony-trello-board-cards"
@@ -279,11 +278,16 @@ report_failed_phase() {
       fi
     } >&2
   fi
+  finish_interrupted_update "$status"
+  release_update_lock
   if [[ -n "${SOURCE_INPUT_MANIFEST:-}" ]] && ! rm -f "$SOURCE_INPUT_MANIFEST"; then
     printf 'cannot remove source input inventory "%s": remove it manually after the installer stops\n' "$SOURCE_INPUT_MANIFEST" >&2
   fi
   if [[ -n "${SOURCE_CHECKOUT:-}" ]] && ! rm -rf "$SOURCE_CHECKOUT"; then
     printf 'cannot remove temporary source checkout "%s": remove it manually after the installer stops\n' "$SOURCE_CHECKOUT" >&2
+  fi
+  if [[ -n "${STAGING_DIR:-}" ]] && ! rm -rf "$STAGING_DIR"; then
+    printf 'cannot remove temporary staging directory "%s": remove it manually after the installer stops\n' "$STAGING_DIR" >&2
   fi
   return "$status"
 }
@@ -1729,6 +1733,7 @@ assert_source_build_inputs_tracked() {
 
 prepare_source_checkout() {
   if [[ -d "$APP_DIR/.git" ]]; then
+    UPDATING_CHECKOUT=true
     assert_existing_checkout_safe
     local local_changes index_flags
     if ! index_flags="$(git -C "$APP_DIR" ls-files -v)"; then
@@ -1750,7 +1755,9 @@ prepare_source_checkout() {
       exit 2
     fi
     assert_source_build_inputs_tracked
-    SOURCE_CHECKOUT="$(mktemp -d)"
+    # Beside the app the finished build only needs renaming. An app directory in a folder that
+    # accepts no new entries can still be updated from the temporary directory.
+    SOURCE_CHECKOUT="$(mktemp -d "$(dirname "$APP_DIR")/.symphony-source.XXXXXX" 2>/dev/null || mktemp -d)"
   else
     assert_existing_app_safe
     run mkdir -p "$(dirname "$APP_DIR")"
@@ -1769,7 +1776,7 @@ prepare_source_checkout() {
     echo "Choose a source ref with a resolved project version, then rerun the installer." >&2
     exit 2
   fi
-  if [[ -d "$APP_DIR/.git" ]]; then
+  if [[ "$UPDATING_CHECKOUT" == true ]]; then
     assert_source_checkout_target_applies
   fi
 }
@@ -1852,24 +1859,302 @@ assert_source_checkout_target_applies() {
   exit 2
 }
 
-install_or_update_checkout() {
-  if [[ ! -d "$APP_DIR/.git" ]]; then
-    if [[ -e "$APP_DIR" ]]; then
-      print_status NOTE "  Replacing the installed release archive app with a Git checkout"
-      run rm -rf "$APP_DIR"
-    fi
-    run mkdir -p "$(dirname "$APP_DIR")"
-    run mv "$SOURCE_CHECKOUT" "$APP_DIR"
-  else
-    ensure_checkout_origin
-    run git -C "$APP_DIR" fetch -q "$SOURCE_CHECKOUT" "$SOURCE_COMMIT"
-  fi
+checkout_source_commit() {
+  local directory="$1"
   # Install the commit whose version passed preflight, even if the remote ref moves.
   if [[ "$SOURCE_BRANCH" == true ]]; then
-    run git -C "$APP_DIR" checkout -q -B "$REF" "$SOURCE_COMMIT"
+    run git -C "$directory" checkout -q -B "$REF" "$SOURCE_COMMIT"
   else
-    run git -C "$APP_DIR" checkout -q --detach "$SOURCE_COMMIT"
+    run git -C "$directory" checkout -q --detach "$SOURCE_COMMIT"
   fi
+}
+
+# Builds the checked commit outside the installed app, so workers keep running until it succeeded.
+stage_source_checkout() {
+  checkout_source_commit "$SOURCE_CHECKOUT"
+  print_status OK "  Source checked out"
+  (cd "$SOURCE_CHECKOUT" && run "$SOURCE_CHECKOUT/mvnw" -q -f "$SOURCE_CHECKOUT/pom.xml" -DskipTests clean package)
+  if [[ ! -f "$SOURCE_CHECKOUT/target/quarkus-app/quarkus-run.jar" ]]; then
+    echo "The source build did not create target/quarkus-app/quarkus-run.jar." >&2
+    exit 2
+  fi
+  if [[ "$UPDATING_CHECKOUT" == true ]]; then
+    # An existing checkout keeps its local files, so only its runnable app is replaced.
+    LIVE_APP="$CHECKOUT_APP"
+    PREVIOUS_APP="$CHECKOUT_PREVIOUS_APP"
+    run mkdir -p "$APP_DIR/target"
+    STAGING_DIR="$(mktemp -d "$APP_DIR/target/.symphony-staging.XXXXXX")"
+    STAGED_APP="$STAGING_DIR/quarkus-app"
+    run cp -R "$SOURCE_CHECKOUT/target/quarkus-app" "$STAGED_APP"
+  else
+    STAGED_APP="$SOURCE_CHECKOUT"
+  fi
+  print_status OK "  App built with Maven wrapper"
+}
+
+update_existing_checkout() {
+  ensure_checkout_origin
+  run git -C "$APP_DIR" fetch -q "$SOURCE_CHECKOUT" "$SOURCE_COMMIT"
+  checkout_source_commit "$APP_DIR"
+}
+
+# An update takes the installed app offline by renaming it, and puts it back when the update cannot
+# finish. LIVE_APP is what the commands run, PREVIOUS_APP is where it waits, and STAGED_APP is the
+# verified replacement. A checkout swaps only its build output. ADR 0166 explains the order.
+LIVE_APP=""
+APP_SIBLING_PREFIX=""
+STAGED_APP=""
+PREVIOUS_APP=""
+RELEASE_PREVIOUS_APP=""
+CHECKOUT_APP=""
+CHECKOUT_PREVIOUS_APP=""
+APP_TAKEN_OFFLINE=false
+APP_REPLACED=false
+# True when the app was a source checkout before the slow steps, which passed the checks for one.
+UPDATING_CHECKOUT=false
+
+resolve_app_swap_paths() {
+  local resolved
+  LIVE_APP="$APP_DIR"
+  # Each spelling of the prefix must find the same lock and the same set-aside app.
+  resolved="$(canonicalize_existing_or_future_path "$APP_DIR")"
+  APP_SIBLING_PREFIX="$(path_parent "$resolved")/.${resolved##*/}"
+  RELEASE_PREVIOUS_APP="$APP_SIBLING_PREFIX.symphony-previous"
+  CHECKOUT_APP="$APP_DIR/target/quarkus-app"
+  CHECKOUT_PREVIOUS_APP="$CHECKOUT_APP.symphony-previous"
+  PREVIOUS_APP="$RELEASE_PREVIOUS_APP"
+}
+
+INSTALLER_MARKER=".symphony-trello-install"
+
+installer_owns() {
+  [[ ! -L "$1" && -f "$1/$INSTALLER_MARKER" ]]
+}
+
+mark_installer_owned() {
+  printf 'symphony-trello installer-managed app directory\n' >"$1/$INSTALLER_MARKER"
+}
+
+refuse_foreign_path() {
+  if [[ -e "$1" || -L "$1" ]] && ! installer_owns "$1"; then
+    echo "cannot update the installed app: the installer needs the name of a path it did not create; move or rename it, then rerun the installer: $1" >&2
+    exit 2
+  fi
+}
+
+# Renames a directory. A plain mv would move it into a directory that already has the new name. mv on
+# macOS has no option against that, but macOS has perl.
+rename_directory() {
+  if [[ -e "$2" || -L "$2" ]]; then
+    echo "cannot replace the installed app: the installer needs the name of a path that it did not create; move or rename it, then rerun the installer: $2" >&2
+    return 2
+  fi
+  if [[ "$OS_NAME" == "Darwin" ]]; then
+    perl -e 'rename($ARGV[0], $ARGV[1]) or die "cannot rename $ARGV[0]: $!\n"' "$1" "$2"
+  else
+    mv -T "$1" "$2"
+  fi
+}
+
+# Deletes a directory of the installer under a new, unique name. A deletion that stops halfway can
+# then not leave a directory without its mark under the name that the next run needs.
+discard_directory() {
+  local garbage
+  installer_owns "$1" || return 1
+  garbage="$(mktemp -d "$(path_parent "$1")/.symphony-removed.XXXXXX")" || return 1
+  if ! mv "$1" "$garbage/"; then
+    rmdir "$garbage" || true
+    return 1
+  fi
+  rm -rf "$garbage" || print_status NOTE "  Could not remove the replaced app: $garbage"
+}
+
+# Replacing an app deletes the old one, which must not reach into something mounted below it.
+refuse_mount_in_live_app() {
+  local live mount
+  [[ -e "$LIVE_APP" && -r /proc/self/mountinfo ]] || return 0
+  live="$(canonicalize_existing_or_future_path "$LIVE_APP")"
+  while read -r _ _ _ _ mount _; do
+    # The kernel writes spaces and other special characters as octal escapes.
+    printf -v mount '%b' "$mount"
+    if same_or_inside_path "$mount" "$live"; then
+      echo "cannot replace the installed app: unmount this path, then rerun the installer: $mount" >&2
+      exit 2
+    fi
+  done </proc/self/mountinfo
+}
+
+# Staging can take minutes. A directory that another program created or replaced at the app path in the
+# meantime gets no mark of the installer, which would allow deleting it.
+refuse_unexpected_live_app() {
+  [[ -e "$LIVE_APP" || -L "$LIVE_APP" ]] || return 0
+  if [[ "$UPDATING_EXISTING_APP" == true ]]; then
+    installer_owns "$LIVE_APP" && return 0
+    # The build output of a checkout has no mark before its first update.
+    [[ "$UPDATING_CHECKOUT" == true && -d "$APP_DIR/.git" ]] && return 0
+  fi
+  echo "cannot install the new app: another program created or replaced this path while the installer prepared the app; move or rename it, then rerun the installer: $LIVE_APP" >&2
+  exit 2
+}
+
+# Prints when a process started, which tells it from a later process with the same PID. Fails when it
+# is gone or only waits for its parent to collect it.
+process_start() {
+  local state start
+  local -a fields=()
+  if [[ -r "/proc/$1/stat" ]]; then
+    IFS= read -r start <"/proc/$1/stat" || return 1
+    # The command name before the last parenthesis can contain spaces.
+    read -r -a fields <<<"${start##*) }"
+    state="${fields[0]}"
+    start="${fields[19]}"
+  else
+    read -r state start <<<"$(LC_ALL=C TZ=UTC ps -o stat= -o lstart= -p "$1" 2>/dev/null)"
+  fi
+  [[ -n "$start" && "$state" != Z* ]] || return 1
+  printf '%s\n' "${start//[^A-Za-z0-9]/}"
+}
+
+# One installer at a time may recover, stage, and replace an app. The lock is a symbolic link that
+# names its owner: creating one is atomic, and macOS has no flock. A killed installer leaves it
+# behind, so the next run takes over a lock whose owner is gone.
+UPDATE_LOCK=""
+UPDATE_LOCK_OWNER=""
+OTHER_INSTALLER_RUNS=false
+
+lock_app_update() {
+  local parent holder start abandoned
+  parent="$(path_parent "$APP_DIR")"
+  run mkdir -p "$parent"
+  UPDATE_LOCK="$APP_SIBLING_PREFIX.symphony-lock"
+  if [[ ! -w "$parent" && -d "$APP_DIR/.git" ]]; then
+    # A checkout in a folder that accepts no new entries can still be updated.
+    UPDATE_LOCK="$APP_DIR/target/.symphony-lock"
+    run mkdir -p "$APP_DIR/target"
+  fi
+  UPDATE_LOCK_OWNER="$$-$(process_start "$$" || true)"
+  until ln -sn "$UPDATE_LOCK_OWNER" "$UPDATE_LOCK" 2>/dev/null; do
+    if ! holder="$(readlink "$UPDATE_LOCK")"; then
+      [[ -w "${UPDATE_LOCK%/*}" && ! -e "$UPDATE_LOCK" ]] && continue
+      echo "cannot lock the app for this update: make sure that the installer can create this path, then rerun it: $UPDATE_LOCK" >&2
+      exit 2
+    fi
+    if start="$(process_start "${holder%%-*}")" && [[ "$start" == "${holder#*-}" ]]; then
+      OTHER_INSTALLER_RUNS=true
+      echo "another installer is already updating this app (process ${holder%%-*}): wait until it has finished, then rerun this installer if you still need it" >&2
+      exit 2
+    fi
+    # Renaming gives an abandoned lock to one of several waiting installers. Give a new lock back.
+    abandoned="$UPDATE_LOCK.$$"
+    if mv "$UPDATE_LOCK" "$abandoned" 2>/dev/null; then
+      if [[ "$(readlink "$abandoned")" != "$holder" ]]; then
+        ln -sn "$(readlink "$abandoned")" "$UPDATE_LOCK" 2>/dev/null || true
+      fi
+      rm -f "$abandoned"
+    fi
+  done
+}
+
+holds_update_lock() {
+  [[ -n "$UPDATE_LOCK_OWNER" && "$(readlink "$UPDATE_LOCK" 2>/dev/null)" == "$UPDATE_LOCK_OWNER" ]]
+}
+
+release_update_lock() {
+  # The next run takes over a lock that stays behind, so a failure here must not end the cleanup.
+  if holds_update_lock; then
+    rm -f "$UPDATE_LOCK" || true
+  fi
+}
+
+interrupted_app_replacement() {
+  [[ ! -e "$APP_DIR" ]] && installer_owns "$RELEASE_PREVIOUS_APP"
+}
+
+app_or_interrupted_app_exists() {
+  [[ -d "$APP_DIR" ]] || interrupted_app_replacement
+}
+
+# A stopped machine or a killed installer can leave the old app renamed. Put it back when nothing
+# took its place, and drop it when the replacement was already complete. Only the mark, which the new
+# app gets before its last rename, tells that app from a directory of another program.
+settle_previous_app() {
+  local previous="$1" live="$2"
+  refuse_foreign_path "$previous"
+  [[ -e "$previous" ]] || return 0
+  if [[ -e "$live" || -L "$live" ]]; then
+    if ! installer_owns "$live"; then
+      echo "cannot finish the interrupted update: this path is not an app of this installer: $live" >&2
+      echo "The previous app is kept at: $previous" >&2
+      echo "Move or rename the first path, then rerun the installer, which puts the previous app back and updates it." >&2
+      exit 2
+    fi
+    if ! discard_directory "$previous"; then
+      echo "cannot remove the app that an earlier update replaced: delete it, then rerun the installer: $previous" >&2
+      exit 2
+    fi
+  else
+    rename_directory "$previous" "$live"
+    print_status NOTE "  Restored the app that an interrupted update left aside"
+  fi
+}
+
+finish_interrupted_replacement() {
+  settle_previous_app "$RELEASE_PREVIOUS_APP" "$APP_DIR"
+  settle_previous_app "$CHECKOUT_PREVIOUS_APP" "$CHECKOUT_APP"
+}
+
+# Every tracked worker has stopped by now, so a live one started during this update.
+refuse_workers_started_during_update() {
+  [[ "$UPDATING_EXISTING_APP" == true ]] || return 0
+  refresh_managed_state_roots
+  [[ "${#MANAGED_STATE_ROOTS[@]}" -gt 0 ]] || return 0
+  refuse_foreign_legacy_workers "${MANAGED_STATE_ROOTS[@]}"
+  if any_live_managed_pid_files "${MANAGED_STATE_ROOTS[@]}"; then
+    echo "cannot replace the installed app: a managed worker started during this update; rerun the installer to include it" >&2
+    exit 2
+  fi
+}
+
+replace_app() {
+  refuse_workers_started_during_update
+  # The mark lets a later run recognize an app that it may restore or delete.
+  mark_installer_owned "$STAGED_APP"
+  refuse_unexpected_live_app
+  if [[ -e "$LIVE_APP" ]]; then
+    if [[ "$INSTALL_SOURCE" == "source-checkout" && "$UPDATING_CHECKOUT" == false ]]; then
+      print_status NOTE "  Replacing the installed release archive app with a Git checkout"
+    fi
+    mark_installer_owned "$LIVE_APP"
+    if ! holds_update_lock; then
+      echo "cannot replace the installed app: another installer took over this update; rerun the installer" >&2
+      exit 2
+    fi
+    APP_TAKEN_OFFLINE=true
+    rename_directory "$LIVE_APP" "$PREVIOUS_APP"
+    refuse_workers_started_during_update
+  fi
+  if [[ "$UPDATING_CHECKOUT" == true ]]; then
+    update_existing_checkout
+  fi
+  run mkdir -p "$(path_parent "$LIVE_APP")"
+  APP_REPLACED=true
+  if ! rename_directory "$STAGED_APP" "$LIVE_APP"; then
+    APP_REPLACED=false
+    exit 2
+  fi
+  if [[ "$APP_TAKEN_OFFLINE" == true ]] && ! discard_directory "$PREVIOUS_APP"; then
+    print_status NOTE "  Could not remove the replaced app: $PREVIOUS_APP"
+  fi
+}
+
+restore_previous_app() {
+  [[ "$APP_TAKEN_OFFLINE" == true && "$APP_REPLACED" == false ]] || return 0
+  # Its own mark shows that the app was never renamed.
+  if installer_owns "$LIVE_APP" || rename_directory "$PREVIOUS_APP" "$LIVE_APP"; then
+    return 0
+  fi
+  printf 'cannot put the previous app back: move "%s" to "%s", or rerun the installer\n' "$PREVIOUS_APP" "$LIVE_APP" >&2
+  return 1
 }
 
 download_file() {
@@ -1999,30 +2284,27 @@ verify_release_archive_signature() {
   print_status OK "  Release signature verified with GitHub CLI"
 }
 
-install_release_archive() {
-  local archive_name archive_url checksums_url temp_dir archive checksums extracted_root
+# Downloads and verifies the release next to the app, so workers keep running until it is ready.
+stage_release_archive() {
+  local archive_name archive checksums
   assert_existing_app_safe
   archive_name="symphony-trello-$VERSION.tar.gz"
-  archive_url="$RELEASE_BASE_URL/$archive_name"
-  checksums_url="$RELEASE_BASE_URL/checksums.txt"
-  temp_dir="$(mktemp -d)"
-  archive="$temp_dir/$archive_name"
-  checksums="$temp_dir/checksums.txt"
-  download_file "$archive_url" "$archive"
-  download_file "$checksums_url" "$checksums"
+  run mkdir -p "$(dirname "$APP_DIR")"
+  STAGING_DIR="$(mktemp -d "$(dirname "$APP_DIR")/.symphony-release.XXXXXX")"
+  archive="$STAGING_DIR/$archive_name"
+  checksums="$STAGING_DIR/checksums.txt"
+  download_file "$RELEASE_BASE_URL/$archive_name" "$archive"
+  download_file "$RELEASE_BASE_URL/checksums.txt" "$checksums"
   verify_release_archive_checksum "$archive" "$checksums"
-  verify_release_archive_signature "$archive" "$temp_dir"
-  mkdir -p "$temp_dir/extract"
-  run tar -xzf "$archive" -C "$temp_dir/extract"
-  extracted_root="$temp_dir/extract/symphony-trello-$VERSION"
-  if [[ ! -f "$extracted_root/target/quarkus-app/quarkus-run.jar" ]]; then
+  verify_release_archive_signature "$archive" "$STAGING_DIR"
+  mkdir -p "$STAGING_DIR/extract"
+  run tar -xzf "$archive" -C "$STAGING_DIR/extract"
+  STAGED_APP="$STAGING_DIR/extract/symphony-trello-$VERSION"
+  if [[ ! -f "$STAGED_APP/target/quarkus-app/quarkus-run.jar" ]]; then
     echo "Release archive is missing target/quarkus-app/quarkus-run.jar." >&2
     exit 2
   fi
-  run rm -rf "$APP_DIR"
-  run mkdir -p "$(dirname "$APP_DIR")"
-  run mv "$extracted_root" "$APP_DIR"
-  rm -rf "$temp_dir"
+  print_status OK "  Release verified and unpacked"
 }
 
 # Succeeds when $CODEX_SKILL_DIR belongs to the user: a symbolic link, a directory without the
@@ -2335,6 +2617,14 @@ has_live_card_helper_pid() {
   return 1
 }
 
+# Version 1.2.0 answers an unknown command with status 0 and the help of symphony-trello itself.
+launcher_knows_card_helper() {
+  local help
+  [[ -x "$BIN_DIR/symphony-trello" ]] &&
+    help="$("$BIN_DIR/symphony-trello" card-helper --help 2>/dev/null)" &&
+    grep -Eq '^Usage:.* card-helper( |$)' <<<"$help"
+}
+
 pid_command_line() {
   local pid="$1"
   if [[ -r "/proc/$pid/cmdline" ]]; then
@@ -2396,10 +2686,10 @@ remove_stale_managed_pid_files() {
 
 # Fails when a workflowPath value holds an escape that a path string never needs.
 load_selected_workflow_paths() {
-  local manifest="$CONFIG_DIR/$CONNECTED_BOARDS_FILE_NAME" rest character value
+  local rest character value
   SELECTED_WORKFLOW_PATHS=()
-  [[ -f "$manifest" ]] || return 0
-  rest="$(cat "$manifest")" || return 1
+  [[ -f "$CONNECTED_BOARDS_PATH" ]] || return 0
+  rest="$(cat "$CONNECTED_BOARDS_PATH")" || return 1
   while [[ "$rest" == *'"workflowPath"'* ]]; do
     rest="${rest#*\"workflowPath\"}"
     rest="${rest#"${rest%%[![:space:]]*}"}"
@@ -2479,7 +2769,7 @@ refuse_foreign_legacy_workers() {
       pid="$(tr -d '[:space:]' <"$pid_file" 2>/dev/null || true)"
       is_live_managed_pid "$pid" || continue
       if [[ "$manifest_readable" == false ]]; then
-        echo "cannot migrate managed worker state: cannot read the workflow paths in $CONFIG_DIR/$CONNECTED_BOARDS_FILE_NAME; stop the running workers through their own configuration before retrying" >&2
+        echo "cannot migrate managed worker state: cannot read the workflow paths in $CONNECTED_BOARDS_PATH; stop the running workers through their own configuration before retrying" >&2
         exit 2
       fi
       if ! pid_runs_selected_workflow "$pid"; then
@@ -2490,42 +2780,329 @@ refuse_foreign_legacy_workers() {
   done
 }
 
-# Old commands enumerate all PID files when no boards are connected. Keep them away from shared state.
-stop_legacy_managed_workers() (
-  local state_root="$1" temporary_state pid_file copied_pid pid
+# Without connected boards, every version of the command stops exactly the workers whose PID files it
+# finds. Copies in an empty state home therefore limit it to the workers that this update recorded, and
+# keep it away from shared state. A worker that starts later keeps running, and the check before the
+# replacement refuses it.
+stop_managed_workers_in_root() (
+  local state_root="$1" temporary_state pid_file copied_pid pid found=false
   temporary_state="$(mktemp -d)"
   trap 'rm -rf "$temporary_state"' EXIT
   mkdir "$temporary_state/config" "$temporary_state/state" "$temporary_state/original"
   while IFS= read -r -d '' pid_file; do
+    update_stops_pid_file "$state_root" "$pid_file" || continue
+    found=true
     cp "$pid_file" "$temporary_state/original/"
     cp "$temporary_state/original/${pid_file##*/}" "$temporary_state/state/"
   done < <(managed_pid_files "$state_root")
-  # A second configuration can start while the first root stops. Check the actual snapshot.
-  refuse_foreign_legacy_workers "$temporary_state/state"
+  [[ "$found" == true ]] || return 0
+  # A second configuration can start while the first root stops. Check the actual snapshot too.
+  refuse_foreign_legacy_workers "$state_root" "$temporary_state/state"
+  unset SYMPHONY_TRELLO_MANIFEST
   run "$BIN_DIR/symphony-trello" stop --config-dir "$temporary_state/config" --state-home "$temporary_state/state"
   for copied_pid in "$temporary_state/original/"*.pid; do
     [[ -f "$copied_pid" ]] || continue
     pid_file="$state_root/${copied_pid##*/}"
-    if [[ -e "$temporary_state/state/${copied_pid##*/}" ]] || ! cmp -s "$pid_file" "$copied_pid"; then
-      echo "cannot migrate managed worker state: stop left a PID record or its original changed; inspect the legacy state directory before retrying" >&2
+    if [[ -e "$temporary_state/state/${copied_pid##*/}" ]]; then
+      echo "cannot stop managed workers: stop left a PID record; inspect the state directory before retrying: $state_root" >&2
+      exit 2
+    fi
+    if [[ -e "$pid_file" ]] && ! cmp -s "$pid_file" "$copied_pid"; then
+      echo "cannot stop managed workers: a managed worker started during this update; rerun the installer to include it" >&2
       exit 2
     fi
     pid="$(tr -d '[:space:]' <"$copied_pid")"
     if is_live_managed_pid "$pid"; then
-      echo "cannot migrate managed worker state: worker $pid is still running after stop; inspect its logs before retrying" >&2
+      echo "cannot stop managed workers: worker $pid is still running after stop; inspect its logs before retrying" >&2
       exit 2
     fi
     rm -f "$pid_file"
   done
 )
 
-stop_managed_workers_in_root() {
-  local state_root="$1"
-  if [[ "$state_root" -ef "$(legacy_state_home)" ]]; then
-    stop_legacy_managed_workers "$state_root"
-  else
-    run "$BIN_DIR/symphony-trello" stop --state-home "$state_root"
+update_stops_pid_file() {
+  local state_root="$1" pid_file="$2" known pid
+  [[ "$RESTART_WORKFLOWS_KNOWN" == true ]] || return 0
+  for known in ${UPDATE_PID_FILES[@]+"${UPDATE_PID_FILES[@]}"}; do
+    [[ "$known" == "$pid_file" ]] && return 0
+  done
+  # The migration of the legacy directory also removes the records of ended workers.
+  [[ "$state_root" -ef "$(legacy_state_home)" ]] || return 1
+  pid="$(tr -d '[:space:]' <"$pid_file" 2>/dev/null || true)"
+  ! is_live_managed_pid "$pid"
+}
+
+# RESTART_WORKFLOWS holds the workflows whose workers this update restarts, in the spelling of the
+# connected-board manifest. The record file repeats them from before the first stop until they run
+# again, so a rerun after an interruption still knows them. The CLI drops a workflow from the record
+# when someone starts or stops it by hand. STOPPED_WORKFLOWS holds those that this run itself stops.
+# ADR 0166 describes the format.
+RESTART_WORKFLOWS=()
+STOPPED_WORKFLOWS=()
+UPDATE_PID_FILES=()
+RESTART_RECORD_NAME="update-restart-workflows.txt"
+# False when the manifest cannot be read here, so single workers cannot be told apart.
+RESTART_WORKFLOWS_KNOWN=true
+UNCLEAR_PID_FILES=()
+BOARDS_BEFORE_UPDATE=()
+WORKERS_STOPPED=false
+CARD_HELPER_STOPPED=false
+
+restart_record() {
+  printf '%s/%s\n' "$CONFIG_DIR" "$RESTART_RECORD_NAME"
+}
+
+refuse_unusable_restart_record() {
+  local record
+  record="$(restart_record)"
+  if [[ -L "$record" || (-e "$record" && ! -f "$record") ]]; then
+    echo "cannot record which boards to start again: the installer needs a regular file at this path; move or rename what is there, then rerun the installer: $record" >&2
+    exit 2
   fi
+}
+
+restart_workflows_contain() {
+  local workflow
+  for workflow in ${RESTART_WORKFLOWS[@]+"${RESTART_WORKFLOWS[@]}"}; do
+    [[ "$workflow" == "$1" ]] && return 0
+  done
+  return 1
+}
+
+# Prints the selected workflow a PID record belongs to. The state name starts with the file name of
+# the resolved workflow, and the start record next to it names the exact one. Versions before that
+# record leave only the live command line to tell equal file names apart. Returns 2 when several
+# workflows share the name and nothing decides. ManagedProcessStore writes the start record: the
+# workflow path, which newer versions follow with a NUL character and the env file path (ADR 0154).
+workflow_for_pid_file() {
+  local pid_file="$1" name workflow resolved recorded="" pid
+  local -a matches=()
+  name="${pid_file##*/}"
+  [[ "$name" =~ ^(.+)\.[0-9a-f]{12}\.pid$ ]] || return 1
+  name="${BASH_REMATCH[1]}"
+  if [[ -f "${pid_file%.pid}.workflow" ]]; then
+    # Without a NUL character, read stores the whole file and reports its end as a failure.
+    IFS= read -r -d '' recorded <"${pid_file%.pid}.workflow" || true
+    recorded="${recorded%$'\n'}"
+  fi
+  for workflow in ${SELECTED_WORKFLOW_PATHS[@]+"${SELECTED_WORKFLOW_PATHS[@]}"}; do
+    resolved="$(canonicalize_existing_or_future_path "$workflow")"
+    [[ "${resolved##*/}" == "$name" ]] || continue
+    if [[ -z "$recorded" ]]; then
+      matches+=("$workflow")
+    elif [[ "$resolved" == "$(canonicalize_existing_or_future_path "$recorded")" || "$workflow" -ef "$recorded" ]]; then
+      printf '%s\n' "$workflow"
+      return 0
+    fi
+  done
+  if [[ "${#matches[@]}" -gt 1 ]]; then
+    pid="$(tr -d '[:space:]' <"$pid_file" 2>/dev/null || true)"
+    for workflow in "${matches[@]}"; do
+      if is_live_managed_pid "$pid" && pid_has_last_argument "$pid" "$(java_path_spelling "$workflow")"; then
+        printf '%s\n' "$workflow"
+        return 0
+      fi
+    done
+    return 2
+  fi
+  [[ "${#matches[@]}" -eq 1 ]] || return 1
+  printf '%s\n' "${matches[0]}"
+}
+
+read_restart_record() {
+  local workflow
+  RESTART_WORKFLOWS=()
+  [[ -f "$(restart_record)" ]] || return 0
+  while IFS= read -r workflow || [[ -n "$workflow" ]]; do
+    if selected_workflows_contain "$workflow" && ! restart_workflows_contain "$workflow"; then
+      RESTART_WORKFLOWS+=("$workflow")
+    fi
+  done <"$(restart_record)"
+}
+
+# Collects the connected workflows that have a PID record or that an interrupted update still owes a
+# restart. A worker someone stopped has neither, because stop removes both.
+collect_restart_workflows() {
+  local state_root pid_file workflow status
+  RESTART_WORKFLOWS=()
+  STOPPED_WORKFLOWS=()
+  UPDATE_PID_FILES=()
+  UNCLEAR_PID_FILES=()
+  RESTART_WORKFLOWS_KNOWN=true
+  if ! load_selected_workflow_paths; then
+    RESTART_WORKFLOWS_KNOWN=false
+    return 0
+  fi
+  read_restart_record
+  for state_root in ${MANAGED_STATE_ROOTS[@]+"${MANAGED_STATE_ROOTS[@]}"}; do
+    while IFS= read -r -d '' pid_file; do
+      status=0
+      workflow="$(workflow_for_pid_file "$pid_file")" || status=$?
+      [[ "$status" -eq 1 ]] || UPDATE_PID_FILES+=("$pid_file")
+      if [[ "$status" -eq 2 ]]; then
+        UNCLEAR_PID_FILES+=("$pid_file")
+      elif [[ "$status" -eq 0 ]]; then
+        STOPPED_WORKFLOWS+=("$workflow")
+        restart_workflows_contain "$workflow" || RESTART_WORKFLOWS+=("$workflow")
+      fi
+    done < <(managed_pid_files "$state_root")
+  done
+}
+
+selected_workflows_contain() {
+  local workflow
+  for workflow in ${SELECTED_WORKFLOW_PATHS[@]+"${SELECTED_WORKFLOW_PATHS[@]}"}; do
+    [[ "$workflow" == "$1" ]] && return 0
+  done
+  return 1
+}
+
+# Succeeds when a connected board was stopped before the update, so start --all would start it.
+some_workers_stay_stopped() {
+  local workflow
+  [[ "$RESTART_WORKFLOWS_KNOWN" == true && "${#RESTART_WORKFLOWS[@]}" -gt 0 ]] || return 1
+  for workflow in ${BOARDS_BEFORE_UPDATE[@]+"${BOARDS_BEFORE_UPDATE[@]}"}; do
+    restart_workflows_contain "$workflow" || return 0
+  done
+  return 1
+}
+
+# Prints the recorded workflows that this run does not manage. Several manifests can share a config
+# directory, and an interrupted update of another one still owes its boards a restart. Boards of the
+# selected manifest that guided setup disconnected during this run are not among them.
+restart_entries_of_other_manifests() {
+  local entry board
+  [[ -f "$(restart_record)" ]] || return 0
+  while IFS= read -r entry || [[ -n "$entry" ]]; do
+    [[ -n "$entry" ]] || continue
+    ! selected_workflows_contain "$entry" || continue
+    for board in ${BOARDS_BEFORE_UPDATE[@]+"${BOARDS_BEFORE_UPDATE[@]}"}; do
+      [[ "$board" != "$entry" ]] || continue 2
+    done
+    printf '%s\n' "$entry"
+  done <"$(restart_record)"
+}
+
+# Replaces the record only with a complete one. Callers can run it where errexit is off, so every step
+# reports its own failure.
+write_restart_record() {
+  local record temporary others
+  record="$(restart_record)"
+  others="$(restart_entries_of_other_manifests)" || return 1
+  if [[ "${#RESTART_WORKFLOWS[@]}" -eq 0 && -z "$others" ]]; then
+    rm -f "$record"
+    return
+  fi
+  temporary="$(mktemp "$CONFIG_DIR/.$RESTART_RECORD_NAME.XXXXXX")" || return 1
+  if ! {
+    { [[ "${#RESTART_WORKFLOWS[@]}" -eq 0 ]] || printf '%s\n' "${RESTART_WORKFLOWS[@]}"; } &&
+      { [[ -z "$others" ]] || printf '%s\n' "$others"; }
+  } >"$temporary" || ! mv -f "$temporary" "$record"; then
+    rm -f "$temporary"
+    echo "cannot update the list of boards to start again, so it stays as it was; check the free disk space and the permissions, then rerun the installer: $record" >&2
+    return 1
+  fi
+}
+
+# Call it once everything that this update stopped runs again.
+forget_restart_record() {
+  WORKERS_STOPPED=false
+  CARD_HELPER_STOPPED=false
+  RESTART_WORKFLOWS=()
+  # When the manifest cannot be read here, the command has removed each board that it started.
+  ! load_selected_workflow_paths || write_restart_record
+}
+
+# Status 3 means that the workers run and only the card helper failed, so it needs no error line here.
+run_start() {
+  local status=0
+  "$BIN_DIR/symphony-trello" start "$@" || status=$?
+  if [[ "$status" -ne 0 && "$status" -ne "$CARD_HELPER_NOT_STARTED" ]]; then
+    printf 'Command failed with exit code %s: %s\n' "$status" "$BIN_DIR/symphony-trello start $*" >&2
+  fi
+  return "$status"
+}
+
+# Starts exactly the given workflows and takes each started one out of the record. One worker that
+# fails does not keep the others stopped. Every start also tries the card helper, so the last one
+# decides whether to return status 3.
+start_workers() {
+  local workflow other status helper_status=0 failed=false
+  local -a remaining=()
+  # A failed start can already have moved its board to a managed copy of the workflow and recorded that
+  # path. The record keeps the new entry, because the boards are read here, before the starts.
+  load_selected_workflow_paths || return 1
+  for workflow in "$@"; do
+    status=0
+    # Guided setup can disconnect a board after the workers stopped.
+    if selected_workflows_contain "$workflow"; then
+      run_start --workflow "$workflow" || status=$?
+      if [[ "$status" -ne 0 && "$status" -ne "$CARD_HELPER_NOT_STARTED" ]]; then
+        failed=true
+        continue
+      fi
+      helper_status="$status"
+    fi
+    remaining=()
+    for other in ${RESTART_WORKFLOWS[@]+"${RESTART_WORKFLOWS[@]}"}; do
+      [[ "$other" == "$workflow" ]] || remaining+=("$other")
+    done
+    RESTART_WORKFLOWS=(${remaining[@]+"${remaining[@]}"})
+  done
+  write_restart_record || failed=true
+  [[ "$failed" == false ]] || return 1
+  return "$helper_status"
+}
+
+print_what_is_stopped() {
+  local workflow
+  read_restart_record
+  if [[ "${#RESTART_WORKFLOWS[@]}" -gt 0 ]]; then
+    echo "An update stopped managed workers and did not confirm that they run again."
+    echo "Rerunning the installer starts them again. To start them yourself, run:"
+    for workflow in "${RESTART_WORKFLOWS[@]}"; do
+      echo "  $INSTALLED_COMMAND start --workflow $(shell_literal "$workflow")"
+    done
+  elif [[ "$WORKERS_STOPPED" == true ]]; then
+    echo "This update stopped managed workers and did not confirm that they run again."
+    echo "Check them with: $INSTALLED_COMMAND status"
+  fi
+  if [[ "$CARD_HELPER_STOPPED" == true ]] ||
+    { [[ "${#RESTART_WORKFLOWS[@]}" -gt 0 && -d "$STATE_HOME/card-helper" ]] && ! has_live_card_helper_pid && launcher_knows_card_helper; }; then
+    echo "The card helper is stopped, so symphony-trello card commands are unavailable. To start it, run:"
+    echo "  $INSTALLED_COMMAND card-helper start --all"
+  fi
+}
+
+# Brings back what this run stopped. Boards that an earlier update left stopped wait for a complete
+# update, because the installed app can be a new version whose workflow migration failed.
+start_previous_version() {
+  local status=0
+  start_workers ${STOPPED_WORKFLOWS[@]+"${STOPPED_WORKFLOWS[@]}"} || status=$?
+  if [[ "${#STOPPED_WORKFLOWS[@]}" -gt 0 && ("$status" -eq 0 || "$status" -eq "$CARD_HELPER_NOT_STARTED") ]]; then
+    WORKERS_STOPPED=false
+    echo "The previous version is still installed, and its workers were started again."
+  fi
+  if [[ "$CARD_HELPER_STOPPED" == true ]] && restart_card_helpers; then
+    echo "The card helper of the previous version was started again."
+  fi
+}
+
+# Runs when the installer exits. After an error between the stop and the replacement, the previous
+# app still works, so what this run stopped starts again at once.
+finish_interrupted_update() {
+  local restored=true
+  [[ "$DRY_RUN" == false && "$OTHER_INSTALLER_RUNS" == false ]] || return 0
+  if [[ "$1" -eq "$CARD_HELPER_NOT_STARTED" && "$PHASE_TITLE" == "$WORKER_PHASE_TITLE" ]]; then
+    # The workers run, and the message above names the command for the card helper.
+    forget_restart_record || true
+    return 0
+  fi
+  restore_previous_app || restored=false
+  if [[ "$restored" == true && "$APP_REPLACED" == false && ("$WORKERS_STOPPED" == true || "$CARD_HELPER_STOPPED" == true) ]]; then
+    start_previous_version >&2
+  fi
+  print_what_is_stopped >&2
 }
 
 user_systemd_available() {
@@ -2571,7 +3148,8 @@ RemainAfterExit=yes
 Environment=$path_unit
 EnvironmentFile=-$environment_file_unit
 ExecStart=$command_unit start --all
-ExecStop=$command_unit stop
+# Only a stop that someone asks for by hand may drop a board from an unfinished update.
+ExecStop=/usr/bin/env SYMPHONY_TRELLO_INSTALLER_UPDATE=stop $command_unit stop
 Restart=on-failure
 RestartSec=10s
 # start exits with 3 when only the card helper failed; a failed unit would kill the running workers.
@@ -2582,17 +3160,19 @@ WantedBy=default.target
 EOF
 }
 
+# Without an argument the service also starts every connected board now.
 enable_user_systemd_service() {
+  local start_now="${1:-true}"
   write_autostart_environment_file
   write_user_systemd_service
   if [[ "$DRY_RUN" == true ]]; then
     print_status WOULD " enable user systemd service: $SYSTEMD_SERVICE_NAME"
-    print_status WOULD " start managed workers through user systemd"
+    [[ "$start_now" == false ]] || print_status WOULD " start managed workers through user systemd"
     return 0
   fi
   if systemctl --user daemon-reload >/dev/null 2>&1 &&
     systemctl --user enable "$SYSTEMD_SERVICE_NAME" >/dev/null 2>&1 &&
-    systemctl --user restart "$SYSTEMD_SERVICE_NAME" >/dev/null 2>&1; then
+    { [[ "$start_now" == false ]] || systemctl --user restart "$SYSTEMD_SERVICE_NAME" >/dev/null 2>&1; }; then
     print_status OK "  User systemd service enabled: $SYSTEMD_SERVICE_NAME"
     if need loginctl && [[ -n "${USER:-}" ]]; then
       if loginctl enable-linger "$USER" >/dev/null 2>&1; then
@@ -2648,53 +3228,79 @@ $(xml_autostart_environment_entries)
 EOF
 }
 
+# Sets the LaunchAgent up for the next login, when launchd loads this directory. It does not load the
+# agent now: launchctl returns before the workers have started, so their result would stay unknown.
 enable_launch_agent() {
   write_launch_agent
   if [[ "$DRY_RUN" == true ]]; then
     print_status WOULD " enable macOS LaunchAgent: $LAUNCH_AGENT_LABEL"
-    print_status WOULD " start managed workers through launchd"
     return 0
   fi
-  if need launchctl; then
-    launchctl bootout "gui/$(id -u)" "$LAUNCH_AGENT_PATH" >/dev/null 2>&1 || true
-    if launchctl bootstrap "gui/$(id -u)" "$LAUNCH_AGENT_PATH" >/dev/null 2>&1 &&
-      launchctl enable "gui/$(id -u)/$LAUNCH_AGENT_LABEL" >/dev/null 2>&1; then
-      print_status OK "  macOS LaunchAgent enabled: $LAUNCH_AGENT_LABEL"
-      return 0
-    fi
+  if need launchctl && launchctl enable "gui/$(id -u)/$LAUNCH_AGENT_LABEL" >/dev/null 2>&1; then
+    print_status OK "  macOS LaunchAgent enabled: $LAUNCH_AGENT_LABEL"
+    return 0
   fi
-  print_status NOTE "  Could not enable the macOS LaunchAgent. Falling back to direct start."
+  print_status NOTE "  Could not enable the macOS LaunchAgent."
   return 1
 }
 
 start_managed_workers() {
-  if user_systemd_available && enable_user_systemd_service; then
+  local status=0 only_recorded=false autostart=false workflow
+  if [[ "$NO_ONBOARD" == true && "$RESTART_WORKFLOWS_KNOWN" == true && "${#RESTART_WORKFLOWS[@]}" -eq 0 ]]; then
+    print_status SKIP "  Managed workers: all of them were stopped before the update"
     return
   fi
-  if [[ "$OS_NAME" == "Darwin" ]] && enable_launch_agent; then
-    return
+  if some_workers_stay_stopped; then
+    # The autostart services run start --all, which would also start boards that were stopped before
+    # the update. Set them up for the next login and start only the recorded boards now.
+    only_recorded=true
+    if user_systemd_available; then
+      enable_user_systemd_service false || true
+    elif [[ "$OS_NAME" == "Darwin" ]]; then
+      enable_launch_agent || true
+    fi
+    if [[ "$DRY_RUN" == true ]]; then
+      for workflow in "${RESTART_WORKFLOWS[@]}"; do
+        print_status WOULD " run: $BIN_DIR/symphony-trello start --workflow $workflow"
+      done
+      return
+    fi
+    start_workers "${RESTART_WORKFLOWS[@]}" || status=$?
+  else
+    if user_systemd_available && enable_user_systemd_service; then
+      return
+    fi
+    if [[ "$OS_NAME" == "Darwin" ]] && enable_launch_agent; then
+      autostart=true
+    fi
+    if [[ "$OS_NAME" == "Linux" ]] && need systemctl; then
+      print_status NOTE "  User systemd is unavailable in this session. On headless Linux hosts, enable lingering and make sure the user systemd manager is available."
+    fi
+    if [[ "$DRY_RUN" == true ]]; then
+      if [[ "$autostart" == true ]]; then
+        print_status WOULD " start managed workers with: $BIN_DIR/symphony-trello start --all"
+      else
+        print_status WOULD " skip autostart and start managed workers with: $BIN_DIR/symphony-trello start --all"
+      fi
+      return
+    fi
+    if [[ "$autostart" == false ]]; then
+      print_status NOTE "  Autostart service was not configured. After reboot or login, run: $INSTALLED_COMMAND start --all"
+    fi
+    run_start --all || status=$?
   fi
-  if [[ "$OS_NAME" == "Linux" ]] && need systemctl; then
-    print_status NOTE "  User systemd is unavailable in this session. On headless Linux hosts, enable lingering and make sure the user systemd manager is available."
-  fi
-  if [[ "$DRY_RUN" == true ]]; then
-    print_status WOULD " skip autostart and start managed workers with: $BIN_DIR/symphony-trello start --all"
-    return
-  fi
-  print_status NOTE "  Autostart service was not configured. After reboot or login, run: $INSTALLED_COMMAND start --all"
-  local status=0
-  "$BIN_DIR/symphony-trello" start --all || status=$?
-  if [[ "$status" -ne 0 && "$status" -ne "$CARD_HELPER_NOT_STARTED" ]]; then
-    printf 'Command failed with exit code %s: %s\n' "$status" "$BIN_DIR/symphony-trello start --all" >&2
-    return "$status"
-  fi
+  [[ "$status" -eq 0 || "$status" -eq "$CARD_HELPER_NOT_STARTED" ]] || return "$status"
   print_status OK "  Managed workers started"
+  if [[ "$only_recorded" == true ]]; then
+    print_status NOTE "  Boards that were stopped before the update stay stopped."
+  fi
   # A pending second helper restart decides the result, so do not stop before it.
   [[ "$CARD_HELPER_RESTART_FAILED" == true ]] || return "$status"
 }
 
 restart_card_helpers() {
-  run "$BIN_DIR/symphony-trello" card-helper start --all --config-dir "$CONFIG_DIR" --state-home "$STATE_HOME"
+  run "$BIN_DIR/symphony-trello" card-helper start --all --config-dir "$CONFIG_DIR" --state-home "$STATE_HOME" || return
+  CARD_HELPER_STOPPED=false
 }
 
 # Repeats a restart that failed before the workers were started, because start --all can have started
@@ -3449,10 +4055,12 @@ validate_app_path_option_values
 validate_bin_dir_option_value
 SYMPHONY_HOME="$(absolutize_path "$SYMPHONY_HOME")"
 APP_DIR="$(absolutize_path "$APP_DIR")"
+while [[ "$APP_DIR" == ?*/ || "$APP_DIR" == ?*/. ]]; do APP_DIR="${APP_DIR%/*}"; done
 CONFIG_DIR="$(absolutize_path "$CONFIG_DIR")"
 WORKSPACE_ROOT="$(absolutize_path "$WORKSPACE_ROOT")"
 STATE_HOME="$(absolutize_path "$STATE_HOME")"
 BIN_DIR="$(absolutize_path "$BIN_DIR")"
+CONNECTED_BOARDS_PATH="$(absolutize_path "${SYMPHONY_TRELLO_MANIFEST:-$CONFIG_DIR/connected-boards.json}")"
 CACHE_DIR="$(absolutize_path "$CACHE_DIR")"
 CODEX_NPM_PREFIX="$(absolutize_path "$CODEX_NPM_PREFIX")"
 CODEX_SKILL_DIR="$(absolutize_path "$CODEX_SKILL_DIR")"
@@ -3464,8 +4072,9 @@ CONFIG_INSTALL_CONTEXT_FILE="$CONFIG_DIR/install-context.properties"
 activate_managed_codex_path
 activate_brew_openjdk
 
+resolve_app_swap_paths
 UPDATING_EXISTING_APP=false
-if [[ -d "$APP_DIR" ]]; then
+if app_or_interrupted_app_exists; then
   UPDATING_EXISTING_APP=true
 fi
 MANAGED_STATE_ROOTS=()
@@ -3499,6 +4108,8 @@ if [[ "${#MANAGED_STATE_ROOTS[@]}" -gt 0 && -x "$BIN_DIR/symphony-trello" ]]; th
   RESTART_MANAGED_WORKERS=true
   refuse_foreign_legacy_workers "${MANAGED_STATE_ROOTS[@]}"
 fi
+collect_restart_workflows
+BOARDS_BEFORE_UPDATE=(${SELECTED_WORKFLOW_PATHS[@]+"${SELECTED_WORKFLOW_PATHS[@]}"})
 if [[ "$UPDATING_EXISTING_APP" == true ]]; then
   PLAN_TITLE="Update plan"
   APP_PHASE_TITLE="Updating Symphony"
@@ -3507,7 +4118,7 @@ else
   APP_PHASE_TITLE="Installing Symphony"
 fi
 WORKER_PHASE_TITLE="Starting managed workers"
-if [[ "$RESTART_MANAGED_WORKERS" == true ]]; then
+if [[ "$RESTART_MANAGED_WORKERS" == true || "${#RESTART_WORKFLOWS[@]}" -gt 0 ]]; then
   WORKER_PHASE_TITLE="Restarting managed workers"
 fi
 PREREQUISITES_PHASE_TITLE="Checking prerequisites"
@@ -3517,7 +4128,7 @@ WORKER_PHASE_PLANNED=false
 if [[ "$NO_ONBOARD" == false ]]; then
   SETUP_PHASE_PLANNED=true
   WORKER_PHASE_PLANNED=true
-elif [[ "$RESTART_MANAGED_WORKERS" == true && "${#SELECTED_WORKFLOW_PATHS[@]}" -gt 0 ]]; then
+elif [[ "${#RESTART_WORKFLOWS[@]}" -gt 0 || ("$RESTART_MANAGED_WORKERS" == true && "$RESTART_WORKFLOWS_KNOWN" == false) ]]; then
   WORKER_PHASE_PLANNED=true
 fi
 PLANNED_PHASES=("$PREREQUISITES_PHASE_TITLE" "$APP_PHASE_TITLE")
@@ -3531,7 +4142,13 @@ INSTALLED_COMMAND="$(installed_command_display)"
 PREREQUISITES_RECOVERY="Follow the prerequisite steps above, then rerun the installer."
 APP_RECOVERY="Fix the problem above, then rerun the installer."
 SETUP_RECOVERY="Fix the problem above, then rerun the installer or run: $INSTALLED_COMMAND setup-local"
-WORKERS_RECOVERY="Fix the problem above, then run: $INSTALLED_COMMAND start --all"
+workers_recovery() {
+  if some_workers_stay_stopped; then
+    printf '%s\n' "Fix the problem above, then rerun the installer."
+  else
+    printf '%s\n' "Fix the problem above, then run: $INSTALLED_COMMAND start --all"
+  fi
+}
 
 print_heading "Symphony for Trello installer"
 echo "Detected $(platform_name)"
@@ -3578,9 +4195,6 @@ if [[ "$DRY_RUN" == true ]]; then
   fi
   prepare_microos_var_root
   begin_phase "$APP_PHASE_TITLE" "$APP_RECOVERY"
-  if [[ "$RESTART_MANAGED_WORKERS" == true ]]; then
-    print_status WOULD " stop managed workers before the update"
-  fi
   if [[ "$INSTALL_SOURCE" == "source-checkout" ]]; then
     print_status WOULD " clone or update: $APP_DIR"
     print_status WOULD " build packaged Quarkus app with Maven wrapper"
@@ -3594,6 +4208,9 @@ if [[ "$DRY_RUN" == true ]]; then
       print_status WOULD " skip release signature check: $(release_signature_skip_reason "$signature_check_mode")"
     fi
     print_status WOULD " unpack release archive into: $APP_DIR"
+  fi
+  if [[ "$RESTART_MANAGED_WORKERS" == true ]]; then
+    print_status WOULD " stop managed workers once the new app is ready"
   fi
   print_status WOULD " install command: $BIN_DIR/symphony-trello"
   if codex_skill_owned_by_user; then
@@ -3611,7 +4228,7 @@ if [[ "$DRY_RUN" == true ]]; then
     print_status WOULD " run guided setup: $BIN_DIR/symphony-trello setup-local"
   fi
   if [[ "$WORKER_PHASE_PLANNED" == true ]]; then
-    begin_phase "$WORKER_PHASE_TITLE" "$WORKERS_RECOVERY"
+    begin_phase "$WORKER_PHASE_TITLE" "$(workers_recovery)"
     start_managed_workers
   fi
   exit 0
@@ -3652,6 +4269,13 @@ if [[ "$NO_ONBOARD" == false ]] && ! codex login status >/dev/null 2>&1; then
 fi
 
 begin_phase "$APP_PHASE_TITLE" "$APP_RECOVERY"
+lock_app_update
+if [[ "$UPDATING_EXISTING_APP" != "$(app_or_interrupted_app_exists && echo true || echo false)" ]]; then
+  echo "The installed app changed after the plan above. Rerun the installer." >&2
+  exit 2
+fi
+refuse_unusable_restart_record
+finish_interrupted_replacement
 PREVIOUS_APP_VERSION=""
 if [[ "$UPDATING_EXISTING_APP" == true ]]; then
   PREVIOUS_APP_VERSION="$(command_app_version || true)"
@@ -3661,7 +4285,15 @@ if [[ "$INSTALL_SOURCE" == "source-checkout" ]]; then
   prepare_source_checkout
 fi
 reject_major_downgrade
-# Prompts and downloads give another configuration time to start a worker in a previously empty root.
+# Workers keep running until the replacement is complete, so a failed download or build stops nothing.
+if [[ "$INSTALL_SOURCE" == "source-checkout" ]]; then
+  stage_source_checkout
+else
+  stage_release_archive
+fi
+refuse_unexpected_live_app
+refuse_mount_in_live_app
+# Prompts, downloads, and builds give another configuration time to start a worker in a previously empty root.
 refresh_managed_state_roots
 if [[ "${#MANAGED_STATE_ROOTS[@]}" -gt 0 ]]; then
   refuse_foreign_legacy_workers "${MANAGED_STATE_ROOTS[@]}"
@@ -3670,16 +4302,33 @@ if [[ "${#MANAGED_STATE_ROOTS[@]}" -gt 0 ]]; then
     exit 2
   fi
 fi
+collect_restart_workflows
+for unclear_pid_file in ${UNCLEAR_PID_FILES[@]+"${UNCLEAR_PID_FILES[@]}"}; do
+  print_status NOTE "  Several connected boards use the workflow file name of this worker record, so the update cannot restart it. Start its board yourself: $unclear_pid_file"
+done
+if [[ "${#RESTART_WORKFLOWS[@]}" -gt 0 ]]; then
+  if [[ "$WORKER_PHASE_PLANNED" == false ]]; then
+    echo "Managed workers appeared after the update plan. Rerun the installer to include them." >&2
+    exit 2
+  fi
+  write_restart_record
+fi
+# A failure from here on has to start the workers again, even one that comes before their stop.
+WORKERS_STOPPED="$RESTART_MANAGED_WORKERS"
+# The registrations in this directory also make a rerun start the helpers that a killed update stopped.
 RESTART_CARD_HELPER=false
 if [[ -d "$STATE_HOME/card-helper" ]]; then
-  if [[ -x "$BIN_DIR/symphony-trello" ]]; then
+  RESTART_CARD_HELPER=true
+  if launcher_knows_card_helper; then
+    if has_live_card_helper_pid; then
+      CARD_HELPER_STOPPED=true
+    fi
     run "$BIN_DIR/symphony-trello" card-helper stop --all --config-dir "$CONFIG_DIR" --state-home "$STATE_HOME"
   elif has_live_card_helper_pid; then
-    echo "cannot stop card helper: launcher is missing and a recorded helper PID is still running." >&2
+    echo "cannot stop card helper: launcher is missing or too old, and a recorded helper PID is still running." >&2
     echo "Restore the launcher or verify and stop the recorded helper, then rerun the installer." >&2
     exit 2
   fi
-  RESTART_CARD_HELPER=true
 fi
 if [[ "$RESTART_MANAGED_WORKERS" == true ]]; then
   # Temporary state-root migration tracked by https://github.com/martin-francois/symphony-trello/issues/678.
@@ -3700,15 +4349,8 @@ elif [[ "$UPDATING_EXISTING_APP" == true && "${#MANAGED_STATE_ROOTS[@]}" -gt 0 ]
   fi
   print_status OK "  Removed stale managed worker pid files"
 fi
-if [[ "$INSTALL_SOURCE" == "source-checkout" ]]; then
-  install_or_update_checkout
-  print_status OK "  Source checked out"
-  (cd "$APP_DIR" && run "$APP_DIR/mvnw" -q -f "$APP_DIR/pom.xml" -DskipTests clean package)
-  print_status OK "  App built with Maven wrapper"
-else
-  install_release_archive
-  print_status OK "  Release verified and unpacked"
-fi
+replace_app
+print_status OK "  App installed"
 run mkdir -p "$BIN_DIR" "$CONFIG_DIR" "$WORKSPACE_ROOT" "$STATE_HOME"
 if [[ "$DRY_RUN" == false ]]; then
   APP_DIR_LITERAL="$(shell_literal "$APP_DIR")"
@@ -3719,7 +4361,7 @@ if [[ "$DRY_RUN" == false ]]; then
   BREW_OPENJDK_BIN_LITERAL="$(shell_literal "$BREW_OPENJDK_BIN")"
   CODEX_NPM_BIN_DIR_LITERAL="$(shell_literal "$CODEX_NPM_PREFIX/bin")"
   BIN_DIR_LITERAL="$(shell_literal "$BIN_DIR")"
-  printf 'symphony-trello installer-managed app directory\n' >"$APP_DIR/.symphony-trello-install"
+  mark_installer_owned "$APP_DIR"
   cat >"$BIN_DIR/symphony-trello" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -3769,6 +4411,9 @@ install_codex_skill
 write_install_context
 apply_telemetry_environment_preference
 check_generated_workflows
+if [[ "$RESTART_CARD_HELPER" == true ]] && ! launcher_knows_card_helper; then
+  RESTART_CARD_HELPER=false
+fi
 if [[ "$RESTART_CARD_HELPER" == true && "$WORKER_PHASE_PLANNED" == true ]]; then
   # A failed helper must not keep the workers stopped.
   if ! restart_card_helpers; then
@@ -3786,18 +4431,20 @@ if [[ "$SETUP_PHASE_PLANNED" == true ]]; then
   begin_phase "$SETUP_PHASE_TITLE" "$SETUP_RECOVERY"
   run_setup_local_with_deferred_completion
   print_status OK "  Setup complete"
-  begin_phase "$WORKER_PHASE_TITLE" "$WORKERS_RECOVERY"
+  begin_phase "$WORKER_PHASE_TITLE" "$(workers_recovery)"
   start_managed_workers_without_installer_completion
   retry_failed_card_helper_restart
+  forget_restart_record
   print_installer_completion
   offer_installer_tutorial
   exit 0
 fi
 if [[ "$WORKER_PHASE_PLANNED" == true ]]; then
-  begin_phase "$WORKER_PHASE_TITLE" "$WORKERS_RECOVERY"
+  begin_phase "$WORKER_PHASE_TITLE" "$(workers_recovery)"
   start_managed_workers_without_installer_completion
   retry_failed_card_helper_restart
 fi
+forget_restart_record
 echo
 if [[ "$UPDATING_EXISTING_APP" == true ]]; then
   print_heading "Symphony for Trello updated."
@@ -3806,7 +4453,7 @@ else
 fi
 if [[ "$WORKER_PHASE_PLANNED" == true ]]; then
   echo "Next step: check the managed workers with: $INSTALLED_COMMAND status"
-elif [[ "$RESTART_MANAGED_WORKERS" == false && -f "$CONFIG_DIR/$CONNECTED_BOARDS_FILE_NAME" ]]; then
+elif [[ "$RESTART_MANAGED_WORKERS" == false && -f "$CONNECTED_BOARDS_PATH" ]]; then
   echo "Next step: start the connected boards with: $INSTALLED_COMMAND start --all"
 else
   echo "Next step: connect a Trello board with: $INSTALLED_COMMAND setup-local"
