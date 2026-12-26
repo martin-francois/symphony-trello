@@ -6,6 +6,7 @@ consulted:
   - "[GitHub issue #25](https://github.com/martin-francois/symphony-trello/issues/25)"
   - "[GitHub issue #73](https://github.com/martin-francois/symphony-trello/issues/73)"
   - "[GitHub issue #454](https://github.com/martin-francois/symphony-trello/issues/454)"
+  - "[GitHub issue #857](https://github.com/martin-francois/symphony-trello/issues/857)"
   - "[ADR 0003](0003-scoped-trello-handoff-tools.md)"
   - "[ADR 0015](0015-blocked-trello-handoff-list.md)"
   - "[SPEC.md](../../SPEC.md)"
@@ -54,6 +55,11 @@ For the relationship record, these options were considered:
 * Trello Custom Fields.
 * Relationship labels as the source of truth.
 * The attachment between the two cards, with a special attachment name.
+
+To find an archived follow-up, these options were considered:
+
+* Look up the cards that the source card's attachments link to.
+* Read the archived cards of the board.
 
 ## Decision Outcome
 
@@ -136,6 +142,21 @@ relationship from the attachment. A source card can have at most
 `max_cards_per_source_card` unfinished follow-ups (default 3), and the process creates at most
 `max_cards_per_hour` (default 10). One process lock serializes the duplicate check and the create.
 
+An archived follow-up is not in the open-card read. Before creating a card, the tool therefore looks up
+the cards that the source card's URL attachments link to and that are not open. Creation already puts
+that link on the source card, so the link also finds follow-ups from earlier versions. An archived card
+with the same title is returned as `follow_up_card_archived`. The tool writes nothing in that case,
+because archiving is a person's decision. For the same reason it reports the card even when the call
+asks for another relationship.
+
+The lookup reads at most 10 cards per call, not counting the client's usual retries
+(`TrelloFollowUpCardTool.MAX_ARCHIVED_CARD_LOOKUPS`), a tenth of the 100 requests that Trello allows
+one token in 10 seconds. Links with the attachment name Symphony gives this title go first, so the
+limit matters only when a person renamed that link and the source card links to more than 10 other
+cards that are not open. A source card without such links costs no extra request. A linked card that is
+deleted, on another board, or not readable with the token is ignored. Any other failed lookup stops
+the call, because a create could then repeat an archived card.
+
 ### Consequences
 
 * Good, because the current card keeps its scope and the follow-up has its own card, label, and
@@ -149,9 +170,11 @@ relationship from the attachment. A source card can have at most
 * Bad, because editing a footer removes its machine-readable relationship. A matching title and
   attachment still prevent a duplicate, but Symphony requires a person to review the relationship.
   Only exact footers count toward the per-source limit.
-* Bad, because duplicate detection reads open cards only. If a person archives a follow-up, the same
-  source card can create it again. [GitHub issue #857](https://github.com/martin-francois/symphony-trello/issues/857)
-  tracks closing this gap.
+* Good, because a follow-up that a person archived is not created again for the same source card and
+  title.
+* Bad, because an archived follow-up is found only through the link on the source card. If a person
+  removes that link, or the tool failed before adding it and the card was archived before the retry,
+  the tool can create the card again.
 * Bad, because the hourly limit resets when the process restarts.
 * Bad, because creating a card, labels, links, and checklists takes several Trello requests, so a
   failure can leave a partly linked card until the next call repairs it.
@@ -162,7 +185,8 @@ relationship from the attachment. A source card can have at most
   stateful `FakeTrelloBoard` and checks the resulting board: list, labels, both attachments, the
   reciprocal footer and managed workpad, preservation during agent and usage updates, prerequisite
   checklists, the blocked move, duplicate and retry handling after edited footers, the per-card
-  and hourly limits, two concurrent calls for the same title, and that disabled settings, bad
+  and hourly limits, archived follow-ups with their lookup limit and unreadable links, two
+  concurrent calls for the same title, and that disabled settings, bad
   destinations, and bad arguments make no write.
 * `ConfigResolverTest` checks the `trello_tools.follow_up_cards` defaults and rejected values.
 * `SPEC.md` Section 11.7 is the contract. Section 5.3.7 lists the config fields.
@@ -234,6 +258,25 @@ The attachment name, such as `Follow-up of: <title>`, would carry the relationsh
 * Good, because the attachment is already there.
 * Bad, because people attach card links for many reasons, and the issue requires that manually
   linked cards never get relationship meaning.
+
+### Look up the cards that the source card's attachments link to
+
+Read the source card's attachments, which the duplicate check needs anyway, and send one card request
+for each linked card that is not open, up to a limit.
+
+* Good, because most calls need no extra request, and the limit bounds the rest.
+* Good, because each response holds one card.
+* Bad, because it depends on the link that a person can remove.
+
+### Read the archived cards of the board
+
+Send one `boards/{id}/cards/closed` request with a limit and parse the footers of the result.
+
+* Good, because it is one request and does not depend on the link.
+* Bad, because it returns the descriptions of up to the whole limit of archived cards on every
+  creation, even when the source card has no archived follow-up.
+* Bad, because on a board with more archived cards than the limit, an older follow-up is missed, and
+  the tool cannot tell that this happened.
 
 ## More Information
 

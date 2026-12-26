@@ -69,6 +69,7 @@ public class TrelloClient implements TrackerClient {
     public static final int RECENT_COMMENT_ACTION_LIMIT = 20;
     public static final int WORKPAD_COMMENT_ACTION_LIMIT = 1000;
     private static final int BOARD_LABEL_LIMIT = 1000;
+    private static final String BOARD_CARD_FIELDS = "id,name,desc,shortLink,idList,idLabels";
 
     private final ObjectMapper json;
     private final Transport transport;
@@ -1014,16 +1015,42 @@ public class TrelloClient implements TrackerClient {
         return getList(
                         config,
                         "boards/" + encodeSegment(config.tracker().resolvedBoardId()) + "/cards/open",
-                        Map.of("fields", "id,name,desc,shortLink,idList,idLabels"))
+                        Map.of("fields", BOARD_CARD_FIELDS))
                 .stream()
-                .map(payload -> new BoardCard(
-                        requiredString(payload, "id", "trello_unknown_payload"),
-                        Strings.nullToEmpty(string(payload.get("shortLink"))),
-                        Strings.nullToEmpty(string(payload.get("name"))),
-                        Strings.nullToEmpty(string(payload.get("desc"))),
-                        string(payload.get("idList")),
-                        stringList(payload.get("idLabels"))))
+                .map(TrelloClient::boardCard)
                 .toList();
+    }
+
+    /// The archived card on the configured board that a card link names. Returns empty for an open
+    /// card, a card on another board, and a card that is deleted or that the token cannot read. Any
+    /// other failure is thrown, because the card may still exist.
+    public Optional<BoardCard> fetchArchivedBoardCard(EffectiveConfig config, String linkedCardId) {
+        Map<String, Object> payload;
+        try {
+            payload = getMap(
+                    config,
+                    "cards/" + encodeSegment(linkedCardId),
+                    Map.of("fields", BOARD_CARD_FIELDS + ",idBoard,closed"));
+        } catch (TrelloException e) {
+            if (isNotReadable(e)) {
+                return Optional.empty();
+            }
+            throw e;
+        }
+        boolean archivedOnBoard = bool(payload.get("closed"))
+                && Objects.equals(
+                        string(payload.get("idBoard")), config.tracker().resolvedBoardId());
+        return archivedOnBoard ? Optional.of(boardCard(payload)) : Optional.empty();
+    }
+
+    private static BoardCard boardCard(Map<String, Object> payload) {
+        return new BoardCard(
+                requiredString(payload, "id", "trello_unknown_payload"),
+                Strings.nullToEmpty(string(payload.get("shortLink"))),
+                Strings.nullToEmpty(string(payload.get("name"))),
+                Strings.nullToEmpty(string(payload.get("desc"))),
+                string(payload.get("idList")),
+                stringList(payload.get("idLabels")));
     }
 
     public List<BoardLabel> fetchBoardLabels(EffectiveConfig config) {
@@ -1069,10 +1096,12 @@ public class TrelloClient implements TrackerClient {
                 requiredString(created, "shortLink", "trello_unknown_payload"));
     }
 
-    public List<String> fetchAttachmentUrls(EffectiveConfig config, String cardId) {
-        return getList(config, "cards/" + encodeSegment(cardId) + "/attachments", Map.of("fields", "url")).stream()
-                .map(payload -> Strings.nullToEmpty(string(payload.get("url"))))
-                .filter(url -> !url.isBlank())
+    public List<LinkAttachment> fetchLinkAttachments(EffectiveConfig config, String cardId) {
+        return getList(config, "cards/" + encodeSegment(cardId) + "/attachments", Map.of("fields", "name,url")).stream()
+                .map(payload -> new LinkAttachment(
+                        Strings.nullToEmpty(string(payload.get("name"))),
+                        Strings.nullToEmpty(string(payload.get("url")))))
+                .filter(attachment -> !attachment.url().isBlank())
                 .toList();
     }
 
@@ -1536,6 +1565,13 @@ public class TrelloClient implements TrackerClient {
         return exception.statusCode() == Status.NOT_FOUND.getStatusCode();
     }
 
+    /// Trello answers 401 or 403 for one card that the token has no access to, not only for a bad token.
+    private static boolean isNotReadable(TrelloException exception) {
+        return isNotFound(exception)
+                || exception.statusCode() == Status.UNAUTHORIZED.getStatusCode()
+                || exception.statusCode() == Status.FORBIDDEN.getStatusCode();
+    }
+
     private static boolean isSuccessfulStatus(int statusCode) {
         return Family.SUCCESSFUL == Family.familyOf(statusCode);
     }
@@ -1846,6 +1882,13 @@ public class TrelloClient implements TrackerClient {
     }
 
     public record UrlAttachmentWrite(String attachmentId) {}
+
+    public record LinkAttachment(String name, String url) {
+        /// The ID or short link of the Trello card this attachment links to, or empty for another URL.
+        public Optional<String> linkedCardId() {
+            return TrelloCardReferenceParser.exactReference(url).map(TrelloCardReference::lookupId);
+        }
+    }
 
     public record BoardCard(
             String id,
