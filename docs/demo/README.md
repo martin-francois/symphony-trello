@@ -38,6 +38,10 @@ from the same file reads used to calculate the source state, so even an edit tha
 the render finishes cannot affect the artifact without affecting its recorded state. Container input
 and output stay in a system temporary directory until media validation passes; on SELinux hosts the
 script labels only that directory for the renderer, leaving the checkout's security labels unchanged.
+The container reads that snapshot through a read-only mount. HyperFrames also wants to record each
+render inside the project, so `scripts/readme-demo-docker/docker` gives the container an in-memory
+directory for that record. See
+[ADR 0173](../adr/0173-give-the-demo-renderer-an-in-memory-state-directory.md).
 It also compares the new MP4 with the committed one and reports whether the README attachment needs
 replacing. See [Updating the inline README video](#updating-the-inline-readme-video).
 

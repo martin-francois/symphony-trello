@@ -14,6 +14,7 @@ export const HYPERFRAMES_VERSION_PATH = "scripts/readme-demo-hyperframes.ts";
 // not make them stale, while any other change to that file does (ADR 0149).
 const RENDER_SCRIPT_PATHS = [
   ".gitattributes",
+  "scripts/readme-demo-docker/docker",
   HYPERFRAMES_VERSION_PATH,
   "scripts/readme-demo-manifest.ts",
   "scripts/readme-demo-process.ts",

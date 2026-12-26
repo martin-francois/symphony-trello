@@ -1,0 +1,40 @@
+#!/bin/bash
+# The `docker` that the HyperFrames CLI finds first on PATH (scripts/readme-demo-hyperframes.ts).
+#
+# HyperFrames mounts the project read-only at /project and, inside the container, records every
+# finished render in /project/.hyperframes. It has no option for either. This wrapper adds an
+# in-memory mount for that directory, so the record succeeds while every project input stays
+# read-only. The record disappears with the container. See
+# docs/adr/0173-give-the-demo-renderer-an-in-memory-state-directory.md.
+
+set -euo pipefail
+
+readonly project_mount=":/project:ro"
+readonly state_directory=".hyperframes"
+
+# Drop this directory from PATH, so `docker` below is the container engine's own command.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+engine_path=":$PATH:"
+engine_path="${engine_path//:"$here":/:}"
+engine_path="${engine_path#:}"
+export PATH="${engine_path%:}"
+
+if [[ "${1:-}" != run ]]; then
+  exec docker "$@"
+fi
+
+project=""
+for argument in "$@"; do
+  if [[ "$argument" == *"$project_mount" ]]; then
+    project="${argument%"$project_mount"}"
+  fi
+done
+if [[ -z "$project" ]]; then
+  echo "HyperFrames no longer mounts the project read-only at /project; update scripts/readme-demo-docker/docker" >&2
+  exit 1
+fi
+
+# The engine cannot create the mount point itself below a read-only mount.
+mkdir -p -- "$project/$state_directory"
+shift
+exec docker run --tmpfs "/project/$state_directory" "$@"
