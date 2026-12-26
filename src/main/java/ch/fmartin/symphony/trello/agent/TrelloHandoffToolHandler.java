@@ -738,6 +738,10 @@ public class TrelloHandoffToolHandler {
     }
 
     private ObjectNode recordFollowUpWorkpad(EffectiveConfig config, Card card, Map<String, String> payload) {
+        if (TrelloFollowUpCardTool.STATUS_ARCHIVED.equals(payload.get("status"))) {
+            // An archived follow-up is only reported, so an edited workpad entry must not hide that result.
+            return success(payload);
+        }
         return FollowUpRelationship.fromValue(payload.get("relationship"))
                 .map(relationship -> recordFollowUpWorkpad(config, card, payload, relationship))
                 .orElseGet(() -> success(payload));

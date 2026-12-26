@@ -3021,7 +3021,8 @@ Tool contract:
   starts with `_Written by Symphony` or `_Managed by Symphony`, MUST fail with a structured error
   before any Trello request.
 - The source card is the current worker session's card. All reads and writes MUST stay on the
-  configured board.
+  configured board, except that the archived-card lookup below MAY read a linked card to learn which
+  board it is on. It MUST ignore a card on another board.
 - The tool requires `trello_tools.allow_url_attachments` and `trello_tools.allow_comments`. The two prerequisite relationships also
   require `trello_tools.allow_checklists`. A disabled permission MUST fail before any Trello request.
 - The destination is the open list selected by `follow_up_cards.list_id` or, when unset,
@@ -3092,6 +3093,16 @@ Bounds and idempotency:
   reconstruct a footer, add a prerequisite, move either card, or infer a relationship from the link.
 - An existing follow-up with a different relationship MUST fail with a structured conflict error
   without changing either card.
+- When no open card is the existing follow-up, the tool MUST look for an archived one before it
+  creates a card. It looks up the cards that the source card's URL attachments link to and that are
+  not among the open cards. An archived card on the configured board whose name equals `title` after
+  `normalize_state_name` is the existing follow-up. The tool MUST return it with the status
+  `follow_up_card_archived` and MUST NOT write to Trello, whatever relationship the call asks for.
+- The archived-card lookup MUST look up at most 10 cards per call, not counting the client's usual
+  retries. It MUST look up links with the attachment name Symphony gives a follow-up with this title
+  first. A linked card that is deleted or
+  that the token cannot read does not count. Any other failed lookup MUST fail the call before any
+  write.
 - A new card MUST fail with a structured error when the source card already has
   `max_cards_per_source_card` unfinished follow-up cards, or when the process created
   `max_cards_per_hour` follow-up cards in the last hour. A follow-up is unfinished while it is in
@@ -3103,13 +3114,17 @@ Bounds and idempotency:
 
 Result and workflow use:
 
-- A successful result reports `status` (`follow_up_card_created` or `follow_up_card_exists`), the
-  follow-up card ID and URL, the destination list name, the relationship,
+- A successful result reports `status` (`follow_up_card_created`, `follow_up_card_exists`, or
+  `follow_up_card_archived`), the follow-up card ID and URL, the destination list name, the
+  relationship,
   `current_card_must_wait` and `current_card_moved_to`. A typed relationship also reports the
   follow-up title. A duplicate found only through its title and attachment reports `unknown` and a
-  note asking for manual review of its relationship.
+  note asking for manual review of its relationship. An archived follow-up reports the relationship
+  its footer records, or `unknown` without an exact footer for the source card,
+  `current_card_must_wait=false`, the name of its list, and a note that the card is archived.
 - Symphony MUST update the managed `Follow-ups` workpad section before reporting a typed follow-up
-  as successful. A retry repairs a failed workpad write without creating another card. Later agent
+  that is not archived as successful. A retry repairs a failed workpad write without creating
+  another card. Later agent
   workpad updates and Codex usage updates MUST preserve the section. The workpad tool MUST reject
   agent-supplied managed markers. Malformed sections, duplicate workpads, and an existing source
   entry whose relationship footer was edited require manual repair;
@@ -4507,7 +4522,8 @@ These checks are REQUIRED when the workflow expects the agent to perform Trello 
 - When the Section 11.7 follow-up card extension ships, the tool is withheld unless
   `trello_tools.follow_up_cards.enabled` is true, creates cards only in an allowed non-active list on
   the configured board, records relationships only through the exact metadata footer and Section
-  11.4 prerequisite checklists, and enforces its duplicate, per-card, and hourly bounds.
+  11.4 prerequisite checklists, enforces its duplicate, per-card, and hourly bounds, and reports an
+  archived follow-up with the same title without a write and within its lookup limit.
 - If the attribution footer extension is implemented, every Symphony-written comment family ends
   with exactly one canonical footer after creates, updates, retries, and echoed input; the footer
   never makes a comment editable or deletable by another family; and lookalike, malformed,
