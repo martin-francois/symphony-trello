@@ -66,7 +66,6 @@ import tools.jackson.databind.json.JsonMapper;
         })
 public final class TrelloBoardSetupMain implements Callable<Integer> {
     private static final String CONFIG_DIR_PROPERTY = "symphony.trello.config.dir";
-    private static final String CLI_COMMAND_PROPERTY = "symphony.trello.command";
 
     private final TrelloBoardSetupService boardSetup;
     private final LocalWorkerManager workerManager;
@@ -622,7 +621,7 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
             var migration = new WorkflowBodyMigration(
                     SymphonyVersion.currentText(),
                     new WorkflowBodyWriter(ApplicationClock.systemUtc()),
-                    shellCommand(installedCliCommand()),
+                    shellCommand(ShellCommandRenderer.installedCliCommand()),
                     TrelloBoardSetupMain::shellQuote);
             return migration.run(
                     new WorkflowMigrationRequest(
@@ -810,7 +809,7 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
             if (offer) {
                 TutorialOffer.run(
                         terminal,
-                        shellCommand(installedCliCommand()),
+                        shellCommand(ShellCommandRenderer.installedCliCommand()),
                         "Start the tutorial again with:",
                         () -> runTutorial(terminal));
             } else {
@@ -833,7 +832,7 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
                     github || (!noGithub && connectedBoardUsesGithub()),
                     noCleanup ? GuidedTutorial.BoardCleanup.KEEP : GuidedTutorial.BoardCleanup.ARCHIVE_BY_DEFAULT,
                     workspaceId.map(String::strip),
-                    shellCommand(installedCliCommand()));
+                    shellCommand(ShellCommandRenderer.installedCliCommand()));
             GuidedTutorial.forCli(tutorialEndpoint, credentials, terminal).run(options);
         }
 
@@ -1716,18 +1715,12 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
     private static void printInstalledCliNextSteps(PrintStream out, Path envPath, Path workflowPath) {
         Path dotenv = envPath.toAbsolutePath().normalize();
         Path workflow = workflowPath.toAbsolutePath().normalize();
-        String command = shellCommand(installedCliCommand());
-        out.println("  " + command + " start --env " + shellQuote(dotenv.toString()) + " --workflow "
-                + shellQuote(workflow.toString()));
+        String installedCommand = ShellCommandRenderer.installedCliCommand();
+        out.println("  "
+                + ShellCommandRenderer.startCommand(
+                        installedCommand, dotenv, workflow, property(ShellCommandRenderer.SHELL_PROPERTY)));
+        String command = shellCommand(installedCommand);
         out.println("  " + command + " logs --workflow " + shellQuote(workflow.toString()));
-    }
-
-    private static String installedCliCommand() {
-        String configured = property(CLI_COMMAND_PROPERTY);
-        if (configured == null || configured.isBlank()) {
-            return ShellCommandRenderer.DEFAULT_CLI_COMMAND;
-        }
-        return configured;
     }
 
     private static String shellCommand(String command) {

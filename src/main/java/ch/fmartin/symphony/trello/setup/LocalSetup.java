@@ -1684,22 +1684,12 @@ public final class LocalSetup {
 
     private static String startCommand(Options options, ConnectedBoard board) {
         String shell = SetupSystemProperties.get(ShellCommandRenderer.SHELL_PROPERTY);
-        return ShellCommandRenderer.executable(options.command(), shell) + " start --env "
-                + ShellCommandRenderer.argument(board.envPath().toString(), shell) + " --workflow "
-                + ShellCommandRenderer.argument(board.workflowPath().toString(), shell)
+        return ShellCommandRenderer.startCommand(options.command(), board.envPath(), board.workflowPath(), shell)
                 + configAndStateArguments(options, shell);
     }
 
     private static String configAndStateArguments(Options options, String shell) {
-        return " --config-dir "
-                + ShellCommandRenderer.argument(options.configDir().toString(), shell)
-                + stateHomeArgument(options, shell);
-    }
-
-    private static String stateHomeArgument(Options options, String shell) {
-        return options.stateHome()
-                .map(path -> " " + STATE_HOME + " " + ShellCommandRenderer.argument(path.toString(), shell))
-                .orElse("");
+        return ShellCommandRenderer.configAndStateArguments(options.configDir(), options.stateHome(), shell);
     }
 
     private static String errorCode(Exception e) {

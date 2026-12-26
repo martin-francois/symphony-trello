@@ -1034,7 +1034,10 @@ This Java implementation provides:
   NOT report whether autostart is installed, enabled, active, or expected after login or reboot. A
   responding local worker does not prove that every downstream Trello, GitHub, Codex, or network
   operation is succeeding. Installer-managed autostart remains a setup and deployment concern.
-- `logs [--board NAME | --workflow PATH] [--follow]`: prints or follows managed local worker logs
+- `logs [--board NAME | --workflow PATH] [--follow]`: prints or follows managed local worker logs.
+  When the state home holds no log file for the selected workflow, the command MUST fail with
+  `setup_logs_missing`, name the state home it searched, and print the shell-correct `start` command
+  for that workflow with the same config directory and state home
 - `migrate-workflows [--board NAME | --workflow PATH] [--dry-run] [--non-interactive]
   [--from-version VERSION] [--mark-migrated]`: checks generated workflow bodies after an update or
   a supported downgrade as defined in Section 19.4.1
@@ -4488,6 +4491,8 @@ These checks are REQUIRED when the workflow expects the agent to perform Trello 
 - Scoped Trello write-capable tool, MCP tool, or equivalent is available to the agent.
 - `trello_tools.enabled=false` disables or withholds the standardized `trello_rest` tool.
 - `trello_tools.allow_writes=false` causes write requests to fail with structured policy errors.
+- `logs` without log files names the searched state home and prints the `start` command quoted for
+  POSIX shells, PowerShell, and `cmd`, also with `--follow` and for a workflow without a connected board
 - Comment writes are allowed only when `trello_tools.allow_comments` permits them.
 - Card moves are allowed only to configured board-local list IDs or names.
 - Agent-requested checklist writes are allowed only when `trello_tools.allow_checklists` permits

@@ -994,12 +994,29 @@ final class LocalWorkerManager {
         ManagedProcessStore.ManagedProcessFiles files =
                 new ManagedProcessStore(paths.stateHome()).files(board.workflowPath());
         List<Path> logFiles = List.of(files.stdoutLog(), files.stderrLog());
+        if (!logTailer.hasLogs(logFiles)) {
+            throw missingLogs(paths, board);
+        }
         if (request.follow()) {
             logTailer.follow(logFiles, out);
         } else {
             logTailer.printRecent(logFiles, 100, out);
         }
         return 0;
+    }
+
+    /// Setup and `logs` can use different state homes, so the message names the searched one, and the
+    /// start command passes it on so the worker writes its logs where the next `logs` call looks.
+    private static TrelloBoardSetupException missingLogs(LocalWorkerPaths paths, ConnectedBoard board) {
+        String shell = SetupSystemProperties.get(ShellCommandRenderer.SHELL_PROPERTY);
+        Path envPath = board.envPath() == null ? paths.defaultEnvPath() : board.envPath();
+        return new TrelloBoardSetupException(
+                "setup_logs_missing",
+                "No managed log files found in state home " + paths.stateHome() + ".\nStart the worker with:\n  "
+                        + ShellCommandRenderer.startCommand(
+                                ShellCommandRenderer.installedCliCommand(), envPath, board.workflowPath(), shell)
+                        + ShellCommandRenderer.configAndStateArguments(
+                                paths.configDir(), Optional.of(paths.stateHome()), shell));
     }
 
     private void stop(LocalWorkerPaths paths, ManagedProcessStore store, ConnectedBoard board, PrintStream out)

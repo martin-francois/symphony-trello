@@ -1,10 +1,37 @@
 package ch.fmartin.symphony.trello.setup;
 
+import static ch.fmartin.symphony.trello.setup.SetupCliOptionNames.STATE_HOME;
+
+import java.nio.file.Path;
+import java.util.Optional;
+
 final class ShellCommandRenderer {
     static final String DEFAULT_CLI_COMMAND = "symphony-trello";
     static final String SHELL_PROPERTY = "symphony.trello.shell";
 
+    private static final String CLI_COMMAND_PROPERTY = "symphony.trello.command";
+
     private ShellCommandRenderer() {}
+
+    /// The command the installed wrapper was started with, or `symphony-trello` outside a wrapper.
+    static String installedCliCommand() {
+        String configured = SetupSystemProperties.get(CLI_COMMAND_PROPERTY);
+        return configured == null || configured.isBlank() ? DEFAULT_CLI_COMMAND : configured;
+    }
+
+    /// Renders the `start` command for one workflow, without the options that select an installation.
+    static String startCommand(String command, Path envPath, Path workflowPath, String shell) {
+        return executable(command, shell) + " start --env " + argument(envPath.toString(), shell) + " --workflow "
+                + argument(workflowPath.toString(), shell);
+    }
+
+    /// Renders the options that make a lifecycle command use the same config and state directories.
+    static String configAndStateArguments(Path configDir, Optional<Path> stateHome, String shell) {
+        return " --config-dir " + argument(configDir.toString(), shell)
+                + stateHome
+                        .map(path -> " " + STATE_HOME + " " + argument(path.toString(), shell))
+                        .orElse("");
+    }
 
     static String executable(String command, String shell) {
         if ("powershell".equalsIgnoreCase(shell) && !DEFAULT_CLI_COMMAND.equals(command)) {
