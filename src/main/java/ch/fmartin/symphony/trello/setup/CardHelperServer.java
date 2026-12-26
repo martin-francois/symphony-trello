@@ -84,7 +84,7 @@ final class CardHelperServer implements AutoCloseable {
         try {
             recoverClaimedRequests();
             CardHelperFiles.publish(
-                    files.root(),
+                    files.replies(),
                     files.ready(),
                     json.writeValueAsBytes(new CardHelperProtocol.Ready(
                             CardHelperProtocol.VERSION,

@@ -191,7 +191,8 @@ final class CardHelperUninstallTest {
         directoryLink(home.resolve("config-alias"), config);
         directoryLink(home.resolve("state-alias"), fixture.state());
         Path helper = Files.createDirectories(fixture.state().resolve("card-helper/installation"));
-        Files.writeString(helper.resolve("ready.json"), "{\"pid\":123456789}");
+        Path replies = Files.createDirectory(fixture.storage().resolve("installation-replies"));
+        Files.writeString(replies.resolve("ready.json"), "{\"pid\":123456789}");
         String quote = powershell ? "\"" : "";
         String commandLine = "java %1$s-Dsymphony.trello.card_helper_root=%2$s%1$s %3$s %1$s%4$s%1$s %1$s%2$s%1$s"
                 .formatted(quote, helper, CardHelperMain.class.getName(), home.resolve(helperConfig));

@@ -2,11 +2,14 @@ package ch.fmartin.symphony.trello.setup;
 
 import ch.fmartin.symphony.trello.config.ProtectedPaths;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 
 /// Generates the external caller's profile in a trusted terminal. The helper cannot confine an
 /// existing parent agent; the operator installs this profile before starting that agent.
@@ -28,8 +31,18 @@ final class CardHelperProfile {
             }
         }
         var repository = new ConnectedBoardRepository(paths.manifestPath());
-        Set<Path> denied = new HashSet<>(
-                Set.of(paths.configDir(), paths.manifestPath(), helper.privateState(), helper.submissions()));
+        Set<Path> launchPaths = InstalledLaunchPaths.resolve(paths, environment);
+        for (Path state : ProtectedPaths.aliases(Set.of(paths.stateHome()))) {
+            if (launchPaths.stream().anyMatch(launchPath -> launchPath.startsWith(state))) {
+                throw new IOException(
+                        "cannot generate card profile: place the installation and its wrappers outside runtime state");
+            }
+        }
+        // Runtime state holds worker logs and every helper's private files, including helpers created
+        // after this profile. The client's own files are outside it, so all of it can be denied.
+        Set<Path> denied =
+                new HashSet<>(Set.of(paths.configDir(), paths.manifestPath(), paths.stateHome(), helper.submissions()));
+        denied.addAll(otherHelpersFiles(helper));
         try (var _ = repository.lock()) {
             denied.addAll(ConnectedWorkflowResolver.credentialSourcesOf(
                             repository.loadForLifecycle().boards(), environment, paths.configDir())
@@ -39,9 +52,9 @@ final class CardHelperProfile {
         Set<Path> requests = ProtectedPaths.aliases(Set.of(helper.requests()));
         // Sorted by path so regenerating the profile yields the same TOML and its diffs stay readable.
         Map<String, String> rules = new TreeMap<>();
-        Set<Path> readOnlyPaths = new HashSet<>(InstalledLaunchPaths.resolve(paths, environment));
-        readOnlyPaths.add(paths.stateHome());
-        readOnlyPaths.add(helper.root());
+        Set<Path> readOnlyPaths = new HashSet<>(launchPaths);
+        // Windows protects both directories from inherited grants, so each needs its own rule.
+        readOnlyPaths.add(helper.replies());
         readOnlyPaths.add(helper.responses());
         readOnlyPaths = ProtectedPaths.aliases(readOnlyPaths);
         Set<Path> protectedPaths = new HashSet<>(denied);
@@ -89,5 +102,17 @@ final class CardHelperProfile {
                     .append('\n');
         }
         return result.toString();
+    }
+
+    /// The shared parent cannot be denied, because that would also hide the selected helper's files.
+    private static List<Path> otherHelpersFiles(CardHelperFiles helper) throws IOException {
+        Path shared = PathNames.requireParent(helper.requests());
+        if (!Files.isDirectory(shared)) {
+            return List.of();
+        }
+        var selected = Set.of(helper.requests(), helper.submissions(), helper.replies());
+        try (var entries = Files.list(shared)) {
+            return entries.filter(Predicate.not(selected::contains)).toList();
+        }
     }
 }

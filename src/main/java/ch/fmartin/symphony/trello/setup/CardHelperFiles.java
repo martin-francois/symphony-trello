@@ -25,8 +25,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/// The client writes requests only. Responses and helper state are separate so a client cannot
-/// forge a response or replace the running helper's identity through its write grant.
+/// The client writes requests only. Replies and helper state are separate so a client cannot
+/// forge a response or replace the running helper's identity through its write grant. Everything the
+/// client may read lives outside runtime state: Codex sandboxes do not reopen a readable directory
+/// beneath a denied one, so the client's profile can only deny runtime state as a whole that way.
 record CardHelperFiles(Path root) {
     private static final String REQUEST_SUFFIX = ".request";
     private static final String RESPONSE_SUFFIX = ".response";
@@ -63,8 +65,13 @@ record CardHelperFiles(Path root) {
         return submissions().resolve(id + REQUEST_SUFFIX);
     }
 
+    /// The only helper files a restricted client may read: readiness and responses.
+    Path replies() {
+        return requests().resolveSibling(root.getFileName() + "-replies");
+    }
+
     Path responses() {
-        return root.resolve("responses");
+        return replies().resolve("responses");
     }
 
     Path privateState() {
@@ -72,7 +79,7 @@ record CardHelperFiles(Path root) {
     }
 
     Path ready() {
-        return root.resolve("ready.json");
+        return replies().resolve("ready.json");
     }
 
     Path processLock() {
@@ -170,6 +177,7 @@ record CardHelperFiles(Path root) {
                 PathNames.requireParent(requests()),
                 requests(),
                 submissions(),
+                replies(),
                 responses(),
                 privateState());
         if (Files.getFileStore(stateHome).supportsFileAttributeView("posix")) {
@@ -208,7 +216,7 @@ record CardHelperFiles(Path root) {
         if (directory.equals(requests())) {
             return REQUEST_ACCESS;
         }
-        if (directory.equals(root) || directory.equals(responses())) {
+        if (directory.equals(replies()) || directory.equals(responses())) {
             return TRANSPORT_READ;
         }
         return Set.of();

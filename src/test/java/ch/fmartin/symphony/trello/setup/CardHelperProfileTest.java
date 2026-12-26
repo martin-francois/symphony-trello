@@ -132,9 +132,57 @@ final class CardHelperProfileTest {
         assertThat(files.requests().startsWith(paths.stateHome()))
                 .as("request writes do not reopen a descendant of protected state")
                 .isFalse();
+    }
+
+    @Test
+    void readsOnlyTheSelectedHelpersRepliesAndQueue() throws Exception {
+        // given
+        Path config = Files.createDirectory(temporary.resolve("config"));
+        var paths = new LocalWorkerPaths(
+                temporary.resolve("app"), config, temporary.resolve("workspaces"), temporary.resolve("state"));
+        CardHelperFiles selected = CardHelperFiles.from(paths);
+        CardHelperFiles other = CardHelperFiles.from(paths.withManifestPath(temporary.resolve("other.json")));
+        selected.initialize(config);
+        other.initialize(config);
+
+        // when
+        String profile = CardHelperProfile.render(paths, paths.workspaceRoot(), Map.of());
+
+        // then
         assertThat(profile)
                 .contains(
-                        json.writeValueAsString(files.root().toString()) + " = \"read\"",
-                        json.writeValueAsString(files.responses().toString()) + " = \"read\"");
+                        rule(selected.replies(), "read"),
+                        rule(selected.responses(), "read"),
+                        rule(selected.requests(), "write"),
+                        rule(selected.submissions(), "deny"),
+                        rule(paths.stateHome(), "deny"),
+                        rule(other.requests(), "deny"),
+                        rule(other.submissions(), "deny"),
+                        rule(other.replies(), "deny"))
+                // A Codex sandbox reopens no readable path beneath a denied one.
+                .doesNotContain(rule(PathNames.requireParent(selected.requests()), "deny"));
+        assertThat(List.of(selected.replies(), selected.responses(), selected.ready(), selected.requests()))
+                .as("files the client uses stay outside denied runtime state")
+                .noneMatch(path -> path.startsWith(paths.stateHome()));
+    }
+
+    @Test
+    void rejectsAnInstallationInsideDeniedRuntimeState() throws Exception {
+        // given
+        Path config = Files.createDirectory(temporary.resolve("config"));
+        var paths = new LocalWorkerPaths(
+                temporary.resolve("state/app"), config, temporary.resolve("workspaces"), temporary.resolve("state"));
+
+        // when
+        Throwable failure = catchThrowable(() -> CardHelperProfile.render(paths, paths.workspaceRoot(), Map.of()));
+
+        // then
+        assertThat(failure)
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("place the installation and its wrappers outside runtime state");
+    }
+
+    private static String rule(Path path, String access) throws IOException {
+        return CardHelperProtocol.json().writeValueAsString(path.toString()) + " = \"" + access + "\"\n";
     }
 }

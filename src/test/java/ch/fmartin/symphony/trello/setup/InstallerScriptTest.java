@@ -3777,7 +3777,7 @@ final class InstallerScriptTest {
         Path bin = Files.createDirectories(installation.resolve("bin"));
         Path wrapper = Files.writeString(
                 bin.resolve(powershell ? "symphony-trello.cmd" : "symphony-trello"), "synthetic wrapper");
-        Path ready = Files.createDirectories(installation.resolve("state/card-helper/installation"))
+        Path ready = Files.createDirectories(installation.resolve("state-card-requests/installation-replies"))
                 .resolve("ready.json");
         Files.createDirectories(installation.resolve("config"));
         Files.writeString(app.resolve(".symphony-trello-install"), "marker");
@@ -3824,6 +3824,7 @@ final class InstallerScriptTest {
         Path app = Files.createDirectories(symphonyHome.resolve("app"));
         Path config = Files.createDirectories(symphonyHome.resolve("config"));
         Path helper = Files.createDirectories(symphonyHome.resolve("state/card-helper/installation"));
+        Path replies = Files.createDirectories(symphonyHome.resolve("state-card-requests/installation-replies"));
         Files.writeString(app.resolve(".symphony-trello-install"), "marker");
         Process process = new ProcessBuilder(
                         "bash",
@@ -3837,7 +3838,7 @@ final class InstallerScriptTest {
                         helper.toString())
                 .start();
         try {
-            Files.writeString(helper.resolve("ready.json"), "{\"pid\":" + process.pid() + "}");
+            Files.writeString(replies.resolve("ready.json"), "{\"pid\":" + process.pid() + "}");
 
             // when
             ProcessResult result = runUnchecked(
@@ -4532,13 +4533,10 @@ final class InstallerScriptTest {
     void installersRecoverRetainedHelperStateWithoutLauncher(boolean powershell, boolean livePid) throws Exception {
         // given
         List<String> launcher = installerLauncher(powershell);
-        SourceDowngrade source = sourceDowngrade(false);
+        SourceDowngrade source = sourceWithoutInstallation();
         ReleaseArchiveUpdate installed = source.installed();
-        Files.delete(source.sentinel());
-        Files.delete(installed.appHome().resolve(".symphony-trello-install"));
-        Files.delete(installed.appHome());
-        Files.delete(installed.binDirectory().resolve("symphony-trello"));
-        Path ready = Files.createDirectories(installed.appHome().resolveSibling("state/card-helper/retained"))
+        Files.createDirectories(installed.appHome().resolveSibling("state/card-helper/retained"));
+        Path ready = Files.createDirectories(installed.appHome().resolveSibling("state-card-requests/retained-replies"))
                 .resolve("ready.json");
         if (livePid) {
             launcher = liveHelperReinstallLauncher(powershell, launcher, ready);
@@ -4676,6 +4674,47 @@ final class InstallerScriptTest {
                         Integer.toString(helperStatus),
                         "SYMPHONY_FAKE_START_ALL_STATUS",
                         Integer.toString(workersStatus)));
+        return source;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void installedCardCommandDoesNotTouchRuntimeState(boolean powershell) throws Exception {
+        // given
+        List<String> launcher = installerLauncher(powershell);
+        SourceDowngrade source = sourceWithoutInstallation();
+        ReleaseArchiveUpdate installed = source.installed();
+        source.run(launcher).assertSuccess();
+        Path state = installed.appHome().resolveSibling("state");
+        // A missing directory shows every access that would fail when a sandbox denies the state home.
+        Files.move(state, state.resolveSibling("moved-state"));
+        List<String> wrapper = powershell
+                ? command(
+                        powershellCommand(),
+                        "-NoProfile",
+                        "-File",
+                        installed.binDirectory().resolve("symphony-trello.ps1").toString())
+                : List.of(installed.binDirectory().resolve("symphony-trello").toString());
+
+        // when
+        ProcessResult result =
+                run(installed.environment(), command(wrapper, "card", "list").toArray(String[]::new));
+
+        // then
+        result.assertSuccess();
+        assertThat(Path.of(installed.environment().get("SYMPHONY_FAKE_LOG")))
+                .content(StandardCharsets.UTF_8)
+                .contains("TrelloBoardSetupMain card list");
+        assertThat(state).doesNotExist();
+    }
+
+    private SourceDowngrade sourceWithoutInstallation() throws Exception {
+        SourceDowngrade source = sourceDowngrade(false);
+        ReleaseArchiveUpdate installed = source.installed();
+        Files.delete(source.sentinel());
+        Files.delete(installed.appHome().resolve(".symphony-trello-install"));
+        Files.delete(installed.appHome());
+        Files.delete(installed.binDirectory().resolve("symphony-trello"));
         return source;
     }
 
