@@ -57,6 +57,7 @@ import java.util.SequencedSet;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -112,14 +113,15 @@ final class SetupDiagnosticReporter {
             "(?i)([\"']?(?:card[_-]?id|card[_-]?identifier|cardId|cardIdentifier)[\"']?\\s*[:=]\\s*[\"']?)([^\\s,\"'}]+)");
     private static final Pattern YAML_PARSER_CONTINUATION_LINE = Pattern.compile("(?m)^(\\s*\\.\\.\\.\\s+)[^\\r\\n]+$");
     /// Child paths contain spaces and brackets; both private-root sources use the same delimiters.
-    private static final String CHILD_PATH_SUFFIX = "(?:[/\\\\][^\\r\\n\"'`<>|]*)?";
+    /// A quote character between two word characters, as in `O'Neil`, belongs to the name.
+    private static final String CHILD_PATH_SUFFIX =
+            "(?:[/\\\\][^\\r\\n\"'`<>|]*+(?:(?<=[\\p{L}\\p{N}])[\"'`](?=[\\p{L}\\p{N}])[^\\r\\n\"'`<>|]*+)*+)?";
     private static final Pattern PATH_ASSIGNMENT = Pattern.compile(
             "(?i)(\\b(?:path|file|directory|dir|workspace|config|state|home)=)(?![\"'`]?<path:[0-9a-f]{12}>[\"'`]?(?=$|\\s+(?=[\\p{L}_][\\p{L}\\p{N}_]*=)))([^\\r\\n]+)");
-    private static final Pattern QUOTED_POSIX_PATH = Pattern.compile("([\"'`])(/[^\"'`\\r\\n]+)\\1");
-    private static final Pattern QUOTED_WINDOWS_PATH = Pattern.compile("(?i)([\"'`])([A-Z]:\\\\[^\"'`\\r\\n]+)\\1");
-    private static final Pattern WINDOWS_PATH = Pattern.compile("(?i)\\b[A-Z]:\\\\[^\\r\\n:'\"<>|]+");
-    private static final Pattern QUOTED_REMOTE_PATH =
-            Pattern.compile("(?i)([\"'`])((?:\\\\\\\\|file://)(?:(?!\\1)[^\\r\\n])+)\\1");
+    private static final Pattern QUOTED_ABSOLUTE_PATH =
+            Pattern.compile(quotedAbsolutePath('"') + "|" + quotedAbsolutePath('\'') + "|" + quotedAbsolutePath('`'));
+    /// Without a matching opening quote, a quote character does not show where a path ends.
+    private static final Pattern WINDOWS_PATH = Pattern.compile("(?i)\\b[A-Z]:\\\\[^\\r\\n:<>|]+");
     private static final Pattern UNC_PATH = Pattern.compile("(?<![A-Za-z0-9_.:/\\\\-])\\\\\\\\[^\\r\\n<>|]+");
     private static final Pattern FILE_URL_PATH = Pattern.compile("(?i)(?<![A-Za-z0-9_.:/\\\\-])file://[^\\r\\n<>|]+");
     private static final Pattern PRIVATE_CONTEXT_LOOKUP_TOKEN = Pattern.compile("(?:[0-9a-f]{12}|<path:[0-9a-f]{12}>)");
@@ -131,7 +133,11 @@ final class SetupDiagnosticReporter {
     private static final Pattern LOG_FIELD_BOUNDARY = Pattern.compile("\\s+(?=[\\p{L}_][\\p{L}\\p{N}_]*=)");
     private static final Pattern PODMAN_NOTICE = Pattern.compile(
             "(Emulate Docker CLI using podman\\. Create )((?:/|[A-Za-z]:\\\\)[^\\r\\n]+)( to quiet msg\\.)(?=\\s|$)");
-    private static final String PATH_ROOT_BOUNDARY = "(?=$|[/\\\\\\r\\n\"'`<>|]|" + LOG_FIELD_BOUNDARY.pattern() + ")";
+    /// A quote character between two word characters continues the name, so `/srv/Client's` is not the
+    /// known root `/srv/Client`.
+    private static final String PATH_ROOT_BOUNDARY =
+            "(?=$|[/\\\\\\r\\n<>|]|(?<![\\p{L}\\p{N}])[\"'`]|[\"'`](?![\\p{L}\\p{N}])|" + LOG_FIELD_BOUNDARY.pattern()
+                    + ")";
     private static final BiConsumer<String, String> IGNORE_PATH_TOKENS = (token, path) -> {};
     private static final CharMatcher TOKEN_TERMINATOR =
             CharMatcher.whitespace().or(CharMatcher.anyOf(")>'\"`")).precomputed();
@@ -143,7 +149,7 @@ final class SetupDiagnosticReporter {
     private static final CharMatcher PATH_LIKE_TOKEN_BOUNDARY_BLOCKER =
             ASCII_WORD_CHARACTER.or(CharMatcher.anyOf(".:/-")).precomputed();
     private static final CharMatcher POSIX_PATH_TERMINATOR =
-            CharMatcher.anyOf("\r\n:'\"<>|").precomputed();
+            CharMatcher.anyOf("\r\n:<>|").precomputed();
     private static final Set<String> EXPECTED_SETUP_FAILURE_CODES = Set.of(
             "invalid_card_text",
             "invalid_comment_text",
@@ -2363,18 +2369,10 @@ final class SetupDiagnosticReporter {
         sanitized = PODMAN_NOTICE
                 .matcher(sanitized)
                 .replaceAll(match -> match.group(1) + pathToken(match.group(2), pathTokens) + match.group(3));
-        // Capture the whole remote path before known-root matching can replace only its suffix.
-        sanitized = QUOTED_REMOTE_PATH
-                .matcher(sanitized)
-                .replaceAll(match -> match.group(1) + pathToken(match.group(2), pathTokens) + match.group(1));
+        // Capture the whole path before known-root matching can replace only a part of it.
+        sanitized = QUOTED_ABSOLUTE_PATH.matcher(sanitized).replaceAll(match -> quotedPathToken(match, pathTokens));
         sanitized = UNC_PATH.matcher(sanitized).replaceAll(match -> pathToken(match.group(), pathTokens));
         sanitized = FILE_URL_PATH.matcher(sanitized).replaceAll(match -> pathToken(match.group(), pathTokens));
-        sanitized = QUOTED_WINDOWS_PATH
-                .matcher(sanitized)
-                .replaceAll(match -> match.group(1) + pathToken(match.group(2), pathTokens) + match.group(1));
-        sanitized = QUOTED_POSIX_PATH
-                .matcher(sanitized)
-                .replaceAll(match -> match.group(1) + pathToken(match.group(2), pathTokens) + match.group(1));
         sanitized = redactSensitivePaths(sanitized, pathTokens);
         for (String sensitiveValue : sensitiveValues) {
             sanitized = replaceSensitiveValue(sanitized, sensitiveValue, pathTokens);
@@ -2392,6 +2390,18 @@ final class SetupDiagnosticReporter {
                 .replaceAll(match -> match.group(1) + pathToken(match.group(2), pathTokens));
         sanitized = redactWindowsPaths(sanitized, pathTokens);
         return CliInputValidation.safeDiagnosticsText(redactAbsolutePosixPaths(sanitized, pathTokens));
+    }
+
+    /// Matches a POSIX, drive-letter, UNC, or file-URL path between two `quote` characters. Other
+    /// quote characters are part of the path.
+    private static String quotedAbsolutePath(char quote) {
+        return "%1$s(?:/|[A-Za-z]:\\\\|\\\\\\\\|(?i:file://))[^%1$s\\r\\n]+%1$s".formatted(quote);
+    }
+
+    private String quotedPathToken(MatchResult quotedPath, BiConsumer<String, String> pathTokens) {
+        String quoted = quotedPath.group();
+        String quote = quoted.substring(0, 1);
+        return quote + pathToken(quoted.substring(1, quoted.length() - 1), pathTokens) + quote;
     }
 
     private String redactCredentials(String value) {
