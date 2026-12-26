@@ -2864,6 +2864,9 @@ Additional normalization details:
 - A malformed `idShort` (not a whole number), `dateLastActivity`, `due`, or comment `date` (not an
   ISO-8601 instant), or `pos` (not a decimal number) fails normalization of that card with
   `trello_unknown_payload`. A blank date counts as no date, but a blank `pos` is malformed.
+- `fetch_candidate_cards()` and `fetch_terminal_cards()` MUST skip a card that fails normalization, log
+  its card ID and the error code as a warning, and return the other cards. A failed Trello request, or
+  a response that is not a list of card objects, still fails the whole fetch.
 - `blocked_by` -> empty by default unless populated by the Trello prerequisite checklist convention.
 
 ### 11.4 Trello Prerequisite Checklist Convention
@@ -4280,6 +4283,9 @@ that a second formatting pass leaves the source unchanged.
   `relationship-context-deduplication-and-rendering` harness scenario verifies the generated prompt.
 - Card state refresh by ID reports a card whose payload fails normalization as a typed per-card
   failure and still returns the other requested cards
+- Candidate and terminal card fetches skip a card whose payload fails normalization, log a warning with
+  its card ID, and still return the other cards, while a failed card list request fails the whole
+  fetch. `TrelloClientTest` covers every card list request of both fetches
 - Error mapping covers request errors, non-2xx statuses, rate limits, missing list mappings, auth
   failures, permission failures, not-found cards, and malformed payloads
 
