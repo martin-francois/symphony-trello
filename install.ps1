@@ -836,7 +836,7 @@ function Invoke-GeneratedWorkflowCheck {
   Write-Host
   Write-Heading "Checking generated workflows..."
   $global:LASTEXITCODE = 0
-  $migrationHelp = (& "$BinDir\symphony-trello.ps1" migrate-workflows --help 2>&1) -join "`n"
+  $migrationHelp = (& (Join-Path $BinDir "symphony-trello.ps1") migrate-workflows --help 2>&1) -join "`n"
   if ($LASTEXITCODE -ne 0) {
     throw "cannot check generated workflows `"migrate-workflows --help`": command failed; repair the installed command before restarting workers`n$migrationHelp"
   }
@@ -850,9 +850,9 @@ function Invoke-GeneratedWorkflowCheck {
   }
   if ($NoOnboard -or -not (Test-InteractiveInput)) {
     $migrateArgs += "--non-interactive"
-    Invoke-Step "$BinDir\symphony-trello.ps1 $($migrateArgs -join ' ')" { & "$BinDir\symphony-trello.ps1" @migrateArgs }
+    Invoke-Step "$BinDir\symphony-trello.ps1 $($migrateArgs -join ' ')" { & (Join-Path $BinDir "symphony-trello.ps1") @migrateArgs }
   } else {
-    Invoke-VisibleStep "$BinDir\symphony-trello.ps1 $($migrateArgs -join ' ')" { & "$BinDir\symphony-trello.ps1" @migrateArgs }
+    Invoke-VisibleStep "$BinDir\symphony-trello.ps1 $($migrateArgs -join ' ')" { & (Join-Path $BinDir "symphony-trello.ps1") @migrateArgs }
   }
 }
 
@@ -885,7 +885,7 @@ function Set-TelemetryEnvironmentPreference {
     return
   }
   try {
-    & "$BinDir\symphony-trello.ps1" telemetry disable --yes 2>&1 | Out-Null
+    & (Join-Path $BinDir "symphony-trello.ps1") telemetry disable --yes 2>&1 | Out-Null
     $preferenceStored = $LASTEXITCODE -eq 0
   } catch {
     $preferenceStored = $false
@@ -961,7 +961,7 @@ function Write-InstallContext {
       "codex_available=$(if (Test-Command "codex") { "yes" } else { "no" })",
       "gh_available=$(if (Test-Command "gh") { "yes" } else { "no" })",
       "package_manager=$packageManager"
-    ) | Set-Content -Encoding UTF8 -Path $InstallContextFile
+    ) | Set-Content -Encoding UTF8 -LiteralPath $InstallContextFile
   } catch {
     return
   }
@@ -1109,7 +1109,7 @@ function Install-StartupFolderCommand {
 @"
 @echo off
 $startCommand
-"@ | Set-Content -Encoding ASCII $StartupCommandPath
+"@ | Set-Content -Encoding ASCII -LiteralPath $StartupCommandPath
   Write-Status "OK" "  Windows Startup command installed: $StartupCommandPath"
   return $true
 }
@@ -1158,7 +1158,7 @@ function Start-ManagedWorkers {
     Write-Status "WOULD" " run: $BinDir\symphony-trello.ps1 start --all"
     return
   }
-  Invoke-Step "$BinDir\symphony-trello.ps1 start --all" { & "$BinDir\symphony-trello.ps1" start --all }
+  Invoke-Step "$BinDir\symphony-trello.ps1 start --all" { & (Join-Path $BinDir "symphony-trello.ps1") start --all }
   Write-Status "OK" "  Managed workers started"
 }
 
@@ -1199,7 +1199,7 @@ function Offer-InstallerTutorial {
   }
   try {
     Invoke-VisibleStep "$BinDir\symphony-trello.ps1 tutorial --offer" {
-      & "$BinDir\symphony-trello.ps1" tutorial --offer
+      & (Join-Path $BinDir "symphony-trello.ps1") tutorial --offer
     }
   } catch {
     Write-Status "NOTE" "  Installation is complete. Start the tutorial again with: $InstalledCommand tutorial"
@@ -1355,7 +1355,7 @@ function Stop-LegacyManagedWorkers([string]$StateRoot) {
       }
     }
     Invoke-Step "$BinDir\symphony-trello.ps1 stop legacy managed workers" {
-      & "$BinDir\symphony-trello.ps1" stop --config-dir $temporaryConfig --state-home $temporaryState
+      & (Join-Path $BinDir "symphony-trello.ps1") stop --config-dir $temporaryConfig --state-home $temporaryState
     }
     foreach ($original in $originals.Keys) {
       $remaining = Join-Path $temporaryState ([IO.Path]::GetFileName($original))
@@ -1384,7 +1384,7 @@ function Stop-ManagedWorkersInRoot([string]$StateRoot) {
   if (-not [IO.Path]::GetFullPath($StateRoot).Equals(
       [IO.Path]::GetFullPath($legacyRoot), [System.StringComparison]::OrdinalIgnoreCase)) {
     Invoke-Step "$BinDir\symphony-trello.ps1 stop --state-home $StateRoot" {
-      & "$BinDir\symphony-trello.ps1" stop --state-home $StateRoot
+      & (Join-Path $BinDir "symphony-trello.ps1") stop --state-home $StateRoot
     }
   } else {
     Stop-LegacyManagedWorkers $StateRoot
@@ -1527,11 +1527,11 @@ function Install-CodexWithUserLocalNpm {
     @"
 @echo off
 node -e "const p=require('node:path');const root=p.join(Buffer.from('$codexNpmPrefixBase64','base64').toString('utf8'),'node_modules','@openai','codex');const bin=require(p.join(root,'package.json')).bin;const entry=p.resolve(root,typeof bin==='string'?bin:bin.codex);process.argv.splice(1,0,entry);import(require('node:url').pathToFileURL(entry).href);" -- %*
-"@ | Set-Content -Encoding ASCII (Join-Path $BinDir "codex.cmd")
+"@ | Set-Content -Encoding ASCII -LiteralPath (Join-Path $BinDir "codex.cmd")
     @"
 `$CodexNpmPrefix = $codexNpmPrefixLiteral
 `$CodexCommand = Join-Path `$CodexNpmPrefix "codex.ps1"
-if (-not (Test-Path `$CodexCommand)) {
+if (-not (Test-Path -LiteralPath `$CodexCommand)) {
   `$CodexCommand = Join-Path `$CodexNpmPrefix "bin\codex.ps1"
 }
 & `$CodexCommand @args
@@ -1918,7 +1918,7 @@ function Install-SourceCheckout {
   if (-not (Test-Path -LiteralPath (Join-Path $Prefix ".git"))) {
     if (Test-Path -LiteralPath $Prefix) {
       Write-Status "NOTE" "  Replacing the installed release archive app with a Git checkout"
-      Invoke-Step "remove existing release archive app $Prefix" { Remove-Item -Recurse -Force $Prefix }
+      Invoke-Step "remove existing release archive app $Prefix" { Remove-Item -Recurse -Force -LiteralPath $Prefix }
     }
     Invoke-Step "move fetched checkout to $Prefix" {
       New-Item -ItemType Directory -Force -Path (Split-Path $Prefix) | Out-Null
@@ -1943,7 +1943,13 @@ function Install-SourceCheckout {
 
 function Invoke-DownloadFile([string]$Url, [string]$OutputPath) {
   Invoke-Step "download $Url" {
-    Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $OutputPath
+    # Windows PowerShell 5.1 expands wildcards in -OutFile, so pass only the file name there.
+    Push-Location -LiteralPath (Split-Path -Parent $OutputPath)
+    try {
+      Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile (Split-Path -Leaf $OutputPath)
+    } finally {
+      Pop-Location
+    }
   }
 }
 
@@ -1964,20 +1970,20 @@ class Sha3File {
         System.out.println(HexFormat.of().formatHex(digest.digest(Files.readAllBytes(Path.of(args[0])))));
     }
 }
-'@ | Set-Content -Encoding ASCII -Path $helper
+'@ | Set-Content -Encoding ASCII -LiteralPath $helper
     $output = (& java $helper $Path) 2>&1
     if ($LASTEXITCODE -ne 0) {
       throw "SHA3-256 checksum calculation failed."
     }
     return ($output | Select-Object -First 1).ToString().Trim()
   } finally {
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $helperDir
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $helperDir
   }
 }
 
 function Assert-ReleaseArchiveChecksum([string]$ArchivePath, [string]$ChecksumsPath) {
   $archiveName = Split-Path -Leaf $ArchivePath
-  $expected = Get-Content -Path $ChecksumsPath |
+  $expected = Get-Content -LiteralPath $ChecksumsPath |
     ForEach-Object {
       $parts = $_ -split "\s+", 2
       if ($parts.Count -eq 2 -and $parts[1] -eq $archiveName) {
@@ -2097,19 +2103,21 @@ function Install-ReleaseArchive {
     $extractDir = Join-Path $tempDir "extract"
     New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
     Invoke-Step "expand $archiveName" {
-      Expand-Archive -LiteralPath $archive -DestinationPath $extractDir -Force
+      # Expand-Archive has no literal form of -DestinationPath and expands wildcards in it.
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $extractDir)
     }
     $extractedRoot = Join-Path $extractDir "symphony-trello-$Version"
     if (-not (Test-Path -LiteralPath (Join-Path $extractedRoot "target\quarkus-app\quarkus-run.jar") -PathType Leaf)) {
       throw "Release archive is missing target/quarkus-app/quarkus-run.jar."
     }
     Invoke-Step "install release archive to $Prefix" {
-      Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $Prefix
+      Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $Prefix
       New-Item -ItemType Directory -Force -Path (Split-Path $Prefix) | Out-Null
       Move-Item -LiteralPath $extractedRoot -Destination $Prefix
     }
   } finally {
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tempDir
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $tempDir
   }
 }
 
@@ -2291,7 +2299,7 @@ if ($InstallSource -eq "source-checkout") {
   Invoke-Step "$Prefix\mvnw.cmd -q -DskipTests clean package" {
     Push-Location -LiteralPath $Prefix
     try {
-      & "$Prefix\mvnw.cmd" -q -f "$Prefix\pom.xml" -DskipTests clean package
+      & (Join-Path $Prefix "mvnw.cmd") -q -f (Join-Path $Prefix "pom.xml") -DskipTests clean package
     } finally {
       Pop-Location
     }
@@ -2360,13 +2368,13 @@ function Invoke-SetupCli {
   exit `$LASTEXITCODE
 }
 Invoke-SetupCli `$ScriptArgs
-"@ | Write-PowerShellScript -Path "$BinDir\symphony-trello.ps1"
+"@ | Write-PowerShellScript -Path (Join-Path $BinDir "symphony-trello.ps1")
 @"
 @echo off
 set "SYMPHONY_TRELLO_WRAPPER_SHELL=cmd"
 set "SYMPHONY_TRELLO_WRAPPER_COMMAND=%~f0"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0symphony-trello.ps1" %*
-"@ | Set-Content -Encoding ASCII "$BinDir\symphony-trello.cmd"
+"@ | Set-Content -Encoding ASCII -LiteralPath (Join-Path $BinDir "symphony-trello.cmd")
 }
 Write-Status "OK" "  Command installed"
 Install-CodexSkill
@@ -2381,7 +2389,7 @@ if ($SetupPhasePlanned) {
   try {
     Set-InstallerCompletionMode "defer"
     try {
-      Invoke-VisibleStep "$BinDir\symphony-trello.ps1 setup-local" { & "$BinDir\symphony-trello.ps1" setup-local }
+      Invoke-VisibleStep "$BinDir\symphony-trello.ps1 setup-local" { & (Join-Path $BinDir "symphony-trello.ps1") setup-local }
     } finally {
       Clear-InstallerCompletionMode
     }
@@ -2389,7 +2397,7 @@ if ($SetupPhasePlanned) {
     Start-InstallerPhase $WorkerPhaseTitle $WorkersRecovery
     Start-ManagedWorkersWithoutInstallerCompletion
     Set-InstallerCompletionMode "print"
-    Invoke-Step "$BinDir\symphony-trello.ps1 setup-local" { & "$BinDir\symphony-trello.ps1" setup-local }
+    Invoke-Step "$BinDir\symphony-trello.ps1 setup-local" { & (Join-Path $BinDir "symphony-trello.ps1") setup-local }
   } finally {
     Restore-InstallerCompletionEnvironment
   }

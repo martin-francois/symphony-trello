@@ -718,8 +718,9 @@ final class InstallerScriptLifecycleTest {
         assumeTrue(commandExists("pwsh"));
         Path script = temporaryDirectory.resolve("codex-shim-probe.ps1");
         Path proof = temporaryDirectory.resolve("arguments.txt");
-        Path binDirectory = temporaryDirectory.resolve("bin é & (demo)");
-        Path npmPrefix = temporaryDirectory.resolve("npm O'Brien é & (demo)");
+        // The brackets are wildcards wherever a script does not use a path literally.
+        Path binDirectory = temporaryDirectory.resolve("bin é & (demo) [x]");
+        Path npmPrefix = temporaryDirectory.resolve("npm O'Brien é & (demo) [x]");
         Path npmPackage = Files.createDirectories(npmPrefix.resolve("node_modules/@openai/codex"));
         Files.writeString(npmPackage.resolve("package.json"), "{\"bin\":{\"codex\":\"cli.mjs\"}}");
         Files.writeString(
@@ -731,8 +732,9 @@ final class InstallerScriptLifecycleTest {
                 function Test-Command { return $true }
                 function Invoke-VisibleStep {}
                 function Invoke-Step($Label, $Action) { & $Action }
-                $BinDir = Join-Path %s 'bin é & (demo)'
+                $BinDir = Join-Path %s 'bin é & (demo) [x]'
                 $CodexNpmPrefix = %s
+                $InstalledCodexNpmPrefix = $CodexNpmPrefix
                 Install-CodexWithUserLocalNpm
                 %s
                 foreach ($wrapper in @('codex.cmd', 'codex.ps1')) {
@@ -746,6 +748,8 @@ final class InstallerScriptLifecycleTest {
                     throw "The uninstaller claimed a $wrapper shim for another installation."
                   }
                 }
+                [IO.File]::WriteAllText((Join-Path $InstalledCodexNpmPrefix 'codex.ps1'), '"npm shim $args"; $global:LASTEXITCODE = 0')
+                & (Join-Path $BinDir 'codex.ps1') --version
                 """.formatted(
                         scriptFunctions(
                                 "install.ps1",
@@ -757,7 +761,9 @@ final class InstallerScriptLifecycleTest {
                         powerShellLiteral(npmPrefix.toString()),
                         scriptFunctions("uninstall.ps1", "Test-ManagedCodexWrapper")));
 
-        run(Map.of(), "pwsh", "-NoProfile", "-File", script.toString()).assertSuccess();
+        ProcessResult powershellShim = run(Map.of(), "pwsh", "-NoProfile", "-File", script.toString());
+        powershellShim.assertSuccess();
+        assertThat(powershellShim.output()).contains("npm shim --version");
 
         // when
         ProcessResult result = run(
@@ -785,8 +791,8 @@ final class InstallerScriptLifecycleTest {
                 function Write-AutostartEnvironmentFile {}
                 function Write-Status {}
                 $DryRun = $false
-                $BinDir = Join-Path %s 'bin é & (demo)'
-                $StartupFolder = Join-Path %s 'startup é'
+                $BinDir = Join-Path %s 'bin é & (demo) [x]'
+                $StartupFolder = Join-Path %s 'startup é [x]'
                 $AutostartScriptPath = Join-Path $BinDir 'symphony-trello-autostart.ps1'
                 $AutostartEnvironmentPath = Join-Path $BinDir 'absent-env.ps1'
                 $StartupCommandPath = Join-Path $StartupFolder 'symphony-trello.cmd'

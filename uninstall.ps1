@@ -580,17 +580,17 @@ function Remove-ManagedPath([string]$Path) {
 }
 
 function Test-SameFileContent([string]$First, [string]$Second) {
-  if ((-not (Test-Path $First)) -or (-not (Test-Path $Second))) {
+  if ((-not (Test-Path -LiteralPath $First)) -or (-not (Test-Path -LiteralPath $Second))) {
     return $false
   }
-  return (Get-FileHash -Algorithm SHA256 $First).Hash -eq (Get-FileHash -Algorithm SHA256 $Second).Hash
+  return (Get-FileHash -Algorithm SHA256 -LiteralPath $First).Hash -eq (Get-FileHash -Algorithm SHA256 -LiteralPath $Second).Hash
 }
 
 function Test-ManagedCodexWrapper([string]$Path) {
-  if (-not (Test-Path $Path)) {
+  if (-not (Test-Path -LiteralPath $Path)) {
     return $false
   }
-  $content = Get-Content $Path -Raw -ErrorAction SilentlyContinue
+  $content = Get-Content -LiteralPath $Path -Raw -ErrorAction SilentlyContinue
   if ($null -eq $content) {
     return $false
   }
@@ -760,7 +760,7 @@ function Get-WorkerLabel {
 }
 
 function Stop-ManagedProcesses {
-  $pidFiles = @(Get-ChildItem -Path $StateHome -Filter "*.pid" -ErrorAction SilentlyContinue)
+  $pidFiles = @(Get-ChildItem -LiteralPath $StateHome -Filter "*.pid" -ErrorAction SilentlyContinue)
   foreach ($pidFile in $pidFiles) {
     $pidText = Get-Content -LiteralPath $pidFile.FullName -Raw -ErrorAction SilentlyContinue
     $managedPid = 0
@@ -868,8 +868,8 @@ if (Confirm-Step "Remove installer-managed app files and CLI executable?" $Yes) 
   Assert-AppRemovalPreservesCurrentData
   Stop-ManagedProcesses
   Remove-WindowsAutostart
-  Remove-ManagedPath "$BinDir\symphony-trello.ps1"
-  Remove-ManagedPath "$BinDir\symphony-trello.cmd"
+  Remove-ManagedPath (Join-Path $BinDir "symphony-trello.ps1")
+  Remove-ManagedPath (Join-Path $BinDir "symphony-trello.cmd")
   Remove-ManagedCodexArtifacts
   if (Test-InstallerManagedCodexSkill) { Remove-ManagedPath $CodexSkillDir }
   Remove-ManagedPath $Prefix
@@ -877,7 +877,7 @@ if (Confirm-Step "Remove installer-managed app files and CLI executable?" $Yes) 
   Write-Host "Skipped installer-managed files."
 }
 
-if ($RemoveConfig -and (Test-Path $ConfigDir)) {
+if ($RemoveConfig -and (Test-Path -LiteralPath $ConfigDir)) {
   Write-Host
   if (Confirm-Step "Remove local config, .env files, workflows, and connected-board manifest?" $YesLocalData) {
     Remove-ManagedPath $ConfigDir
@@ -886,7 +886,7 @@ if ($RemoveConfig -and (Test-Path $ConfigDir)) {
   }
 }
 
-if ($RemoveWorkspaces -and (Test-Path $WorkspaceRoot)) {
+if ($RemoveWorkspaces -and (Test-Path -LiteralPath $WorkspaceRoot)) {
   Write-Host
   if (Confirm-Step "Remove per-card workspaces?" $YesLocalData) {
     Remove-ManagedPath $WorkspaceRoot
@@ -895,7 +895,7 @@ if ($RemoveWorkspaces -and (Test-Path $WorkspaceRoot)) {
   }
 }
 
-if ($RemoveState -and (Test-Path $StateHome)) {
+if ($RemoveState -and (Test-Path -LiteralPath $StateHome)) {
   Write-Host
   if (Confirm-Step "Remove local state and logs?" $YesLocalData) {
     Remove-ManagedPath $StateHome
