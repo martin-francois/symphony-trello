@@ -37,16 +37,18 @@ server-created resource that must be adopted (GeoIP) is looked up by scope durin
 
 ## Tested versions
 
-| Tool | Version | Pinned in |
-| --- | --- | --- |
-| OpenTofu | 1.12.6 | `infra/posthog/mise.toml` and the CI `setup-opentofu` step (exact, both Renovate-owned); `versions.tf` keeps a `>= 1.12.0` floor |
-| Provider `PostHog/posthog` (registry.opentofu.org/posthog/posthog) | 1.0.21 | `versions.tf`, `infra/posthog/.terraform.lock.hcl` |
-| Node | 24 | `package.json` engines through mise |
-| GitHub CLI | any current | for the secret handoff only |
+The pins hold the tested versions. This page points to them instead of repeating the numbers.
 
-Renovate proposes updates for all of them; provider lookups and lock hashes come from the OpenTofu
-registry through a package rule in `renovate.json`, and the `required_version` floor is excluded so
-Renovate never proposes Terraform releases for it. After a provider update run
+| Tool | Tested version |
+| --- | --- |
+| OpenTofu | `infra/posthog/mise.toml` and `tofu_version` in the `posthog-infra` job of `.github/workflows/ci.yml`; Renovate updates both together. `required_version` in `infra/posthog/versions.tf` is only the oldest supported release |
+| Provider `PostHog/posthog` (registry.opentofu.org/posthog/posthog) | `infra/posthog/versions.tf`, with its hashes in `infra/posthog/.terraform.lock.hcl` |
+| Node.js | [Development Setup](../CONTRIBUTING.md#development-setup) in `CONTRIBUTING.md` |
+| GitHub CLI | any current release; for the secret handoff only |
+
+Renovate proposes updates for the OpenTofu and provider pins; provider lookups and lock hashes come
+from the OpenTofu registry through a package rule in `renovate.json`, and the `required_version`
+floor is excluded so Renovate never proposes Terraform releases for it. After a provider update run
 `scripts/posthog-infra validate`, then `plan`; the lock file changes with the provider version, and
 the CI job's `init` fails on a lock file whose hashes do not match.
 
@@ -63,8 +65,9 @@ the CI job's `init` fails on a lock file whose hashes do not match.
 3. Room for two more projects in the organization. Project names must be unique within an
    organization (case-insensitive), so a leftover project with one of the names blocks creation
    with HTTP 409; rename or delete it first.
-4. `mise install` inside `infra/posthog/` (or any OpenTofu 1.12.x on the path), Node 24, and for the
-   secret handoff an authenticated `gh` with write access to the destination repository.
+4. OpenTofu from `mise install` inside `infra/posthog/`, or the version pinned in its `mise.toml`
+   on the path. Node.js as listed under [Tested versions](#tested-versions). For the secret handoff,
+   an authenticated `gh` with write access to the destination repository.
 5. Inputs: copy `infra/posthog/terraform.tfvars.example` to `infra/posthog/terraform.tfvars`
    (ignored by Git) and set `repository` (your fork, `owner/name`), `release_version`, and
    `release_date`. Set `organization_id` to the UUID or slug of the organization that owns the projects.
