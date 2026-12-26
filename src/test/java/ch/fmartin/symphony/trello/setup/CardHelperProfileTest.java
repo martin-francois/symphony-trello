@@ -4,6 +4,8 @@ import static ch.fmartin.symphony.trello.setup.InstallerScriptFixture.directoryL
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import ch.fmartin.symphony.trello.testsupport.CliRunResult;
+import ch.fmartin.symphony.trello.testsupport.CodexSandbox;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 final class CardHelperProfileTest {
@@ -215,6 +218,117 @@ final class CardHelperProfileTest {
 
         // then
         assertThat(profile).contains("SYMPHONY_TRELLO_CONFIG_DIR = " + json(config));
+    }
+
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void linkedPathsGetRulesThatThePlatformCanEnforce(boolean linux) throws Exception {
+        // given
+        LinkedInstallation installation = linkedInstallation();
+        LocalWorkerPaths paths = installation.paths();
+        CardHelperFiles files = CardHelperFiles.from(paths);
+
+        // when
+        String profile = CardHelperProfile.render(paths, installation.workspace(), Map.of(), linux);
+
+        // then
+        Path real = installation.root().resolve("real");
+        assertThat(profile)
+                .contains(
+                        rule(real.resolve("config"), "deny"),
+                        rule(real.resolve("state"), "deny"),
+                        rule(real.resolve("app"), "read"),
+                        rule(
+                                real.resolve(
+                                        "state-card-requests/" + files.replies().getFileName()),
+                                "read"),
+                        rule(
+                                real.resolve("state-card-requests/"
+                                        + files.requests().getFileName()),
+                                "write"),
+                        rule(installation.workspace().resolve(".git"), "read"));
+        assertThat(List.of(
+                        profile.contains(rule(paths.configDir(), "deny")),
+                        profile.contains(rule(paths.stateHome(), "deny")),
+                        profile.contains(rule(paths.appHome(), "read")),
+                        profile.contains(rule(files.replies(), "read"))))
+                .as("rules at a link exist only where the sandbox can enforce them")
+                .containsOnly(!linux);
+    }
+
+    @CsvSource({
+        "true,config-link,cannot generate card profile: a link to a protected",
+        "false,config-link,cannot generate card profile: a link to a protected",
+        "true,.agents,cannot generate card profile: .git"
+    })
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    @ParameterizedTest
+    void rejectsALinkThatTheAgentCouldReplace(boolean linux, String name, String message) throws Exception {
+        // given
+        Path config = Files.createDirectory(temporary.resolve("config"));
+        Path workspace = Files.createDirectory(temporary.resolve("workspace"));
+        Path link = Files.createSymbolicLink(workspace.resolve(name), config);
+        var paths = new LocalWorkerPaths(
+                temporary.resolve("app"),
+                name.startsWith(".") ? config : link,
+                temporary.resolve("workspaces"),
+                temporary.resolve("state"));
+
+        // when
+        Throwable failure = catchThrowable(() -> CardHelperProfile.render(paths, workspace, Map.of(), linux));
+
+        // then
+        assertThat(failure).isInstanceOf(IOException.class).hasMessageStartingWith(message);
+    }
+
+    @EnabledOnOs(OS.LINUX)
+    @Test
+    void installedCodexStartsWithTheProfileOfALinkedInstallation() throws Exception {
+        // given
+        LinkedInstallation installation = linkedInstallation();
+        CardHelperFiles files = CardHelperFiles.from(installation.paths());
+        files.initialize(installation.paths().configDir());
+        Files.writeString(files.ready(), "ready");
+        String profile = CardHelperProfile.render(installation.paths(), installation.workspace(), Map.of());
+        String script = """
+                cat ../config-link/.env ../real/config/.env ../parent-link/state/worker.log
+                echo changed > ../parent-link/app/launcher
+                echo changed > .git/config
+                cat "$1"/ready.json
+                echo "$SYMPHONY_TRELLO_CONFIG_DIR" > result
+                """.replace("$1", files.replies().toString());
+
+        // when
+        CliRunResult result = CodexSandbox.run(
+                profile, "symphony-cards-" + files.root().getFileName(), installation.workspace(), script);
+
+        // then
+        assertThat(result.exitCode()).as(result.stderr()).isZero();
+        assertThat(result.stdout()).isEqualTo("ready");
+        assertThat(installation.workspace().resolve("result"))
+                .hasContent(installation.root().resolve("real/config").toString());
+        assertThat(installation.root().resolve("real/app/launcher")).hasContent("trusted");
+        assertThat(installation.workspace().resolve(".git")).isEmptyDirectory();
+    }
+
+    private record LinkedInstallation(Path root, LocalWorkerPaths paths, Path workspace) {}
+
+    /// The config directory is a link and everything else is below a linked parent directory.
+    private LinkedInstallation linkedInstallation() throws IOException {
+        Path root = temporary.toRealPath();
+        Path config = Files.createDirectories(root.resolve("real/config"));
+        Files.writeString(config.resolve(".env"), "synthetic-secret");
+        Files.writeString(Files.createDirectory(root.resolve("real/app")).resolve("launcher"), "trusted");
+        Files.writeString(Files.createDirectory(root.resolve("real/state")).resolve("worker.log"), "synthetic-log");
+        Path workspace = Files.createDirectories(root.resolve("workspace/.git")).getParent();
+        Path parent = Files.createSymbolicLink(root.resolve("parent-link"), root.resolve("real"));
+        var paths = new LocalWorkerPaths(
+                parent.resolve("app"),
+                Files.createSymbolicLink(root.resolve("config-link"), config),
+                root.resolve("workspaces"),
+                parent.resolve("state"));
+        return new LinkedInstallation(root, paths, workspace);
     }
 
     @Test
