@@ -812,7 +812,12 @@ function Test-SameDirectory([string]$First, [string]$Second) {
 
 function Stop-CardHelper {
   $helperHome = Join-Path $StateHome "card-helper"
-  foreach ($directory in @(Get-ChildItem -LiteralPath $helperHome -Directory -ErrorAction SilentlyContinue)) {
+  # The helper keeps its record next to the state directory it was started with. When the selected state
+  # directory is a link, that can be next to the link's target.
+  $requestsHomes = @($CardRequestsHome)
+  $linkedRequestsHome = (Get-ResolvedCleanupPath $StateHome) + "-card-requests"
+  if (-not (Test-SameDirectory $CardRequestsHome $linkedRequestsHome)) { $requestsHomes += $linkedRequestsHome }
+  foreach ($directory in @(Get-ChildItem -LiteralPath $requestsHomes -Filter "*-replies" -Directory -ErrorAction SilentlyContinue)) {
     if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
     $readyPath = Join-Path $directory.FullName "ready.json"
     $readyFile = Get-Item -LiteralPath $readyPath -ErrorAction SilentlyContinue
@@ -837,7 +842,8 @@ function Stop-CardHelper {
     if ($process.CommandLine -notmatch $CardHelperArgumentsPattern) { continue }
     $recordedRoot = $Matches["root"]
     $recordedConfig = $Matches["config"]
-    if (-not (Test-SameDirectory $recordedRoot $directory.FullName) -or
+    $helperId = $directory.Name -replace '-replies$', ''
+    if (-not (Test-SameDirectory $recordedRoot (Join-Path $helperHome $helperId)) -or
         -not (Test-SameDirectory $recordedConfig $ConfigDir)) { continue }
     if ($DryRun) {
       Write-Status "WOULD STOP" "  trusted card helper pid=$helperPid"

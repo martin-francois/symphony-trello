@@ -1451,8 +1451,9 @@ function Get-ManagedStateRootsWithPid {
 }
 
 function Test-LiveCardHelperPid {
-  $helperHome = Join-Path $StateHome "card-helper"
-  foreach ($directory in @(Get-ChildItem -LiteralPath $helperHome -Directory -ErrorAction SilentlyContinue)) {
+  $separators = @([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+  $requestsHome = $StateHome.TrimEnd($separators) + "-card-requests"
+  foreach ($directory in @(Get-ChildItem -LiteralPath $requestsHome -Filter "*-replies" -Directory -ErrorAction SilentlyContinue)) {
     if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
     $readyPath = Join-Path $directory.FullName "ready.json"
     $readyFile = Get-Item -LiteralPath $readyPath -ErrorAction SilentlyContinue
@@ -2389,7 +2390,10 @@ param(
 `$BinDir = $BinDirLiteral
 `$CodexNpmPrefix = $CodexNpmPrefixLiteral
 `$env:PATH = "`$BinDir;`$CodexNpmPrefix;`$CodexNpmPrefix\bin;`$env:PATH"
-New-Item -ItemType Directory -Force -Path `$StateHome | Out-Null
+# Card commands run in a sandbox that denies the state home, where even this no-op can fail.
+if (`$ScriptArgs.Count -eq 0 -or `$ScriptArgs[0] -ne "card") {
+  New-Item -ItemType Directory -Force -Path `$StateHome | Out-Null
+}
 function Invoke-SetupCli {
   param([string[]]`$CliArgs = @())
   `$classpath = @(

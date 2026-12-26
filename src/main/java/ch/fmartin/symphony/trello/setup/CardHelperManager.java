@@ -69,8 +69,9 @@ final class CardHelperManager {
         }
         // A stale record must not pass for the readiness of the helper started below.
         discardStaleReadiness(files);
-        try (var watcher = files.root().getFileSystem().newWatchService()) {
-            files.root().register(watcher, StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_MODIFY);
+        try (var watcher = files.replies().getFileSystem().newWatchService()) {
+            files.replies()
+                    .register(watcher, StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_MODIFY);
             ManagedProcessHandle started = platform.start(
                     command(paths, files),
                     paths.appHome(),

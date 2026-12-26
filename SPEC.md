@@ -6065,8 +6065,14 @@ Credential boundary and lifecycle:
   claimed, because the helper may already execute it.
 - Restricted external agents MUST use the operator-generated profile before starting their session.
   It grants writes only to the installation's request directory beneath a sibling of runtime state
-  named `<state-directory-name>-card-requests`, keeps replies and installation
-  files read-only, and denies credentials, config and helper-private state. Both restricted worker
+  named `<state-directory-name>-card-requests`, and keeps installation files read-only. It denies
+  credentials, config and all runtime state, including worker logs and every helper's private state.
+  Of the helper files, it lets the agent read only the selected installation's request directory and
+  its replies directory, which holds readiness and responses beside the request directory. The replies
+  directory MUST be outside runtime state, because a Codex sandbox does not reopen a readable
+  directory beneath a denied one. The profile MUST also deny the queues and replies of the other
+  helpers that exist when it is generated, and generation MUST fail when the installation or its
+  wrappers are inside runtime state. Both restricted worker
   and external profiles MUST protect the installed wrapper directory and canonical launch-path
   aliases, including wrappers installed outside the application directory. The operator MUST launch
   the external agent without credential-bearing environment variables, keep its workspace outside

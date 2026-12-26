@@ -2323,8 +2323,9 @@ managed_state_roots_with_pid() {
 }
 
 has_live_card_helper_pid() {
-  local ready pid
-  for ready in "$STATE_HOME"/card-helper/*/ready.json; do
+  local requests_home ready pid
+  requests_home="$(normalize_path "$STATE_HOME")-card-requests"
+  for ready in "$requests_home"/*-replies/ready.json; do
     [[ -f "$ready" && ! -L "$ready" && ! -L "${ready%/ready.json}" ]] || continue
     pid="$(head -c 1024 "$ready" | sed -nE 's/.*"pid"[ ]*:[ ]*([0-9]+).*/\1/p')"
     if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" >/dev/null 2>&1; then
@@ -3739,7 +3740,8 @@ CODEX_NPM_BIN_DIR=$CODEX_NPM_BIN_DIR_LITERAL
 if [[ -n "\$BREW_OPENJDK_BIN" && -d "\$BREW_OPENJDK_BIN" ]]; then export PATH="\$BREW_OPENJDK_BIN:\$PATH"; fi
 if [[ -d "\$CODEX_NPM_BIN_DIR" ]]; then export PATH="\$CODEX_NPM_BIN_DIR:\$PATH"; fi
 export PATH="\$BIN_DIR:\$PATH"
-mkdir -p "\$STATE_HOME"
+# Card commands run in a sandbox that denies the state home, where even this no-op can fail.
+if [[ "\${1:-}" != card ]]; then mkdir -p "\$STATE_HOME"; fi
 exec_setup_cli() {
   local classpath="\$APP_HOME/target/quarkus-app/quarkus-run.jar:\$APP_HOME/target/quarkus-app/app/*:\$APP_HOME/target/quarkus-app/lib/main/*:\$APP_HOME/target/quarkus-app/quarkus/*"
   local caller_dir="\$PWD"
