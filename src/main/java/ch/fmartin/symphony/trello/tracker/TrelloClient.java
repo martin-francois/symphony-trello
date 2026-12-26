@@ -128,7 +128,7 @@ public class TrelloClient implements TrackerClient {
         List<Card> candidates = new ArrayList<>();
         Map<String, CommentActivity> commentActivity = new HashMap<>();
         for (Map<String, Object> cardPayload : payload) {
-            normalize(cardPayload, context, config).ifPresent(card -> {
+            normalizeOrSkip(cardPayload, context, config).ifPresent(card -> {
                 if (!isActive(card, config) || isTerminal(card, config)) {
                     return;
                 }
@@ -155,7 +155,7 @@ public class TrelloClient implements TrackerClient {
                 "boards/" + encodeSegment(context.boardId()) + "/cards/all",
                 Map.of("fields", CARD_FIELDS, "filter", "all"));
         List<Card> normalized = boardCards.stream()
-                .map(card -> normalize(card, context, config))
+                .map(card -> normalizeOrSkip(card, context, config))
                 .flatMap(Optional::stream)
                 .filter(card -> isTerminal(card, config))
                 // Keep this mutable: archived terminal cards are appended below before de-duplication.
@@ -184,7 +184,7 @@ public class TrelloClient implements TrackerClient {
     private void appendTerminalCards(
             List<Card> cards, List<Map<String, Object>> payloads, BoardContext context, EffectiveConfig config) {
         for (Map<String, Object> payload : payloads) {
-            normalize(payload, context, config)
+            normalizeOrSkip(payload, context, config)
                     .filter(card -> isTerminal(card, config))
                     .ifPresent(cards::add);
         }
@@ -1232,6 +1232,21 @@ public class TrelloClient implements TrackerClient {
                 .findAny();
     }
 
+    /// Maps one card of a board fetch and skips it when its payload is malformed, so one card cannot stop
+    /// the fetch for the whole board. It covers no request, so a failed request still fails the fetch.
+    private static Optional<Card> normalizeOrSkip(
+            Map<String, Object> payload, BoardContext context, EffectiveConfig config) {
+        try {
+            return normalize(payload, context, config);
+        } catch (TrelloException e) {
+            if (!"trello_unknown_payload".equals(e.code())) {
+                throw e;
+            }
+            LOG.warnf("trello_card outcome=skipped reason=%s card_id=%s", e.code(), string(payload.get("id")));
+            return Optional.empty();
+        }
+    }
+
     /// Maps one Trello card payload, as Jackson parses it from a card response, to a [Card]. It sends no
     /// request, so a test in this package can map a parsed payload without HTTP.
     static Optional<Card> normalize(Map<String, Object> payload, BoardContext context, EffectiveConfig config) {
@@ -1725,7 +1740,7 @@ public class TrelloClient implements TrackerClient {
     }
 
     // A malformed field Trello sets fails the card it belongs to. Per-card lookups catch TrelloException and
-    // report that one card as failed instead of aborting the whole lookup.
+    // report that one card as failed, and board fetches skip it, instead of aborting for every card.
     private static TrelloException malformedField(
             String field, String expected, Object value, @Nullable Throwable cause) {
         return new TrelloException(

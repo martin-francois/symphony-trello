@@ -172,5 +172,5 @@ weights of all six targets. Keep manually supplied seconds as a full target shar
 The first finding was fixed by applying the existing malformed-payload contract: `instant` and
 `decimal` now throw `TrelloException("trello_unknown_payload")` like `integer` already did for
 `idShort`. `SPEC.md` Section 11.3 states that rule for every parsed field. Per-card lookups now report
-such a card as failed. Candidate and terminal fetches still fail as a whole when one card is
-malformed; [GitHub issue #835](https://github.com/martin-francois/symphony-trello/issues/835) tracks skipping that card instead.
+such a card as failed. Candidate and terminal fetches skip it, as
+[ADR 0168](0168-skip-malformed-cards-in-board-fetches.md) decides.

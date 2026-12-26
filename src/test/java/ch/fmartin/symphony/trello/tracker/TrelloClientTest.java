@@ -17,6 +17,7 @@ import ch.fmartin.symphony.trello.config.EnvironmentSource;
 import ch.fmartin.symphony.trello.config.EnvironmentSources;
 import ch.fmartin.symphony.trello.domain.Card;
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
+import ch.fmartin.symphony.trello.testsupport.ThreadLogRecords;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import com.google.common.base.Splitter;
 import java.math.BigDecimal;
@@ -34,6 +35,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
+import java.util.logging.Level;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -512,6 +515,54 @@ final class TrelloClientTest {
                 .isInstanceOfSatisfying(
                         CardLookupResult.Failed.class,
                         failed -> assertThat(failed.code()).isEqualTo("trello_unknown_payload"));
+    }
+
+    @EnumSource(BoardCardFetch.class)
+    @ParameterizedTest
+    void malformedCardIsSkippedWithAWarningAndTheOtherCardsAreReturned(BoardCardFetch fetch) {
+        // Expected WARN in the build log (issue #354): skipping the malformed Trello card is the
+        // production behavior under test.
+        // given
+        replaceRoute(
+                fetch.path,
+                200,
+                "[" + fetch.cardJson(BoardCardFetch.MALFORMED_CARD_ID, ",\"due\":\"not-a-date\"") + ","
+                        + fetch.cardJson(BoardCardFetch.VALID_CARD_ID, "") + "]");
+        var client = new TrelloClient(new JsonMapper());
+        try (var logs = ThreadLogRecords.onCurrentThread(TrelloClient.class)) {
+
+            // when
+            List<Card> cards = fetch.cards(client, config(fetch.board, Map.of()));
+
+            // then
+            assertThat(cards)
+                    .extracting(Card::id)
+                    .contains(BoardCardFetch.VALID_CARD_ID)
+                    .doesNotContain(BoardCardFetch.MALFORMED_CARD_ID);
+            assertThat(logs.records()).singleElement().satisfies(warning -> {
+                assertThat(warning.getLevel()).isEqualTo(Level.WARNING);
+                assertThat(warning.getMessage().formatted(warning.getParameters()))
+                        .isEqualTo("trello_card outcome=skipped reason=trello_unknown_payload card_id="
+                                + BoardCardFetch.MALFORMED_CARD_ID);
+            });
+        }
+    }
+
+    @EnumSource(BoardCardFetch.class)
+    @ParameterizedTest
+    void failedCardRequestFailsTheWholeFetch(BoardCardFetch fetch) {
+        // given
+        replaceRoute(fetch.path, 500, "{}");
+        var client = new TrelloClient(new JsonMapper());
+
+        // when
+        Throwable failure = catchThrowable(() -> fetch.cards(client, config(fetch.board, Map.of())));
+
+        // then
+        assertThat(failure)
+                .isInstanceOfSatisfying(
+                        TrelloException.class,
+                        exception -> assertThat(exception.code()).isEqualTo("trello_api_status"));
     }
 
     @Test
@@ -1713,6 +1764,11 @@ final class TrelloClientTest {
                 .withResolvedBoardId(boardId.equals("input") ? "board-1" : boardId);
     }
 
+    private void replaceRoute(String path, int status, String body) {
+        trello.remove(path);
+        trello.on(path, exchange -> respond(exchange, status, body));
+    }
+
     private void configureMultiQueueBoard() {
         trello.remove("/1/boards/board-1/lists");
         trello.on(
@@ -2128,6 +2184,55 @@ final class TrelloClientTest {
         return """
                 {"id":"%s","name":"Found","idList":"lookup-review","idBoard":"lookup-board","closed":false,"shortLink":"found","idShort":%s,"labels":[],"actions":[]}
                 """.formatted(cardId, idShortToken);
+    }
+
+    /// Every request that reads a list of card payloads for a board fetch.
+    private enum BoardCardFetch {
+        CANDIDATES("input", "/1/boards/board-1/cards/open", "board-1", "list-todo", TrelloClient::fetchCandidateCards),
+        TERMINAL_BOARD_CARDS(
+                "terminal-input",
+                "/1/boards/terminal-board/cards/all",
+                "terminal-board",
+                "terminal-done",
+                TrelloClient::fetchTerminalCards),
+        TERMINAL_ARCHIVED_LIST_CARDS(
+                "terminal-input",
+                "/1/lists/terminal-archived/cards",
+                "terminal-board",
+                "terminal-archived",
+                TrelloClient::fetchTerminalCards);
+
+        static final String MALFORMED_CARD_ID = "000000000000000000000201";
+        static final String VALID_CARD_ID = "000000000000000000000202";
+
+        private final String board;
+        private final String path;
+        private final String boardId;
+        private final String listId;
+        private final BiFunction<TrelloClient, EffectiveConfig, List<Card>> fetch;
+
+        BoardCardFetch(
+                String board,
+                String path,
+                String boardId,
+                String listId,
+                BiFunction<TrelloClient, EffectiveConfig, List<Card>> fetch) {
+            this.board = board;
+            this.path = path;
+            this.boardId = boardId;
+            this.listId = listId;
+            this.fetch = fetch;
+        }
+
+        List<Card> cards(TrelloClient client, EffectiveConfig config) {
+            return fetch.apply(client, config);
+        }
+
+        String cardJson(String cardId, String extraFields) {
+            return """
+                    {"id":"%s","name":"Card","idList":"%s","idBoard":"%s","closed":false,"labels":[]%s}
+                    """.formatted(cardId, listId, boardId, extraFields);
+        }
     }
 
     // Trello sets these fields, so a malformed value means Trello sent a payload this client does not
