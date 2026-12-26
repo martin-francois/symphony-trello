@@ -105,6 +105,7 @@ final class CardHelperFilesTest {
                         files.root(),
                         files.requests(),
                         files.submissions(),
+                        files.replies(),
                         files.responses(),
                         files.privateState()))
                 .allSatisfy(directory -> assertOwnerOnly(directory, owner));
@@ -120,7 +121,7 @@ final class CardHelperFilesTest {
         UserPrincipal reader = otherPrincipal(temporary, Files.getOwner(config));
         AclEntry read = transportGrant(reader, AclEntryPermission.READ_DATA);
         AclEntry write = transportGrant(reader, AclEntryPermission.WRITE_DATA);
-        addGrant(files.root(), read);
+        addGrant(files.replies(), read);
         addGrant(files.responses(), read);
         addGrant(files.requests(), write);
 
@@ -135,7 +136,8 @@ final class CardHelperFilesTest {
     }
 
     @CsvSource({
-        "root,WRITE_DATA",
+        "root,READ_DATA",
+        "replies,WRITE_DATA",
         "responses,WRITE_DATA",
         "requests,WRITE_ACL",
         "requests,WRITE_OWNER",
@@ -151,6 +153,7 @@ final class CardHelperFilesTest {
         CardHelperFiles files = fixture.files();
         Path target = switch (directory) {
             case "root" -> files.root();
+            case "replies" -> files.replies();
             case "responses" -> files.responses();
             case "requests" -> files.requests();
             case "submissions" -> files.submissions();

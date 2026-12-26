@@ -800,7 +800,7 @@ function Get-WorkerLabel {
 
 function Stop-CardHelper {
   $helperHome = Join-Path $StateHome "card-helper"
-  foreach ($directory in @(Get-ChildItem -LiteralPath $helperHome -Directory -ErrorAction SilentlyContinue)) {
+  foreach ($directory in @(Get-ChildItem -LiteralPath $CardRequestsHome -Filter "*-replies" -Directory -ErrorAction SilentlyContinue)) {
     if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
     $readyPath = Join-Path $directory.FullName "ready.json"
     $readyFile = Get-Item -LiteralPath $readyPath -ErrorAction SilentlyContinue
@@ -821,7 +821,8 @@ function Stop-CardHelper {
       }
       continue
     }
-    $marker = "-Dsymphony.trello.card_helper_root=$($directory.FullName)"
+    $helperId = $directory.Name -replace '-replies$', ''
+    $marker = "-Dsymphony.trello.card_helper_root=$(Join-Path $helperHome $helperId)"
     if (-not (Test-CommandLineArgument $process.CommandLine $marker) -or
         -not (Test-CommandLineArgument $process.CommandLine "ch.fmartin.symphony.trello.setup.CardHelperMain") -or
         -not (Test-CommandLineArgument $process.CommandLine $ConfigDir)) { continue }

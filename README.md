@@ -820,13 +820,17 @@ The helper works while board workers are stopped. From a trusted terminal, run
 `symphony-trello card-helper start`, then `symphony-trello card-helper profile --agent-workspace PATH`.
 Use the external agent's project directory as `PATH`; omitting the option selects the current directory. Merge the printed
 TOML into the external agent's Codex configuration and select its printed `default_permissions`
-profile before starting the agent. The generated profile denies config and credential reads,
-permits writes to that project and the selected helper's request queue, and keeps responses and installed code read-only. Changing the agent's working directory does not grant additional writes. Start the agent
+profile before starting the agent. The generated profile denies reads of config, credentials and
+runtime state, which includes worker logs and the private files of every helper. It permits writes to
+that project and the selected helper's request queue, and keeps that helper's responses and installed
+code read-only. Changing the agent's working directory does not grant additional writes. Start the agent
 without Trello credentials or aliases in its environment. Keep its working directory outside the
 installation, config and runtime directories. Regenerate the profile after changing credential
-sources or upgrading the helper. Requests live beneath a sibling of runtime state named
+sources, upgrading the helper, or starting a helper for another manifest or config directory that
+shares the runtime state. Until then, on Linux and macOS, the agent can read the requests and
+responses of that new helper, but not its private files. Requests and responses live beneath a sibling of runtime state named
 `<state-directory-name>-card-requests`; keep runtime state outside the installation and wrapper
-folders so that request storage remains outside their read-only rules. The selected project and the
+folders, and those folders outside runtime state, so that their rules do not overlap. The selected project and the
 shared request-storage directory must also be separate: neither may contain the other. Profile
 generation rejects overlaps, including filesystem aliases. An already-running parent
 agent cannot be confined by a CLI command it launches.

@@ -123,8 +123,11 @@ Enumerating other queues was rejected because a helper started later would escap
 read-only parent with a writable child is not supported by the Windows elevated sandbox. Requiring
 separate storage therefore gives existing and future manifests the same boundary on each platform.
 
-The profile keeps the state home read-only and grants writes
-only to that installation's request directory. Restricted workers deny this request storage as well
+The profile denies the state home and grants writes
+only to that installation's request directory. Readiness and responses are in a sibling of the
+request directory, which is the only other helper storage the client may read.
+[ADR 0176](0176-limit-the-external-card-profile-to-the-selected-helper.md) records why they left the
+state home. Restricted workers deny this request storage as well
 as state, so moving the queue does not grant workers board-wide command authority. Keeping requests
 under state was rejected because the Windows elevated sandbox refuses a writable descendant below
 a read-only carveout. The generated profile explicitly grants read access to each protected transport

@@ -1648,11 +1648,14 @@ process_has_arg() {
 }
 
 stop_card_helper() {
-  local ready root pid inspection_status
-  for ready in "$STATE_HOME"/card-helper/*/ready.json; do
+  local ready replies helper_id root pid inspection_status
+  for ready in "$CARD_REQUESTS_HOME"/*-replies/ready.json; do
     [[ -f "$ready" && ! -L "$ready" ]] || continue
-    root="${ready%/ready.json}"
-    [[ ! -L "$root" ]] || continue
+    replies="${ready%/ready.json}"
+    [[ ! -L "$replies" ]] || continue
+    helper_id="${replies##*/}"
+    helper_id="${helper_id%-replies}"
+    root="$(normalize_path "$STATE_HOME")/card-helper/$helper_id"
     pid="$(head -c 1024 "$ready" | sed -nE 's/.*"pid"[ ]*:[ ]*([0-9]+).*/\1/p')"
     [[ "$pid" =~ ^[1-9][0-9]*$ ]] || continue
     kill -0 "$pid" >/dev/null 2>&1 || continue
