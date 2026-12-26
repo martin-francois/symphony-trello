@@ -1,5 +1,6 @@
 package ch.fmartin.symphony.trello.setup;
 
+import static ch.fmartin.symphony.trello.setup.InstallerScriptFixture.directoryLink;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,6 +35,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -238,6 +245,37 @@ final class CardHelperProcessTest {
     }
 
     @Test
+    void configurationReplacedByALinkToItsNewPlaceNeverHasTwoHelpers() throws Exception {
+        // given
+        Path config = Files.createDirectory(temporary.resolve("config"));
+        var paths =
+                new LocalWorkerPaths(temporary, config, temporary.resolve("workspaces"), temporary.resolve("state"));
+        Path previous = CardHelperFiles.from(paths).ready();
+        var manager = new CardHelperManager();
+        try (var out = new PrintStream(OutputStream.nullOutputStream())) {
+            manager.start(paths, out);
+            directoryLink(config, Files.move(config, temporary.resolve("moved-config")));
+            Path current = CardHelperFiles.from(paths).ready();
+            try {
+
+                // when
+                Throwable refused = catchThrowable(() -> manager.start(paths, out));
+                boolean startedSecond = Files.exists(current);
+                manager.stopAll(paths, out);
+                manager.start(paths, out);
+
+                // then
+                assertThat(refused).isInstanceOf(IOException.class).hasMessageContaining("card-helper stop --all");
+                assertThat(startedSecond).as("a second helper started").isFalse();
+                assertThat(previous).doesNotExist();
+                assertThat(current).isRegularFile();
+            } finally {
+                manager.stopAll(paths, out);
+            }
+        }
+    }
+
+    @Test
     void failedCommandInspectionNeitherDuplicatesNorSignalsTheLiveHelper() throws Exception {
         // given
         Path config = Files.createDirectory(temporary.resolve("config"));
@@ -305,6 +343,40 @@ final class CardHelperProcessTest {
         assertThat(result.stdout()).isEmpty();
         assertThat(state.resolve("troubleshooting")).doesNotExist();
         assertThat(config.resolve(DiagnosticsTokenHasher.KEY_FILE_NAME)).doesNotExist();
+    }
+
+    @Test
+    void simultaneousFirstStartsThroughDifferentSpellingsShareOneHelper() throws Exception {
+        // given
+        Path config = Files.createDirectory(temporary.resolve("config"));
+        Path link = directoryLink(temporary.resolve("config-alias"), config);
+        Path state = temporary.resolve("state");
+        var direct = new LocalWorkerPaths(temporary, config, temporary.resolve("workspaces"), state);
+        var alias = new LocalWorkerPaths(temporary, link, direct.workspaceRoot(), state);
+        var manager = new CardHelperManager();
+        var together = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2);
+                var out = new PrintStream(OutputStream.nullOutputStream())) {
+            try {
+
+                // when
+                List<Future<Path>> starts = executor.invokeAll(Stream.of(direct, alias)
+                        .<Callable<Path>>map(paths -> () -> {
+                            together.await(30, TimeUnit.SECONDS);
+                            manager.start(paths, out);
+                            return CardHelperFiles.from(paths).ready();
+                        })
+                        .toList());
+
+                // then
+                assertThat(starts.getFirst().get())
+                        .isRegularFile()
+                        .isEqualTo(starts.get(1).get());
+                assertThat(CardHelperInstallations.find(alias)).hasSize(1);
+            } finally {
+                manager.stop(direct, out);
+            }
+        }
     }
 
     private static String relativeApplicationClasspath() {

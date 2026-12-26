@@ -4585,6 +4585,13 @@ that a second formatting pass leaves the source unchanged.
   preserving each manifest identity and leaving helpers for other config directories running. A failed
   helper restart MUST NOT keep planned workers stopped: the installer MUST start them first, MUST
   try the helpers again, and MUST report partial success only when the workers started.
+  Every spelling of a config directory, including a link, MUST select the same helper for the same
+  manifest and state home, also when first starts run at the same time. A link that is changed to
+  another config directory MUST select that directory's helper, and a running helper MUST keep serving
+  the configuration it was started for. When a config directory was moved and replaced by a link, start
+  MUST refuse while the helper started at the previous path runs, and MUST name the command that stops
+  it. The external profile MUST give the client the real path of a
+  linked config directory, because the client may be unable to resolve it.
   Stop and disconnect MUST preserve the connection when an occupied status port does not return
   a verifiable worker identity and no owned process can be stopped. Helper shutdown MUST remain
   usable after the config directory is moved or deleted, using retained process identity.

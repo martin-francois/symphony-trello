@@ -1,5 +1,6 @@
 package ch.fmartin.symphony.trello.setup;
 
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -12,10 +13,13 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,6 +27,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -73,6 +79,59 @@ final class CardHelperClientTest {
             assertThat(result).isZero();
             assertThat(output.toString(StandardCharsets.UTF_8)).isEqualTo("card result\n");
         }
+    }
+
+    /// A sandbox denies the config directory. Here nobody can look at the link that selects it.
+    @CsvSource({"true,true", "false,false"})
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    @ParameterizedTest
+    void restrictedClientFindsTheHelperOfALinkThroughItsProfile(boolean usesProfile, boolean reached) throws Exception {
+        // given
+        Path config = Files.createDirectory(temporary.resolve("trusted-config"));
+        Path denied = Files.createDirectory(temporary.resolve("denied"));
+        Path link = Files.createSymbolicLink(denied.resolve("config-alias"), config);
+        var paths = new LocalWorkerPaths(
+                temporary.resolve("app"), link, temporary.resolve("workspaces"), temporary.resolve("state"));
+        Map<String, String> environment = new HashMap<>(Map.of(
+                "SYMPHONY_TRELLO_CONFIG_DIR", link.toString(),
+                "SYMPHONY_TRELLO_STATE_HOME", paths.stateHome().toString()));
+        if (usesProfile) {
+            environment.putAll(profileEnvironment(CardHelperProfile.render(paths, paths.workspaceRoot(), Map.of())));
+        }
+        var client = new CardHelperClient(environment, TIMEOUT);
+        try (var server = new CardHelperServer(config, CardHelperFiles.from(paths), (request, out) -> 0);
+                var executor = Executors.newSingleThreadExecutor();
+                var out = new PrintStream(OutputStream.nullOutputStream())) {
+            var serving = executor.submit(() -> {
+                server.serve();
+                return null;
+            });
+            Files.setPosixFilePermissions(denied, Set.of());
+
+            // when
+            Throwable failure;
+            try (server) {
+                failure = catchThrowable(() -> client.run(request(), out));
+            } finally {
+                Files.setPosixFilePermissions(denied, PosixFilePermissions.fromString("rwx------"));
+            }
+            serving.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+
+            // then
+            assertThat(failure == null)
+                    .as("client result without a failure: %s", failure)
+                    .isEqualTo(reached);
+        }
+    }
+
+    private static Map<String, String> profileEnvironment(String profile) {
+        String table = "[shell_environment_policy.set]\n";
+        return profile.substring(profile.indexOf(table) + table.length())
+                .lines()
+                .map(line -> line.split(" = ", 2))
+                .collect(toImmutableMap(
+                        variable -> variable[0],
+                        variable -> CardHelperProtocol.json().readValue(variable[1], String.class)));
     }
 
     @Test

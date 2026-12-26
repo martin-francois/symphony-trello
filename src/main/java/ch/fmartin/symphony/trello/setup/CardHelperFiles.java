@@ -42,13 +42,50 @@ record CardHelperFiles(Path root) {
             AclEntryPermission.EXECUTE, AclEntryPermission.SYNCHRONIZE);
     private static final Set<AclEntryPermission> REQUEST_ACCESS = requestAccess();
 
+    /// One configuration and manifest has one identity, however its directory is spelled. Every
+    /// spelling therefore meets at the same process lock and the same transport directories.
     static CardHelperFiles from(LocalWorkerPaths paths) {
-        String identity = paths.configDir().toString();
-        if (!paths.manifestPath().equals(paths.configDir().resolve(ConnectedBoardManifest.FILE_NAME))) {
-            identity += "\n" + paths.manifestPath();
+        return identifiedBy(resolve(paths));
+    }
+
+    /// The files of an installation whose paths were resolved when its helper started.
+    static CardHelperFiles identifiedBy(LocalWorkerPaths resolved) {
+        String identity = resolved.configDir().toString();
+        if (!resolved.usesDefaultManifest()) {
+            identity += "\n" + resolved.manifestPath();
         }
         String installation = Sha3.sha3_256(identity);
-        return new CardHelperFiles(paths.stateHome().resolve("card-helper").resolve(installation));
+        return new CardHelperFiles(resolved.stateHome().resolve("card-helper").resolve(installation));
+    }
+
+    /// The config directory and manifest without links. A manifest keeps its own name, because
+    /// replacing a manifest replaces a link in its place. The config directory is resolved only once:
+    /// a link that changes meanwhile must not combine one configuration with another one's manifest.
+    static LocalWorkerPaths resolve(LocalWorkerPaths paths) {
+        Path config = resolve(paths.configDir());
+        Path manifest = paths.manifestPath();
+        Path directory = manifest.resolve("..").normalize();
+        if (directory.equals(paths.configDir())) {
+            directory = config;
+        } else if (directory.startsWith(paths.configDir())) {
+            directory = resolve(config.resolve(paths.configDir().relativize(directory)));
+        } else {
+            directory = resolve(directory);
+        }
+        return new LocalWorkerPaths(paths.appHome(), config, paths.workspaceRoot(), paths.stateHome())
+                .withManifestPath(directory.resolve(PathNames.fileName(manifest)));
+    }
+
+    /// Resolves the nearest existing ancestor and keeps the rest, so that a removed config directory
+    /// keeps its identity and a restricted client needs to resolve only the readable part. A link
+    /// without a target keeps its own name, because its text can name an unrelated directory.
+    private static Path resolve(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException unresolvable) {
+            Path parent = path.getParent();
+            return parent == null ? path : resolve(parent).resolve(PathNames.fileName(path));
+        }
     }
 
     Path requests() {
