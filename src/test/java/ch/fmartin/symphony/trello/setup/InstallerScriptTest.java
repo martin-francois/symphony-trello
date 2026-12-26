@@ -6523,7 +6523,7 @@ final class InstallerScriptTest {
         // then
         assertThat(result.exitCode()).isNotZero();
         assertThat(result.output())
-                .contains("Missing value for --prefix")
+                .contains("--prefix must not be blank.")
                 .doesNotContain("Install:", "WOULD clone or update:", "/--bin-dir");
     }
 
@@ -6926,7 +6926,7 @@ final class InstallerScriptTest {
 
         // then
         assertThat(result.exitCode()).isNotZero();
-        assertThat(result.output()).contains("Missing value for --repo").doesNotContain("WOULD clone or update:");
+        assertThat(result.output()).contains("--repo must not be blank.").doesNotContain("WOULD clone or update:");
         assertThat(prefix).doesNotExist();
     }
 
@@ -7114,6 +7114,234 @@ final class InstallerScriptTest {
                         bin.getFileName() + "\\symphony-trello.ps1");
     }
 
+    @MethodSource("powerShellArgumentScenarios")
+    @ParameterizedTest(name = "{0}")
+    void powershellScriptsReadArgumentsTheSameThroughFileAndCallOperatorWhenAvailable(
+            PowerShellArgumentScenario scenario) throws Exception {
+        // given
+        List<List<String>> hosts = powerShellHosts();
+        assumeFalse(hosts.isEmpty());
+        Path root = temporaryDirectory.resolve("ps arguments [a]");
+        List<String> arguments = new ArrayList<>();
+        var callOperatorCommand = new StringBuilder("& ./" + scenario.script());
+        for (String template : scenario.arguments()) {
+            String argument = template.replace("ROOT", root.toString());
+            arguments.add(argument);
+            callOperatorCommand.append(' ').append(argument.startsWith("-") ? argument : powerShellLiteral(argument));
+        }
+        Map<String, String> environment = withEnvironment(
+                nonWindowsPowerShellEnvironment(),
+                Map.of(
+                        "SYMPHONY_HOME",
+                        temporaryDirectory.resolve("env-home [e]").toString(),
+                        "SYMPHONY_TRELLO_REPO_URL",
+                        "https://example.invalid/synthetic/repo.git",
+                        "SYMPHONY_TRELLO_REF",
+                        "synthetic-ref",
+                        "SYMPHONY_TRELLO_VERSION",
+                        "9.8.7",
+                        "SYMPHONY_TRELLO_INSTALL_SOURCE",
+                        scenario.installSource()));
+
+        for (List<String> host : hosts) {
+            List<String> fileCommand = new ArrayList<>(command(host, "-File", "./" + scenario.script()));
+            fileCommand.addAll(arguments);
+
+            // when
+            ProcessResult throughFile = run(environment, fileCommand.toArray(String[]::new));
+            ProcessResult throughCallOperator = run(
+                    environment,
+                    command(host, "-Command", callOperatorCommand.toString()).toArray(String[]::new));
+
+            // then
+            assertThat(throughCallOperator.output())
+                    .as("call operator through %s", host)
+                    .contains(scenario.expectedOutput());
+            assertThat(throughCallOperator)
+                    .as("same result as -File through %s", host)
+                    .isEqualTo(throughFile);
+        }
+        assertThat(root).doesNotExist();
+    }
+
+    private static Stream<PowerShellArgumentScenario> powerShellArgumentScenarios() {
+        String environmentRepository = "Repository: https://example.invalid/synthetic/repo.git";
+        return Stream.of(
+                new PowerShellArgumentScenario(
+                        "installer help with an environment repository",
+                        "install.ps1",
+                        List.of("--no-update-path", "--bin-dir", "ROOT/bin", "-Help"),
+                        List.of("Usage:")),
+                new PowerShellArgumentScenario(
+                        "installer help alone", "install.ps1", List.of("--help"), List.of("Usage:")),
+                new PowerShellArgumentScenario(
+                        "uninstaller help alone", "uninstall.ps1", List.of("--help"), List.of("Usage:")),
+                new PowerShellArgumentScenario(
+                        "installer keeps every environment default",
+                        "install.ps1",
+                        List.of("--dry-run", "--no-onboard", "--no-update-path", "--bin-dir", "ROOT/bin"),
+                        List.of(environmentRepository, "Ref: synthetic-ref", "env-home [e]", "ps arguments [a]")),
+                new PowerShellArgumentScenario(
+                        "installer keeps the environment version of a release archive",
+                        "install.ps1",
+                        List.of("--dry-run", "--no-onboard"),
+                        List.of("Version: 9.8.7", "/v9.8.7/symphony-trello-9.8.7.zip"),
+                        "release-archive"),
+                new PowerShellArgumentScenario(
+                        "installer option replaces only its own default",
+                        "install.ps1",
+                        List.of("--dry-run", "--no-onboard", "--ref", "explicit-ref"),
+                        List.of(environmentRepository, "Ref: explicit-ref")),
+                new PowerShellArgumentScenario(
+                        "installer mixes a named parameter with public options",
+                        "install.ps1",
+                        List.of("-Prefix", "ROOT/named/app", "--dry-run", "--no-onboard"),
+                        List.of(environmentRepository, "ps arguments [a]")),
+                new PowerShellArgumentScenario(
+                        "installer refuses a blank value",
+                        "install.ps1",
+                        List.of("--dry-run", "--no-onboard", "--repo", ""),
+                        List.of("--repo must not be blank.")),
+                new PowerShellArgumentScenario(
+                        "installer refuses a value without an option",
+                        "install.ps1",
+                        List.of("ROOT/app", "--dry-run", "--no-onboard"),
+                        List.of("Unknown option:", "ps arguments [a]")),
+                new PowerShellArgumentScenario(
+                        "uninstaller mixes a named parameter with public options",
+                        "uninstall.ps1",
+                        List.of("-SymphonyHome", "ROOT/named", "--dry-run", "--yes"),
+                        List.of("Symphony for Trello uninstall", "ps arguments [a]")),
+                new PowerShellArgumentScenario(
+                        "uninstaller refuses a value without an option",
+                        "uninstall.ps1",
+                        List.of("ROOT/app", "--dry-run", "--yes"),
+                        List.of("Unknown option:", "ps arguments [a]")));
+    }
+
+    private record PowerShellArgumentScenario(
+            String name, String script, List<String> arguments, List<String> expectedOutput, String installSource) {
+        PowerShellArgumentScenario(String name, String script, List<String> arguments, List<String> expectedOutput) {
+            this(name, script, arguments, expectedOutput, "source-checkout");
+        }
+
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    /// PowerShell refuses a repeated parameter with its own message before the script starts, so only the exit code
+    /// is the same for `-File`.
+    @CsvSource(textBlock = """
+                    install.ps1,   --dry-run --no-onboard --ref one --ref two,       --ref
+                    install.ps1,   --dry-run --no-onboard --version 9.8.7 -Version 9.8.6, --version
+                    install.ps1,   --dry-run --no-onboard --dry-run,                 --dry-run
+                    uninstall.ps1, --dry-run --yes --prefix first -Prefix second,    --prefix
+                    uninstall.ps1, --dry-run --yes --remove-state --remove-logs,     --remove-logs
+                    """)
+    @ParameterizedTest
+    void powershellScriptsRefuseARepeatedOptionWhenAvailable(String script, String arguments, String repeatedOption)
+            throws Exception {
+        // given
+        List<List<String>> hosts = powerShellHosts();
+        assumeFalse(hosts.isEmpty());
+        Map<String, String> environment = nonWindowsPowerShellEnvironment();
+
+        for (List<String> host : hosts) {
+            List<String> fileCommand = new ArrayList<>(command(host, "-File", "./" + script));
+            fileCommand.addAll(List.of(arguments.split(" ")));
+
+            // when
+            ProcessResult throughFile = run(environment, fileCommand.toArray(String[]::new));
+            ProcessResult throughCallOperator = run(
+                    environment,
+                    command(host, "-Command", "& ./" + script + " " + arguments).toArray(String[]::new));
+
+            // then
+            assertThat(throughFile.exitCode())
+                    .as("%s through -File and %s", throughFile.output(), host)
+                    .isNotZero();
+            assertThat(throughCallOperator.exitCode())
+                    .as("%s through the call operator and %s", throughCallOperator.output(), host)
+                    .isOne();
+            assertThat(throughCallOperator.output()).contains(repeatedOption + " is specified more than once.");
+        }
+    }
+
+    /// PowerShell removes `-BinDir` and its value before the script sees the arguments, so `--prefix` would take the
+    /// stray path.
+    @ParameterizedTest
+    @ValueSource(strings = {"install.ps1", "uninstall.ps1"})
+    void powershellScriptsRefuseAStrayPathAsOptionValueWhenAvailable(String script) throws Exception {
+        // given
+        List<List<String>> hosts = powerShellHosts();
+        assumeFalse(hosts.isEmpty());
+        String arguments = " --dry-run --prefix -BinDir named-bin stray-path";
+        String scriptBlock = "& ([scriptblock]::Create((Get-Content -Raw './" + script + "')))" + arguments;
+
+        for (List<String> host : hosts) {
+            for (String call : List.of("& ./" + script + arguments, scriptBlock)) {
+                List<String> command = command(host, "-Command", call);
+
+                // when
+                ProcessResult result = run(nonWindowsPowerShellEnvironment(), command.toArray(String[]::new));
+
+                // then
+                assertThat(result.exitCode())
+                        .as("%s through %s", result.output(), host)
+                        .isOne();
+                assertThat(result.output())
+                        .contains("--prefix cannot be combined with -BinDir in this call.")
+                        .doesNotContain("stray-path");
+            }
+        }
+    }
+
+    /// Windows PowerShell 5.1 runs the documented `powershell -c` commands, so Windows checks it too.
+    private static List<List<String>> powerShellHosts() {
+        List<List<String>> hosts = new ArrayList<>();
+        List<String> pwsh = powershellCommand();
+        if (!pwsh.isEmpty()) {
+            hosts.add(command(pwsh, "-NoProfile"));
+        }
+        if (isWindows()) {
+            hosts.add(List.of("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass"));
+        }
+        return hosts;
+    }
+
+    /// The README pipes the downloaded script into `iex`. The control character stops the script
+    /// during validation, before it changes anything.
+    @ParameterizedTest
+    @ValueSource(strings = {"install.ps1", "uninstall.ps1"})
+    void powershellScriptsRunThroughInvokeExpressionWhenAvailable(String script) throws Exception {
+        // given
+        List<List<String>> hosts = powerShellHosts();
+        assumeFalse(hosts.isEmpty());
+        Map<String, String> environment = withEnvironment(
+                nonWindowsPowerShellEnvironment(),
+                Map.of(
+                        "SYMPHONY_HOME",
+                        temporaryDirectory.resolve("iex-home").toString(),
+                        "SYMPHONY_TRELLO_CONFIG_DIR",
+                        "control\tcharacter"));
+
+        for (List<String> host : hosts) {
+            List<String> command = command(host, "-Command", "Get-Content -Raw './" + script + "' | iex");
+
+            // when
+            ProcessResult result = run(environment, command.toArray(String[]::new));
+
+            // then
+            assertThat(result.exitCode())
+                    .as("%s through %s", result.output(), host)
+                    .isOne();
+            assertThat(result.output())
+                    .contains("Installer app, config, workspace, and state paths must not contain control characters.");
+        }
+    }
+
     @Test
     void powershellUninstallerAcceptsPublicDryRunFlagsWhenAvailable() throws Exception {
         // given
@@ -7283,7 +7511,7 @@ final class InstallerScriptTest {
         // then
         assertThat(result.exitCode()).isNotZero();
         assertThat(result.output())
-                .contains("Missing value for --prefix")
+                .contains("--prefix must not be blank.")
                 .doesNotContain("App checkout:", "Will remove if present:", "/--bin-dir");
     }
 

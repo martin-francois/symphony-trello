@@ -5247,6 +5247,13 @@ When this profile is used:
 
 - `install.sh`, `install.ps1`, `uninstall.sh`, and `uninstall.ps1` are stable public entrypoints for
   first install, update-oriented reruns, and conservative uninstall
+- `install.ps1` and `uninstall.ps1` MUST read the same arguments the same way through `-File`, the call
+  operator, and a script block. An option MUST replace only its own environment default and leave
+  every other environment default effective. A value without an option name MUST be refused as an
+  unknown option, and an option given more than once MUST be refused. The call operator and a script
+  block MUST also refuse a public option with a value next to a named parameter with a text value,
+  because PowerShell hides their order from the script
+  ([ADR 0175](docs/adr/0175-bind-powershell-installer-parameters-by-name-only.md))
 - the default installer MUST download a release archive, verify its SHA3-256 checksum from the
   release's `checksums.txt`, and unpack it into the installer-managed app directory. It MUST NOT
   require Git or Maven for the default release-archive path
@@ -5514,6 +5521,9 @@ When this profile is used:
 - deterministic CI SHOULD exercise PowerShell installer smoke, option, and lifecycle paths on a
   native Windows PowerShell runner; local Linux machines MAY use the Microsoft .NET SDK container
   image through `scripts/pwsh-docker.sh` when a local PowerShell check is needed
+- deterministic tests MUST compare `-File` with the call operator for both PowerShell scripts, and
+  run both scripts through `Invoke-Expression`. On Windows they cover PowerShell 7 and Windows
+  PowerShell 5.1
 - deterministic CI SHOULD run the PowerShell installer smoke and option paths through
   `scripts/pwsh-docker.sh` when a pull request changes that wrapper, so an update of the container
   image it pins is exercised before merge

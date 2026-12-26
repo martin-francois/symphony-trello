@@ -1,3 +1,6 @@
+# Without positional binding, public options such as --prefix arrive in $RemainingArgs when a caller
+# uses the call operator, and never in an unrelated parameter such as $SymphonyHome. ADR 0175.
+[CmdletBinding(PositionalBinding = $false)]
 param(
   [Alias("-dry-run", "dry-run", "--dry-run")]
   [switch]$DryRun,
@@ -56,13 +59,9 @@ trap {
   exit 1
 }
 $ScriptBoundParameters = @{} + $PSBoundParameters
+$NamedTextParameters = @($ScriptBoundParameters.Keys | Where-Object { $ScriptBoundParameters[$_] -is [string] } | Sort-Object)
 $OriginalPath = $env:PATH
-$DefaultSymphonyHome = if ($env:SYMPHONY_HOME) { $env:SYMPHONY_HOME } else { "$env:LOCALAPPDATA\SymphonyTrello" }
-$DefaultPrefix = ""
-$DefaultBinDir = Join-Path $(if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }) (Join-Path ".local" "bin")
 $DefaultVersion = "1.2.0" # x-release-please-version
-$DefaultRepo = "https://github.com/martin-francois/symphony-trello.git"
-$DefaultRef = "v$DefaultVersion"
 # The signer identity pins the release workflow and branch, so a valid Sigstore bundle from another
 # workflow, branch, or repository still fails. ADR 0103 explains the choice.
 $ReleaseRepository = "martin-francois/symphony-trello"
@@ -161,35 +160,6 @@ function Write-Status([string]$Label, [string]$Text) {
   Write-Host "  $style$Label$($OutputStyle.Reset)$Text"
 }
 # <<< output style <<<
-
-function Apply-PositionalFlag([string]$Token) {
-  switch ($Token) {
-    { $_ -in @("-dry-run", "--dry-run") } {
-      Set-Variable -Name DryRun -Value $true -Scope 1
-      return $true
-    }
-    { $_ -in @("-no-onboard", "--no-onboard") } {
-      Set-Variable -Name NoOnboard -Value $true -Scope 1
-      return $true
-    }
-    { $_ -in @("-no-update-path", "--no-update-path") } {
-      Set-Variable -Name NoUpdatePath -Value $true -Scope 1
-      return $true
-    }
-    { $_ -in @("-from-source", "--from-source") } {
-      Set-Variable -Name FromSource -Value $true -Scope 1
-      Set-Variable -Name InstallSource -Value "source-checkout" -Scope 1
-      return $true
-    }
-    { $_ -in @("-help", "--help", "-h") } {
-      Set-Variable -Name Help -Value $true -Scope 1
-      return $true
-    }
-    default {
-      return $false
-    }
-  }
-}
 
 function Assert-ExplicitPathOptionValue([string]$ParameterName, [string]$OptionName, [string]$Value) {
   if ($ScriptBoundParameters.ContainsKey($ParameterName) -and [string]::IsNullOrWhiteSpace($Value)) {
@@ -402,7 +372,17 @@ function Test-PublicOptionToken([string]$Token) {
   )
 }
 
+# PowerShell takes a named parameter such as -BinDir C:\bin out of the arguments and leaves no trace
+# of its position. A public option without a value could then take a value that stood behind the named
+# parameter, so a public option with a value refuses a named parameter with a text value.
+function Assert-NoNamedTextParameter([string]$Token) {
+  foreach ($name in $NamedTextParameters) {
+    throw "$Token cannot be combined with -$name in this call. Write both options with two dashes."
+  }
+}
+
 function Read-PublicPathOptionValue([string[]]$Tokens, [int]$Index, [string]$OptionName) {
+  Assert-NoNamedTextParameter $OptionName
   if ($Index -ge $Tokens.Count) {
     throw "Missing value for $OptionName"
   }
@@ -417,6 +397,7 @@ function Read-PublicPathOptionValue([string[]]$Tokens, [int]$Index, [string]$Opt
 }
 
 function Read-PublicSourceOptionValue([string[]]$Tokens, [int]$Index, [string]$OptionName) {
+  Assert-NoNamedTextParameter $OptionName
   if ($Index -ge $Tokens.Count) {
     throw "Missing value for $OptionName"
   }
@@ -430,42 +411,59 @@ function Read-PublicSourceOptionValue([string[]]$Tokens, [int]$Index, [string]$O
   return $value
 }
 
+# PowerShell itself refuses a repeated parameter, but only when it binds both by name. Public options
+# in $RemainingArgs get the same rule here, also next to a named parameter for the same option.
+function Register-PublicOption([string]$ParameterName, [string]$Token) {
+  if ($ScriptBoundParameters.ContainsKey($ParameterName)) {
+    throw "$Token is specified more than once."
+  }
+  $ScriptBoundParameters[$ParameterName] = $true
+}
+
 function Apply-PublicArgs([string[]]$Tokens) {
   for ($i = 0; $i -lt $Tokens.Count; $i++) {
     $token = $Tokens[$i]
     switch ($token) {
       { $_ -in @("-dry-run", "--dry-run") } {
+        Register-PublicOption "DryRun" $token
         Set-Variable -Name DryRun -Value $true -Scope 1
         break
       }
       { $_ -in @("-no-onboard", "--no-onboard") } {
+        Register-PublicOption "NoOnboard" $token
         Set-Variable -Name NoOnboard -Value $true -Scope 1
         break
       }
       { $_ -in @("-no-update-path", "--no-update-path") } {
+        Register-PublicOption "NoUpdatePath" $token
         Set-Variable -Name NoUpdatePath -Value $true -Scope 1
         break
       }
       { $_ -in @("-from-source", "--from-source") } {
+        Register-PublicOption "FromSource" $token
         Set-Variable -Name FromSource -Value $true -Scope 1
         Set-Variable -Name InstallSource -Value "source-checkout" -Scope 1
         break
       }
       { $_ -in @("-help", "--help", "-h") } {
+        Register-PublicOption "Help" $token
         Set-Variable -Name Help -Value $true -Scope 1
         break
       }
       { $_ -in @("-prefix", "--prefix") } {
+        Register-PublicOption "Prefix" $token
         $i++
         Set-Variable -Name Prefix -Value (Read-PublicPathOptionValue $Tokens $i $token) -Scope 1
         break
       }
       { $_ -in @("-bin-dir", "--bin-dir") } {
+        Register-PublicOption "BinDir" $token
         $i++
         Set-Variable -Name BinDir -Value (Read-PublicPathOptionValue $Tokens $i $token) -Scope 1
         break
       }
       { $_ -in @("-version", "--version") } {
+        Register-PublicOption "Version" $token
         $i++
         $value = Read-PublicSourceOptionValue $Tokens $i $token
         Set-Variable -Name Version -Value $value -Scope 1
@@ -475,26 +473,27 @@ function Apply-PublicArgs([string[]]$Tokens) {
         break
       }
       { $_ -in @("-repo", "--repo") } {
+        Register-PublicOption "Repo" $token
         $i++
         Set-Variable -Name Repo -Value (Read-PublicSourceOptionValue $Tokens $i $token) -Scope 1
         Set-Variable -Name InstallSource -Value "source-checkout" -Scope 1
         break
       }
       { $_ -in @("-ref", "--ref") } {
+        Register-PublicOption "Ref" $token
         $i++
         Set-Variable -Name Ref -Value (Read-PublicSourceOptionValue $Tokens $i $token) -Scope 1
         Set-Variable -Name InstallSource -Value "source-checkout" -Scope 1
         break
       }
       { $_ -in @("-symphony-home", "--symphony-home") } {
+        Register-PublicOption "SymphonyHome" $token
         $i++
         Set-Variable -Name SymphonyHome -Value (Read-PublicPathOptionValue $Tokens $i $token) -Scope 1
         break
       }
       default {
-        if (-not (Test-ImplicitDefaultToken $token)) {
-          throw "Unknown option: $token"
-        }
+        throw "Unknown option: $token"
       }
     }
   }
@@ -597,54 +596,11 @@ function Test-LocalGitRepository([string]$Path) {
     (Test-Path -LiteralPath (Join-Path $Path "objects") -PathType Container)
 }
 
-function Test-ImplicitDefaultToken([string]$Token) {
-  return $Token -eq $DefaultSymphonyHome -or
-    $Token -eq $DefaultPrefix -or
-    $Token -eq $DefaultBinDir -or
-    $Token -eq $DefaultVersion -or
-    $Token -eq $DefaultRepo -or
-    $Token -eq $DefaultRef
-}
-
 function Format-RepositoryForOutput([string]$Value) {
   return $Value -replace '^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@(.+)$', '${1}<redacted>@$2'
 }
 
-$positionalTokens = @($SymphonyHome, $Prefix, $BinDir, $Version, $Repo, $Ref) + $RemainingArgs |
-  Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-if (($positionalTokens | Where-Object { $_.StartsWith("-") } | Select-Object -First 1)) {
-  $SymphonyHome = $DefaultSymphonyHome
-  $Prefix = $DefaultPrefix
-  $BinDir = $DefaultBinDir
-  $Version = $DefaultVersion
-  $Repo = $DefaultRepo
-  $Ref = $DefaultRef
-  if (-not $env:SYMPHONY_TRELLO_RELEASE_BASE_URL) {
-    $ReleaseBaseUrl = "https://github.com/martin-francois/symphony-trello/releases/download/v$Version"
-  }
-  Apply-PublicArgs $positionalTokens
-} else {
-  if (Apply-PositionalFlag $SymphonyHome) {
-    $SymphonyHome = $DefaultSymphonyHome
-  }
-  if (Apply-PositionalFlag $Prefix) {
-    $Prefix = $DefaultPrefix
-  }
-  if (Apply-PositionalFlag $BinDir) {
-    $BinDir = $DefaultBinDir
-  }
-  if (Apply-PositionalFlag $Repo) {
-    $Repo = $DefaultRepo
-  }
-  if (Apply-PositionalFlag $Ref) {
-    $Ref = $DefaultRef
-  }
-  foreach ($token in $RemainingArgs) {
-    if (-not (Apply-PositionalFlag $token)) {
-      throw "Unknown option: $token"
-    }
-  }
-}
+Apply-PublicArgs $RemainingArgs
 
 if ($Help) {
   @"

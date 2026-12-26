@@ -1,3 +1,6 @@
+# Without positional binding, public options such as --prefix arrive in $RemainingArgs when a caller
+# uses the call operator, and never in an unrelated parameter such as $SymphonyHome. ADR 0175.
+[CmdletBinding(PositionalBinding = $false)]
 param(
   [Alias("-dry-run", "dry-run", "--dry-run")]
   [switch]$DryRun,
@@ -35,13 +38,11 @@ trap {
   exit 1
 }
 $ScriptBoundParameters = @{} + $PSBoundParameters
+$NamedTextParameters = @($ScriptBoundParameters.Keys | Where-Object { $ScriptBoundParameters[$_] -is [string] } | Sort-Object)
 $SymphonyHomeConfigured = -not [string]::IsNullOrWhiteSpace($env:SYMPHONY_HOME)
 $ConfigDirConfigured = -not [string]::IsNullOrWhiteSpace($env:SYMPHONY_TRELLO_CONFIG_DIR)
 $WorkspaceRootConfigured = -not [string]::IsNullOrWhiteSpace($env:SYMPHONY_TRELLO_WORKSPACE_ROOT)
 $StateHomeConfigured = -not [string]::IsNullOrWhiteSpace($env:SYMPHONY_TRELLO_STATE_HOME)
-$DefaultSymphonyHome = if ($env:SYMPHONY_HOME) { $env:SYMPHONY_HOME } else { "$env:LOCALAPPDATA\SymphonyTrello" }
-$DefaultPrefix = ""
-$DefaultBinDir = Join-Path $(if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }) (Join-Path ".local" "bin")
 $ScheduledTaskName = "Symphony for Trello"
 $WindowsUserProfile = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
 $WindowsProfileRoot = if ($env:APPDATA) { $env:APPDATA } else { Join-Path $WindowsUserProfile "AppData\Roaming" }
@@ -103,46 +104,6 @@ function Write-Status([string]$Label, [string]$Text) {
   Write-Host "  $style$Label$($OutputStyle.Reset)$Text"
 }
 # <<< output style <<<
-
-function Apply-PositionalFlag([string]$Token) {
-  switch ($Token) {
-    { $_ -in @("-dry-run", "--dry-run") } {
-      Set-Variable -Name DryRun -Value $true -Scope 1
-      return $true
-    }
-    { $_ -in @("-yes", "--yes") } {
-      Set-Variable -Name Yes -Value $true -Scope 1
-      return $true
-    }
-    { $_ -in @("-yes-local-data", "--yes-local-data") } {
-      Set-Variable -Name YesLocalData -Value $true -Scope 1
-      return $true
-    }
-    { $_ -in @("-remove-config", "--remove-config") } {
-      Set-Variable -Name RemoveConfig -Value $true -Scope 1
-      return $true
-    }
-    { $_ -in @("-remove-workspaces", "--remove-workspaces") } {
-      Set-Variable -Name RemoveWorkspaces -Value $true -Scope 1
-      return $true
-    }
-    { $_ -in @("-remove-state", "--remove-state", "-remove-logs", "--remove-logs") } {
-      Set-Variable -Name RemoveState -Value $true -Scope 1
-      return $true
-    }
-    { $_ -in @("-remove-all-local-data", "--remove-all-local-data") } {
-      Set-Variable -Name RemoveAllLocalData -Value $true -Scope 1
-      return $true
-    }
-    { $_ -in @("-help", "--help", "-h") } {
-      Set-Variable -Name Help -Value $true -Scope 1
-      return $true
-    }
-    default {
-      return $false
-    }
-  }
-}
 
 function Assert-ExplicitPathOptionValue([string]$ParameterName, [string]$OptionName, [string]$Value) {
   if ($ScriptBoundParameters.ContainsKey($ParameterName) -and [string]::IsNullOrWhiteSpace($Value)) {
@@ -239,7 +200,17 @@ function Test-PublicOptionToken([string]$Token) {
   )
 }
 
+# PowerShell takes a named parameter such as -BinDir C:\bin out of the arguments and leaves no trace
+# of its position. A public option without a value could then take a value that stood behind the named
+# parameter, so a public option with a value refuses a named parameter with a text value.
+function Assert-NoNamedTextParameter([string]$Token) {
+  foreach ($name in $NamedTextParameters) {
+    throw "$Token cannot be combined with -$name in this call. Write both options with two dashes."
+  }
+}
+
 function Read-PublicPathOptionValue([string[]]$Tokens, [int]$Index, [string]$OptionName) {
+  Assert-NoNamedTextParameter $OptionName
   if ($Index -ge $Tokens.Count) {
     throw "Missing value for $OptionName"
   }
@@ -253,62 +224,79 @@ function Read-PublicPathOptionValue([string[]]$Tokens, [int]$Index, [string]$Opt
   return $value
 }
 
+# PowerShell itself refuses a repeated parameter, but only when it binds both by name. Public options
+# in $RemainingArgs get the same rule here, also next to a named parameter for the same option.
+function Register-PublicOption([string]$ParameterName, [string]$Token) {
+  if ($ScriptBoundParameters.ContainsKey($ParameterName)) {
+    throw "$Token is specified more than once."
+  }
+  $ScriptBoundParameters[$ParameterName] = $true
+}
+
 function Apply-PublicArgs([string[]]$Tokens) {
   for ($i = 0; $i -lt $Tokens.Count; $i++) {
     $token = $Tokens[$i]
     switch ($token) {
       { $_ -in @("-dry-run", "--dry-run") } {
+        Register-PublicOption "DryRun" $token
         Set-Variable -Name DryRun -Value $true -Scope 1
         break
       }
       { $_ -in @("-yes", "--yes") } {
+        Register-PublicOption "Yes" $token
         Set-Variable -Name Yes -Value $true -Scope 1
         break
       }
       { $_ -in @("-yes-local-data", "--yes-local-data") } {
+        Register-PublicOption "YesLocalData" $token
         Set-Variable -Name YesLocalData -Value $true -Scope 1
         break
       }
       { $_ -in @("-remove-config", "--remove-config") } {
+        Register-PublicOption "RemoveConfig" $token
         Set-Variable -Name RemoveConfig -Value $true -Scope 1
         break
       }
       { $_ -in @("-remove-workspaces", "--remove-workspaces") } {
+        Register-PublicOption "RemoveWorkspaces" $token
         Set-Variable -Name RemoveWorkspaces -Value $true -Scope 1
         break
       }
       { $_ -in @("-remove-state", "--remove-state", "-remove-logs", "--remove-logs") } {
+        Register-PublicOption "RemoveState" $token
         Set-Variable -Name RemoveState -Value $true -Scope 1
         break
       }
       { $_ -in @("-remove-all-local-data", "--remove-all-local-data") } {
+        Register-PublicOption "RemoveAllLocalData" $token
         Set-Variable -Name RemoveAllLocalData -Value $true -Scope 1
         break
       }
       { $_ -in @("-help", "--help", "-h") } {
+        Register-PublicOption "Help" $token
         Set-Variable -Name Help -Value $true -Scope 1
         break
       }
       { $_ -in @("-prefix", "--prefix") } {
+        Register-PublicOption "Prefix" $token
         $i++
         Set-Variable -Name Prefix -Value (Read-PublicPathOptionValue $Tokens $i $token) -Scope 1
         break
       }
       { $_ -in @("-bin-dir", "--bin-dir") } {
+        Register-PublicOption "BinDir" $token
         $i++
         Set-Variable -Name BinDir -Value (Read-PublicPathOptionValue $Tokens $i $token) -Scope 1
         break
       }
       { $_ -in @("-symphony-home", "--symphony-home") } {
+        Register-PublicOption "SymphonyHome" $token
         $i++
         Set-Variable -Name SymphonyHome -Value (Read-PublicPathOptionValue $Tokens $i $token) -Scope 1
-        Set-Variable -Name SymphonyHomeConfigured -Value $true -Scope 1
         break
       }
       default {
-        if (-not (Test-ImplicitDefaultToken $token)) {
-          throw "Unknown option: $token"
-        }
+        throw "Unknown option: $token"
       }
     }
   }
@@ -318,36 +306,9 @@ Assert-ExplicitPathOptionValue "SymphonyHome" "--symphony-home" $SymphonyHome
 Assert-ExplicitPathOptionValue "Prefix" "--prefix" $Prefix
 Assert-ExplicitPathOptionValue "BinDir" "--bin-dir" $BinDir
 
-function Test-ImplicitDefaultToken([string]$Token) {
-  return $Token -eq $DefaultSymphonyHome -or
-    $Token -eq $DefaultPrefix -or
-    $Token -eq $DefaultBinDir
-}
-
-$positionalTokens = @($SymphonyHome, $Prefix, $BinDir) + $RemainingArgs |
-  Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-if (($positionalTokens | Where-Object { $_.StartsWith("-") } | Select-Object -First 1)) {
-  $SymphonyHome = $DefaultSymphonyHome
-  $Prefix = $DefaultPrefix
-  $BinDir = $DefaultBinDir
-  Apply-PublicArgs $positionalTokens
-} else {
-  if (Apply-PositionalFlag $SymphonyHome) {
-    $SymphonyHome = $DefaultSymphonyHome
-  } elseif ($ScriptBoundParameters.ContainsKey("SymphonyHome")) {
-    $SymphonyHomeConfigured = $true
-  }
-  if (Apply-PositionalFlag $Prefix) {
-    $Prefix = $DefaultPrefix
-  }
-  if (Apply-PositionalFlag $BinDir) {
-    $BinDir = $DefaultBinDir
-  }
-  foreach ($token in $RemainingArgs) {
-    if (-not (Apply-PositionalFlag $token)) {
-      throw "Unknown option: $token"
-    }
-  }
+Apply-PublicArgs $RemainingArgs
+if ($ScriptBoundParameters.ContainsKey("SymphonyHome")) {
+  $SymphonyHomeConfigured = $true
 }
 
 if ($Help) {
