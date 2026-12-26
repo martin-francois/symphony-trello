@@ -229,9 +229,9 @@ Alternatives for the limits:
 * `WorkflowFrontMatterYamlDifferentialTest` reads every front matter found in
   `WORKFLOW.example.md`, the fuzz seed corpus and the Java text blocks, plus hand-made scalars and
   structures, through plain Jackson and through `WorkflowFrontMatterYaml`, and requires the same
-  values with the same Java types or a failure on both sides. SnakeYAML Engine's parser and composer
-  pick out the inputs that use one of the five rules, so the filter does not depend on the code
-  under test.
+  values with the same Java types or a failure on both sides. SnakeYAML Engine's scanner, parser and
+  composer pick out the inputs that use one of the five rules or hold a malformed tag, so the filter
+  does not depend on the code under test.
 * `WorkflowLoaderInvariants` checks fuzz inputs against SnakeYAML Engine's parser and composer:
   trailing document content fails, no content gives
   an empty config, a merge or repeated key fails, and an accepted config has the maps, lists and
@@ -331,4 +331,5 @@ Compose the node graph with SnakeYAML, check it, then convert nodes to Java valu
 
 * Jackson 3 exposes the event hook as `nextEvent()`. The key check uses the protected
   `_lastEvent` field to distinguish a plain merge key from a quoted key.
+* [ADR 0169](0169-reject-malformed-yaml-tags-in-front-matter.md) adds the rule for malformed tags.
 * Revisit this decision when Jackson's YAML reader resolves aliases without applying merge keys.

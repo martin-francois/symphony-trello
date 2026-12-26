@@ -398,11 +398,12 @@ final class WorkflowFrontMatterYamlDifferentialTest {
         return cases;
     }
 
-    // Inputs that use a section 5.2 rule (aliases, merge keys, repeated keys, multiple documents or no content) load
-    // differently on purpose; WorkflowFrontMatterYamlRulesTest owns them. SnakeYAML's own parser and
-    // composer find them, independently of the code under test.
+    // Inputs that use a section 5.2 rule (aliases, merge keys, repeated keys, malformed tags, multiple
+    // documents or no content) load differently on purpose; WorkflowFrontMatterYamlRulesTest owns them.
+    // SnakeYAML's own scanner, parser and composer find them, independently of the code under test.
     private static boolean outsideTheDecidedRules(String yaml) {
-        if (WorkflowLoaderInvariants.hasTrailingDocumentContent(yaml)) {
+        if (WorkflowLoaderInvariants.hasTrailingDocumentContent(yaml)
+                || WorkflowLoaderInvariants.hasMalformedTag(yaml)) {
             return false;
         }
         var snakeYaml = new Parse(LoadSettings.builder().build());
@@ -415,7 +416,7 @@ final class WorkflowFrontMatterYamlDifferentialTest {
             Node root = WorkflowLoaderInvariants.compose(yaml);
             return root != null && !WorkflowLoaderInvariants.hasMergeOrRepeatedKey(root);
         } catch (YamlEngineException | IllegalArgumentException notOneValidDocument) {
-            // Malformed escapes stay in the corpus so both readers must agree on their rejection.
+            // Other invalid YAML stays in the corpus so both readers must agree on its rejection.
             return true;
         }
     }
