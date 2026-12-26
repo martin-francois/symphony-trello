@@ -50,6 +50,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -912,7 +913,7 @@ final class SymphonyOrchestratorHandoffTest {
         final ScheduledExecutorService deadlineScheduler = mock();
         // Worker registrations append deadlines while the test thread observes and fires them.
         final List<Runnable> deadlineTasks = new CopyOnWriteArrayList<>();
-        final WorkspaceManager workspaces = spy(new WorkspaceManager(new HookRunner()));
+        final WorkspaceManager workspaces = spy(new WorkspaceManager(new HookRunner(UnaryOperator.identity())));
         final AgentRunner runner = mock();
         final TrelloClient trello = mock();
         boolean afterTurnMove;

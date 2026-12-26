@@ -3,13 +3,17 @@ package ch.fmartin.symphony.trello.setup;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import ch.fmartin.symphony.trello.config.ConfigResolver;
 import ch.fmartin.symphony.trello.process.ProcessEnvironment;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
+import ch.fmartin.symphony.trello.workspace.HookRunner;
+import ch.fmartin.symphony.trello.workspace.WorkspaceManager;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -249,6 +253,81 @@ final class ConnectedWorkflowResolverTest {
     }
 
     @Test
+    void removalHookDropsVariablesOfALateBoardAndAnUnresolvableBoardDoesNotBlockCleanup() throws Exception {
+        // given
+        String inherited = System.getenv("HOME");
+        assumeTrue(inherited != null, "HOME provides an inherited variable for this process test");
+        Path configDir = Files.createDirectory(temporary.resolve("config"));
+        Path managed = configDir.resolve("WORKFLOW.queue.md");
+        Path env = temporary.resolve("credentials.env");
+        var repository = new ConnectedBoardRepository(configDir.resolve(ConnectedBoardManifest.FILE_NAME));
+        ConnectedBoard first = board("board-1", managed, env, null);
+        repository.save(new ConnectedBoardManifest(List.of(first)));
+        var resolver = new ConnectedWorkflowResolver(
+                Map.of("SYMPHONY_TRELLO_CONFIG_DIR", configDir.toString(), "HOME", inherited));
+        Path observed = temporary.resolve("observed.txt");
+        Path workspaces = temporary.resolve("workspaces");
+        var loaded = resolver.resolveRuntime(
+                definition(
+                        managed,
+                        Map.of(
+                                "workspace",
+                                Map.of("root", workspaces.toString()),
+                                "hooks",
+                                Map.of("before_remove", "printf '%s' \"${HOME-unset}\" > ../../observed.txt"))),
+                new ConfigResolver(name -> Optional.empty()));
+        Path lateManaged = Files.writeString(configDir.resolve("WORKFLOW.late.md"), """
+                ---
+                tracker:
+                  kind: trello
+                  board_id: board-3
+                  api_key: synthetic-late-key
+                  api_token: $HOME
+                ---
+                Late
+                """);
+        repository.save(new ConnectedBoardManifest(List.of(
+                first,
+                board("board-2", configDir.resolve("WORKFLOW.missing.md"), env, null),
+                board("board-3", lateManaged, env, null))));
+        Path workspace = Files.createDirectories(workspaces.resolve("TRELLO-abc"));
+
+        // when
+        new WorkspaceManager(new HookRunner(resolver)).removeForIdentifierIfPresent("TRELLO-abc", loaded);
+
+        // then
+        assertThat(observed).hasContent("unset");
+        assertThat(workspace).doesNotExist();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void hookKeepsTheResolvedSourcesWhenTheInstallationIsUnreadable(boolean configDirReplaced) throws Exception {
+        // given
+        Path configDir = Files.createDirectory(temporary.resolve("config"));
+        Path managed = configDir.resolve("WORKFLOW.queue.md");
+        Path manifest = configDir.resolve(ConnectedBoardManifest.FILE_NAME);
+        new ConnectedBoardRepository(manifest)
+                .save(new ConnectedBoardManifest(
+                        List.of(board("board-1", managed, temporary.resolve("credentials.env"), null))));
+        var resolver = new ConnectedWorkflowResolver(Map.of("SYMPHONY_TRELLO_CONFIG_DIR", configDir.toString()));
+        var loaded = resolver.resolveRuntime(definition(managed), new ConfigResolver(name -> Optional.empty()));
+        if (configDirReplaced) {
+            Files.delete(manifest);
+            Files.delete(configDir);
+            Files.writeString(configDir, "a file where the config directory was");
+        } else {
+            Files.writeString(manifest, "{ not json");
+        }
+
+        // when
+        var hookConfig = resolver.protectHook(loaded);
+
+        // then
+        assertThat(hookConfig).isEqualTo(loaded);
+    }
+
+    @Test
     void sessionFindsTheWorkersOwnBoardTheSameWayAsTheLoad() throws Exception {
         // given
         Path configDir = Files.createDirectory(temporary.resolve("config"));
@@ -372,19 +451,22 @@ final class ConnectedWorkflowResolverTest {
     }
 
     private static WorkflowDefinition definition(Path managed) {
-        return new WorkflowDefinition(
-                managed,
+        return definition(managed, Map.of());
+    }
+
+    private static WorkflowDefinition definition(Path managed, Map<String, Object> settings) {
+        Map<String, Object> frontMatter = new HashMap<>(settings);
+        frontMatter.put(
+                "tracker",
                 Map.of(
-                        "tracker",
-                        Map.of(
-                                "kind",
-                                "trello",
-                                "board_id",
-                                "board-1",
-                                "api_key",
-                                "synthetic-key",
-                                "api_token",
-                                "synthetic-token")),
-                "");
+                        "kind",
+                        "trello",
+                        "board_id",
+                        "board-1",
+                        "api_key",
+                        "synthetic-key",
+                        "api_token",
+                        "synthetic-token"));
+        return new WorkflowDefinition(managed, frontMatter, "");
     }
 }

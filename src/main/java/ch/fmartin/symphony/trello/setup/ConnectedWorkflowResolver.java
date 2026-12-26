@@ -15,11 +15,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import org.jboss.logging.Logger;
 
 /// Selection uses registered metadata alone, so recovery works after a workflow or credential file
 /// becomes unreadable. Executing a workflow additionally checks its registered board identity.
 @ApplicationScoped
 public class ConnectedWorkflowResolver {
+    private static final Logger LOG = Logger.getLogger(ConnectedWorkflowResolver.class);
     static final String BOARD_NOT_FOUND_CODE = "setup_worker_board_not_found";
 
     private final Map<String, String> environment;
@@ -76,6 +78,39 @@ public class ConnectedWorkflowResolver {
         } catch (IOException failure) {
             throw manifestUnavailable(failure);
         }
+    }
+
+    /// The config for one hook run, with the credential sources of every board connected now. Hooks
+    /// are operator-trusted code and include workspace cleanup, so a board that cannot be resolved
+    /// is reported and left out instead of stopping the hook. The sources the config already holds
+    /// from its own resolution stay.
+    public EffectiveConfig protectHook(EffectiveConfig config) {
+        LocalWorkerPaths paths;
+        List<ConnectedBoard> boards;
+        try {
+            paths = LocalWorkerPaths.from(
+                    Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), environment);
+            boards = loadManifest(paths).boards();
+        } catch (IOException failure) {
+            reportPartialHookProtection(manifestUnavailable(failure));
+            return config;
+        } catch (TrelloBoardSetupException failure) {
+            reportPartialHookProtection(failure);
+            return config;
+        }
+        CredentialSources sources = config.credentialSources();
+        for (ConnectedBoard board : boards) {
+            try {
+                sources = sources.withAll(credentialSourcesOf(board, environment, paths.configDir()));
+            } catch (TrelloBoardSetupException failure) {
+                reportPartialHookProtection(failure);
+            }
+        }
+        return config.withCredentialSources(sources);
+    }
+
+    private static void reportPartialHookProtection(TrelloBoardSetupException failure) {
+        LOG.warnf("hook_credentials outcome=partial reason=%s", failure.getMessage());
     }
 
     /// A worker runs only the managed copy its board is registered with, not a source alias of it.
