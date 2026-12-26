@@ -966,6 +966,17 @@ run. If a step fails, the installer prints the error, the phase it stopped in, a
 run ends with `Symphony for Trello installed.` or `Symphony for Trello updated.` and the next command
 to run.
 
+An update downloads and verifies the new version, or builds it, while your boards keep running. Only
+then does it stop them, replace the app, and start the boards that were running before. Boards you
+had stopped stay stopped; guided setup starts every connected board only if none was running. If the
+update fails before the app is replaced, the installer starts the previous version again. If it
+fails later or is interrupted, rerun the installer: it remembers which boards to start in
+`update-restart-workflows.txt` in the config directory. The error output also lists the command that
+starts each of them. An update also stops the card helper and starts it again. Only one installer
+can update an app at a time. If another program puts a directory where the app belongs, the
+installer leaves it alone, stops, and names the directory to move away. An update replaces the whole
+app directory that the installer created, so keep your own files elsewhere.
+
 The installer prints its final good-to-go handoff only after worker startup, autostart setup,
 lingering notes, and any direct-start fallback have finished successfully. The handoff names each
 connected Trello board with its normalized workflow path and ends with useful checks:

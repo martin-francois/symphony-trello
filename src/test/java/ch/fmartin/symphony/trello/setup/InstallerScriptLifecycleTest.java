@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -377,7 +378,8 @@ final class InstallerScriptLifecycleTest {
                         "--workspace-root relative workspaces",
                         "dotenv=" + configDirectory.resolve(".env"),
                         "definitely-not-a-command",
-                        "mvnw -q -f " + installPrefix.resolve("pom.xml") + " -DskipTests clean package",
+                        "mvnw -q -f " + installPrefix.resolveSibling(".symphony-source."),
+                        "pom.xml -DskipTests clean package",
                         "completion_mode=defer",
                         "jar-start",
                         "app-present-before-exit",
@@ -540,6 +542,9 @@ final class InstallerScriptLifecycleTest {
         assertThat(stopProof).as("no worker stops before every root is checked").doesNotExist();
     }
 
+    /// Defines functions of a script without running it. Without names it defines all of them, so a new
+    /// call between them cannot fail as an unknown command, and the strict mode reports a variable that
+    /// the test forgot to set. The test then replaces the functions that it does not want.
     private static String scriptFunctions(String script, String... names) {
         var selected = new StringJoiner(", ");
         for (String name : names) {
@@ -551,10 +556,61 @@ final class InstallerScriptLifecycleTest {
                 $errors = $null
                 $ast = [Management.Automation.Language.Parser]::ParseFile(%s, [ref]$tokens, [ref]$errors)
                 $names = @(%s)
+                if (-not $names) { Set-StrictMode -Version 1 }
                 foreach ($function in $ast.FindAll({ param($node)
-                  $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $names
+                  $node -is [Management.Automation.Language.FunctionDefinitionAst] -and (-not $names -or $node.Name -in $names)
                 }, $false)) { . ([scriptblock]::Create($function.Extent.Text)) }
                 """.formatted(powerShellLiteral(Path.of(script).toAbsolutePath().toString()), selected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"pwsh", "powershell.exe"})
+    void powershellUpdateSwapsTheAppOrPutsThePreviousOneBackOnWindows(String launcher) throws Exception {
+        // given
+        assumeTrue(isWindows());
+        Path script = temporaryDirectory.resolve("app-swap.ps1");
+        Path app = Files.createDirectories(temporaryDirectory.resolve("swap [x]/app"));
+        Files.writeString(app.resolve("version.txt"), "old");
+        Files.createFile(app.resolve(".symphony-trello-install"));
+        Path staged = Files.createDirectories(temporaryDirectory.resolve("swap [x]/staged"));
+        Files.writeString(staged.resolve("version.txt"), "new");
+        Files.writeString(script, """
+                %s
+                function Assert-NoWorkerStartedDuringUpdate {
+                  if ($WorkerStartsOffline -and -not (Test-Path -LiteralPath $Prefix)) { throw 'worker started offline' }
+                }
+                function Write-Status {}
+                function Invoke-Step($Label, $Action) { & $Action }
+                $InstallerMarker = '.symphony-trello-install'
+                $InstallSource = 'release-archive'
+                $SourceCheckout = $null
+                $AppReplaced = $false
+                $UpdatingExistingApp = $true
+                $Prefix = %s
+                Initialize-AppSwapPaths
+                $StagedApp = %s
+                $WorkerStartsOffline = $true
+                $failed = ''
+                try { Install-StagedApp } catch { $failed = $_.Exception.Message }
+                $restored = Restore-PreviousApp
+                $versions = @([IO.File]::ReadAllText((Join-Path $Prefix 'version.txt')))
+                $WorkerStartsOffline = $false
+                Install-StagedApp
+                $versions += [IO.File]::ReadAllText((Join-Path $Prefix 'version.txt'))
+                Write-Output "failed=$failed restored=$restored versions=$($versions -join ',')"
+                """.formatted(
+                        scriptFunctions("install.ps1"),
+                        powerShellLiteral(app.toString()),
+                        powerShellLiteral(staged.toString())));
+
+        // when
+        ProcessResult result = runWindowsPowerShellScript(launcher, script);
+
+        // then
+        result.assertSuccess();
+        assertThat(result.output()).contains("failed=worker started offline restored=True versions=old,new");
+        assertThat(regularFilesUnder(app.getParent()))
+                .containsExactlyInAnyOrder(app.resolve("version.txt"), app.resolve(".symphony-trello-install"));
     }
 
     @Test
@@ -575,12 +631,12 @@ final class InstallerScriptLifecycleTest {
                 function Write-Status {}
                 function Invoke-Step($Label, $Action) { & $Action }
                 $DryRun = $false
+                $NoOnboard = $false
+                $RestartWorkflows = @()
                 $ScheduledTaskName = 'Synthetic deferred task'
                 $BinDir = %s
                 Start-ManagedWorkers
-                """.formatted(
-                        scriptFunctions("install.ps1", "Enable-WindowsAutostart", "Start-ManagedWorkers"),
-                        powerShellLiteral(bin.toString())));
+                """.formatted(scriptFunctions("install.ps1"), powerShellLiteral(bin.toString())));
 
         // when
         ProcessResult result = run(Map.of(), "pwsh", "-NoProfile", "-File", script.toString());
@@ -604,15 +660,17 @@ final class InstallerScriptLifecycleTest {
                 %s
                 function Enable-WindowsAutostart { return $true }
                 function Write-Status {}
+                function Clear-RestartRecord { [Console]::Error.WriteLine('restart record cleared') }
                 $DryRun = $false
+                $NoOnboard = $false
+                $RestartWorkflows = @()
                 $CardHelperNotStartedExitCode = 3
                 $CardHelperRestartFailed = $false
+                $global:SymphonyTrelloUpdateLock = $null
                 $InstalledCommand = 'symphony-trello'
                 $BinDir = %s
                 Start-ManagedWorkers
-                """.formatted(
-                        scriptFunctions("install.ps1", "Invoke-Step", "Stop-WithoutCardHelper", "Start-ManagedWorkers"),
-                        powerShellLiteral(bin.toString())));
+                """.formatted(scriptFunctions("install.ps1"), powerShellLiteral(bin.toString())));
 
         // when
         ProcessResult result = runWindowsPowerShellScript(launcher, script);
@@ -622,6 +680,7 @@ final class InstallerScriptLifecycleTest {
         assertThat(result.output().contains("then run: symphony-trello card-helper start"))
                 .as("only a missing card helper has the helper recovery:%n%s", result.output())
                 .isEqualTo(startStatus == 3);
+        assertThat(result.output()).contains(startStatus == 3 ? "restart record cleared" : "exit code " + startStatus);
     }
 
     @CsvSource({"pwsh,false", "pwsh,true", "powershell.exe,false", "powershell.exe,true"})
@@ -644,10 +703,10 @@ final class InstallerScriptLifecycleTest {
                     '" -jar "' + (Join-Path $Prefix 'target\\quarkus-app\\quarkus-run.jar') + '" "' + $workflow + '"' }
                 }
                 function Invoke-Step($Label, $Action) { [IO.File]::WriteAllText(%s, 'stop called') }
-                $ConnectedBoardsFileName = 'connected-boards.json'
                 $Prefix = Join-Path %s 'app'
                 $NormalizeWorkflow = %s
                 $ConfigDir = Join-Path %s 'config-a é'
+                $ConnectedBoardsPath = Join-Path $ConfigDir 'connected-boards.json'
                 $ConfigB = Join-Path %s 'config-b'
                 $StateHome = Join-Path %s 'new-state'
                 $Legacy = Join-Path %s 'state'
@@ -664,18 +723,18 @@ final class InstallerScriptLifecycleTest {
                 [IO.File]::WriteAllText($PidA, '41')
                 [IO.File]::WriteAllText($PidB, '42')
                 if (-not (Test-LegacyPidOwnership $PidA)) { throw 'cannot select owned worker: expected configuration A' }
-                try { Stop-LegacyManagedWorkers $Legacy } catch { Write-Output $_.Exception.Message; exit 0 }
+                $UpdatePidFiles = @($PidA, $PidB)
+                try { Stop-ManagedWorkersInRoot $Legacy } catch { Write-Output $_.Exception.Message; exit 0 }
                 throw 'cannot validate migration: expected refusal before invoking stop'
                 """.formatted(
-                scriptFunctions(
-                        "install.ps1", "Test-LegacyPidOwnership", "Get-ManagedPidFiles", "Stop-LegacyManagedWorkers"),
-                powerShellLiteral(proof.toString()),
-                powerShellLiteral(temporaryDirectory.toString()),
-                normalizedCommand ? "$true" : "$false",
-                powerShellLiteral(temporaryDirectory.toString()),
-                powerShellLiteral(temporaryDirectory.toString()),
-                powerShellLiteral(temporaryDirectory.toString()),
-                powerShellLiteral(temporaryDirectory.toString())));
+                        scriptFunctions("install.ps1"),
+                        powerShellLiteral(proof.toString()),
+                        powerShellLiteral(temporaryDirectory.toString()),
+                        normalizedCommand ? "$true" : "$false",
+                        powerShellLiteral(temporaryDirectory.toString()),
+                        powerShellLiteral(temporaryDirectory.toString()),
+                        powerShellLiteral(temporaryDirectory.toString()),
+                        powerShellLiteral(temporaryDirectory.toString())));
 
         // when
         ProcessResult result = runWindowsPowerShellScript(launcher, script);
@@ -707,10 +766,10 @@ final class InstallerScriptLifecycleTest {
                     '" -jar "' + (Join-Path $Prefix 'target\\quarkus-app\\quarkus-run.jar') + '" "' + $workflow + '"' }
                 }
                 function Invoke-Step($Label, $Action) { [IO.File]::WriteAllText(%s, 'stop called') }
-                $ConnectedBoardsFileName = 'connected-boards.json'
                 $Root = %s
                 $Prefix = Join-Path $Root 'app'
                 $ConfigDir = Join-Path $Root 'config-a'
+                $ConnectedBoardsPath = Join-Path $ConfigDir 'connected-boards.json'
                 $ConfigB = Join-Path $Root 'config-b'
                 $StateHome = Join-Path $Root 'new-state'
                 $Legacy = Join-Path $Root 'state'
@@ -725,13 +784,7 @@ final class InstallerScriptLifecycleTest {
                 try { Stop-ManagedWorkersForUpdate @($StateHome, $Legacy) } catch { Write-Output $_.Exception.Message; exit 0 }
                 throw 'cannot validate migration: expected refusal before invoking stop'
                 """.formatted(
-                        scriptFunctions(
-                                "install.ps1",
-                                "Test-LegacyPidOwnership",
-                                "Get-ManagedPidFiles",
-                                "Stop-LegacyManagedWorkers",
-                                "Stop-ManagedWorkersInRoot",
-                                "Stop-ManagedWorkersForUpdate"),
+                        scriptFunctions("install.ps1"),
                         powerShellLiteral(proof.toString()),
                         powerShellLiteral(temporaryDirectory.toString())));
 
@@ -744,6 +797,180 @@ final class InstallerScriptLifecycleTest {
                 .hasContent("41");
         assertThat(temporaryDirectory.resolve("state/WORKFLOW.b.bbbbbbbbbbbb.pid"))
                 .hasContent("42");
+    }
+
+    /// Windows hides the command line of the processes of other accounts, but not their name.
+    @CsvSource({
+        "pwsh, java.exe, WORKER, true, true",
+        "pwsh, java.exe, WORKER, false, true",
+        "pwsh, notepad.exe, notepad.exe notes.txt, false, false",
+        "pwsh, svchost.exe, , false, false",
+        "powershell.exe, java.exe, WORKER, true, true",
+        "powershell.exe, java.exe, WORKER, false, true",
+        "powershell.exe, notepad.exe, notepad.exe notes.txt, false, false",
+        "powershell.exe, svchost.exe, , false, false"
+    })
+    @ParameterizedTest
+    void powershellUpdateStopsOnlyWorkersAndRestartsTheirBoardsOnWindows(
+            String launcher, String process, String commandLine, boolean recordsEnv, boolean stopped) throws Exception {
+        // given
+        assumeTrue(isWindows());
+        Path workflow = temporaryDirectory.resolve("config/WORKFLOW.md");
+        Path pidFile = recordWorker(workflow, recordsEnv);
+        Path stopProof = temporaryDirectory.resolve("stop-requests.txt");
+
+        // when
+        ProcessResult result =
+                runWindowsPowerShellScript(launcher, workerStopScript(workflow, stopProof, process, commandLine));
+
+        // then
+        result.assertSuccess();
+        assertThat(result.output()).contains("restart: " + workflow);
+        assertThat(pidFile).doesNotExist();
+        assertThat(Files.readString(stopProof).strip()).isEqualTo(stopped ? PathNames.fileName(pidFile) : "");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"pwsh", "powershell.exe"})
+    void powershellUpdateRefusesAProcessThatItCannotInspectOnWindows(String launcher) throws Exception {
+        // given
+        assumeTrue(isWindows());
+        Path workflow = temporaryDirectory.resolve("config/WORKFLOW.md");
+        Path pidFile = recordWorker(workflow, false);
+        Path stopProof = temporaryDirectory.resolve("stop-requests.txt");
+
+        // when
+        ProcessResult result =
+                runWindowsPowerShellScript(launcher, workerStopScript(workflow, stopProof, "java.exe", null));
+
+        // then
+        assertThat(result.exitCode()).as(result.output()).isNotZero();
+        assertThat(result.output()).contains("cannot tell whether process 42 is a worker of this app");
+        assertThat(pidFile).hasContent("42");
+        assertThat(stopProof).isEmptyFile();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"pwsh", "powershell.exe"})
+    void powershellUpdateRefusesAnUnknownProcessThatAppearsAfterTheStopOnWindows(String launcher) throws Exception {
+        // given
+        assumeTrue(isWindows());
+        Path workflow = temporaryDirectory.resolve("config/WORKFLOW.md");
+        Path pidFile = recordWorker(workflow, true);
+        Path stopProof = temporaryDirectory.resolve("stop-requests.txt");
+        Path script = workerStopScript(workflow, stopProof, "java.exe", "WORKER");
+        String check = "Assert-NoWorkerStartedDuringUpdate\nWrite-Output";
+        String content = Files.readString(script);
+        assertThat(content).containsOnlyOnce(check);
+        Files.writeString(script, content.replace(check, """
+                [IO.File]::WriteAllText(%s, '42')
+                [IO.File]::WriteAllText($StopProof, '')
+                $CommandLine = $null
+                """.formatted(powerShellLiteral(pidFile.toString())) + check));
+
+        // when
+        ProcessResult result = runWindowsPowerShellScript(launcher, script);
+
+        // then
+        assertThat(result.exitCode()).as(result.output()).isNotZero();
+        assertThat(result.output())
+                .contains("cannot replace the installed app: cannot tell whether process 42 is a worker of this app");
+        assertThat(pidFile).hasContent("42");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"pwsh", "powershell.exe"})
+    void powershellFailedRewriteOfTheRestartRecordKeepsTheOldOneOnWindows(String launcher) throws Exception {
+        // given
+        assumeTrue(isWindows());
+        Path directory = Files.createDirectory(temporaryDirectory.resolve("config [x]"));
+        Path manifest = Files.writeString(directory.resolve("connected-boards.json"), """
+                {"boards":[{"workflowPath":"first.md"},{"workflowPath":"second.md"},{"workflowPath":"third.md"}]}
+                """);
+        Path record = directory.resolve("update-restart-workflows.txt");
+        Path script = Files.writeString(temporaryDirectory.resolve("restart-record.ps1"), """
+                $ErrorActionPreference = 'Stop'
+                %s
+                $ConnectedBoardsPath = %s
+                $RestartRecordPath = %s
+                $BoardsBeforeUpdate = @()
+                Write-RestartRecord @('first.md')
+                Write-RestartRecord @('second.md')
+                # Others can read the record now, but nobody can replace or delete it.
+                $reader = [IO.File]::Open($RestartRecordPath, 'Open', 'Read', 'Read')
+                try { Write-RestartRecord @('third.md'); Write-Output 'replaced' } catch { Write-Output 'refused' }
+                $reader.Dispose()
+                """.formatted(
+                        scriptFunctions("install.ps1"),
+                        powerShellLiteral(manifest.toString()),
+                        powerShellLiteral(record.toString())));
+
+        // when
+        ProcessResult result = runWindowsPowerShellScript(launcher, script);
+
+        // then
+        result.assertSuccess();
+        assertThat(result.output()).contains("refused").doesNotContain("replaced");
+        assertThat(record).hasContent("second.md");
+        assertThat(regularFilesUnder(directory)).containsExactlyInAnyOrder(manifest, record);
+    }
+
+    private Path recordWorker(Path workflow, boolean recordsEnv) throws IOException {
+        var store = new ManagedProcessStore(Files.createDirectory(temporaryDirectory.resolve("worker-state")));
+        store.recordStartAttempt(workflow, workflow.resolveSibling(".env"));
+        ManagedProcessStore.ManagedProcessFiles files = store.files(workflow);
+        if (!recordsEnv) {
+            Files.writeString(files.workflowPathFile(), workflow.toString());
+        }
+        return Files.writeString(files.pidFile(), "42");
+    }
+
+    /// Collects and stops the workers of one board like an update. Only a stopped worker ends.
+    private Path workerStopScript(Path workflow, Path stopProof, String process, @Nullable String commandLine)
+            throws IOException {
+        Files.createDirectories(workflow.getParent());
+        Files.createFile(stopProof);
+        Path manifest = Files.writeString(
+                workflow.resolveSibling("connected-boards.json"),
+                "{\"boards\":[{\"workflowPath\":%s}]}".formatted(JSON.writeValueAsString(workflow.toString())));
+        return Files.writeString(temporaryDirectory.resolve("stop-workers.ps1"), """
+                trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
+                %s
+                $Root = %s
+                $Workflow = %s
+                $StopProof = %s
+                $ConnectedBoardsPath = %s
+                $CommandLine = %s
+                $Prefix = Join-Path $Root 'app'
+                $BinDir = Join-Path $Root 'bin'
+                $ConfigDir = Join-Path $Root 'config'
+                $StateHome = Join-Path $Root 'worker-state'
+                $RestartRecordPath = Join-Path $ConfigDir 'update-restart-workflows.txt'
+                $UpdatingExistingApp = $true
+                if ($CommandLine -eq 'WORKER') {
+                  $CommandLine = 'java "-Dsymphony.trello.managed.app_home=' + $Prefix + '" -jar "' +
+                    (Join-Path $Prefix 'target\\quarkus-app\\quarkus-run.jar') + '" "' + $Workflow.Replace('/', '\\') + '"'
+                }
+                function Test-WindowsPlatform { return $true }
+                function Get-Process { if (-not [IO.File]::ReadAllText($StopProof)) { return @{ Id = 42 } } }
+                function Get-CimInstance { return @{ Name = %s; CommandLine = $CommandLine } }
+                function Invoke-Step($Label, $Action) {
+                  $copies = @(Get-ChildItem -LiteralPath $temporaryState -Filter '*.pid')
+                  [IO.File]::WriteAllLines($StopProof, [string[]]@($copies | ForEach-Object { $_.Name }))
+                  $copies | Remove-Item
+                }
+                Find-RestartWorkflows @($StateHome)
+                Stop-ManagedWorkersForUpdate @($StateHome)
+                Assert-NoWorkerStartedDuringUpdate
+                Write-Output "restart: $RestartWorkflows"
+                """.formatted(
+                        scriptFunctions("install.ps1"),
+                        powerShellLiteral(temporaryDirectory.toString()),
+                        powerShellLiteral(workflow.toString()),
+                        powerShellLiteral(stopProof.toString()),
+                        powerShellLiteral(manifest.toString()),
+                        commandLine == null ? "$null" : powerShellLiteral(commandLine),
+                        powerShellLiteral(process)));
     }
 
     @Test
@@ -1169,7 +1396,10 @@ final class InstallerScriptLifecycleTest {
         assertThat(eventArguments(setupCliEvent(fakeLogContent, "start", "--env")))
                 .contains(".env $value & (demo)", "--workflow", "WORKFLOW $value & (demo).md");
         assertThat(fakeLogContent)
-                .contains("mvnw.cmd -q -f", "-DskipTests clean package", "build-cwd=" + canonicalInstallPrefix);
+                .contains(
+                        "mvnw.cmd -q -f",
+                        "-DskipTests clean package",
+                        "build-cwd=" + canonicalInstallPrefix.resolveSibling(".symphony-source-"));
     }
 
     private static Map<String, Object> setupCliEvent(String log, String... requiredFragments) throws IOException {

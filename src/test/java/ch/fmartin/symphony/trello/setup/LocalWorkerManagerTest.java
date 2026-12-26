@@ -23,6 +23,7 @@ import ch.fmartin.symphony.trello.testsupport.BoundedWait;
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
 import ch.fmartin.symphony.trello.testsupport.JavaLauncherEnvironment;
 import ch.fmartin.symphony.trello.testsupport.TestEnv;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
@@ -2669,6 +2670,146 @@ final class LocalWorkerManagerTest {
                 .contains("Symphony for Trello is already stopped for \"Queue\"")
                 .doesNotContain("Stopped Symphony for Trello for \"Queue\"");
         verify(fixture.platform).stop(42, Duration.ofSeconds(15), Duration.ofSeconds(5));
+    }
+
+    @Test
+    void startingABoardRemovesItFromTheRestartRecordOfAnUpdate() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        ConnectedBoard board = fixture.connectedBoard("board-1", "Queue");
+        fixture.save(board);
+        fixture.stubHealthyStartedWorker(board, 42);
+        Path restartRecord = writeRestartRecord(fixture, board);
+
+        // when
+        WorkerRunResult result = fixture.start(fixture.startRequest("Queue"));
+
+        // then
+        result.assertSuccess();
+        assertThat(restartRecord).doesNotExist();
+    }
+
+    /// The first start after an update from 1.x imports a connected workflow that is outside the config
+    /// directory, and the installers then know the board only by its managed copy.
+    @Test
+    void failedStartThatImportsAWorkflowKeepsItsRestartForTheManagedCopy() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        ConnectedBoard inside = fixture.connectedBoard("board-1", "Queue");
+        fixture.writeEnv(fixture.paths.configDir().resolve(".env"));
+        ConnectedBoard external =
+                inside.withWorkflowPath(Files.move(inside.workflowPath(), tempDir.resolve("WORKFLOW.external.md")));
+        fixture.save(external);
+        Path restartRecord = writeRestartRecord(fixture, external);
+        when(fixture.platform.start(any(), eq(fixture.paths.appHome()), any(), any(), any()))
+                .thenThrow(new IOException("synthetic launch failure"))
+                .thenReturn(new ManagedProcessHandle(42));
+        stubStartedWorkerOfAnyWorkflow(fixture);
+
+        // when
+        Throwable failed = catchThrowable(() -> fixture.start(fixture.startAllRequest()));
+        List<String> owedAfterTheFailure = Files.readAllLines(restartRecord);
+        WorkerRunResult retry = fixture.start(fixture.startWorkflowRequest(fixture.importedWorkflowPath()));
+
+        // then
+        assertThat(failed).hasMessageContaining("synthetic launch failure");
+        assertThat(owedAfterTheFailure)
+                .containsExactly(
+                        external.workflowPath().toString(),
+                        fixture.importedWorkflowPath().toString());
+        retry.assertSuccess();
+        assertThat(restartRecord).doesNotExist();
+    }
+
+    private static void stubStartedWorkerOfAnyWorkflow(LocalWorkerManagerTestFixture fixture) throws Exception {
+        when(fixture.platform.isAlive(42)).thenReturn(true);
+        when(fixture.platform.isManaged(eq(42L), eq(fixture.paths.appHome()), any()))
+                .thenReturn(true);
+        when(fixture.platform.stop(eq(42L), any(Duration.class), any(Duration.class)))
+                .thenReturn(true);
+        when(fixture.healthChecker.waitForSameWorkflow(any(), anyInt(), any()))
+                .thenAnswer(invocation -> fixture.sameWorkflow(invocation.getArgument(0)));
+    }
+
+    @Test
+    void failedStartThatCannotKeepTheRestartOfAnImportedWorkflowSaysSo() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        ConnectedBoard inside = fixture.connectedBoard("board-1", "Queue");
+        fixture.writeEnv(fixture.paths.configDir().resolve(".env"));
+        fixture.save(
+                inside.withWorkflowPath(Files.move(inside.workflowPath(), tempDir.resolve("WORKFLOW.external.md"))));
+        writeUnreadableRestartRecord(fixture);
+        when(fixture.platform.start(any(), eq(fixture.paths.appHome()), any(), any(), any()))
+                .thenThrow(new IOException("synthetic launch failure"));
+        var stdout = new ByteArrayOutputStream();
+
+        // when
+        Throwable failed = catchThrowable(() -> fixture.manager.start(
+                fixture.startAllRequest(), new PrintStream(stdout, true, StandardCharsets.UTF_8)));
+
+        // then
+        assertThat(failed).hasMessageContaining("synthetic launch failure");
+        assertThat(stdout.toString(StandardCharsets.UTF_8))
+                .contains("cannot update " + UpdateRestartRecord.FILE_NAME, "start the worker again yourself");
+    }
+
+    @Test
+    void stoppingABoardRemovesItFromTheRestartRecordOfAnUpdate() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        ConnectedBoard board = fixture.connectedBoard("board-1", "Queue");
+        fixture.save(board);
+        Path restartRecord = writeRestartRecord(fixture, board);
+
+        // when
+        WorkerRunResult result = fixture.stop(fixture.stopRequest("Queue"));
+
+        // then
+        result.assertSuccess();
+        assertThat(restartRecord).doesNotExist();
+    }
+
+    @Test
+    void stoppingABoardForAnUpdateKeepsTheRestartRecord() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir, Map.of("SYMPHONY_TRELLO_INSTALLER_UPDATE", "stop"));
+        ConnectedBoard board = fixture.connectedBoard("board-1", "Queue");
+        fixture.save(board);
+        Path restartRecord = writeRestartRecord(fixture, board);
+
+        // when
+        WorkerRunResult result = fixture.stop(fixture.stopAllRequest());
+
+        // then
+        result.assertSuccess();
+        assertThat(restartRecord).exists();
+    }
+
+    @Test
+    void anUnreadableRestartRecordIsReportedWithoutFailingTheStop() throws Exception {
+        // given
+        var fixture = new LocalWorkerManagerTestFixture(tempDir);
+        fixture.save(fixture.connectedBoard("board-1", "Queue"));
+        writeUnreadableRestartRecord(fixture);
+
+        // when
+        WorkerRunResult result = fixture.stop(fixture.stopRequest("Queue"));
+
+        // then
+        result.assertSuccess().stdoutContains("cannot update " + UpdateRestartRecord.FILE_NAME);
+    }
+
+    private static void writeUnreadableRestartRecord(LocalWorkerManagerTestFixture fixture) throws IOException {
+        // This byte is never valid UTF-8, so reading the record fails on every platform.
+        Files.write(fixture.paths.configDir().resolve(UpdateRestartRecord.FILE_NAME), new byte[] {(byte) 0xff});
+    }
+
+    private static Path writeRestartRecord(LocalWorkerManagerTestFixture fixture, ConnectedBoard board)
+            throws IOException {
+        return Files.write(
+                fixture.paths.configDir().resolve(UpdateRestartRecord.FILE_NAME),
+                List.of(board.workflowPath().toString()));
     }
 
     @Test

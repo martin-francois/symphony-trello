@@ -51,7 +51,7 @@ final class ConnectedBoardStartupTest {
             var pause = new PausedStop(fixture, out, new CountDownLatch(1), new CountDownLatch(1));
             var importing = executor.submit(() -> {
                 importThread.set(Thread.currentThread());
-                return importer.connect(fixture.paths, source, Optional.of(credentials), pause::stop);
+                return importer.connect(fixture.paths, source, Optional.of(credentials), pause::stop, out);
             });
             try {
                 assertThat(pause.stopped().await(5, TimeUnit.SECONDS))

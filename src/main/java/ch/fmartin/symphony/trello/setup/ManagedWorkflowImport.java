@@ -4,6 +4,7 @@ import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.telemetry.BoardOperation;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /// Publishes a validated snapshot and its connection while card operations hold the same lock.
 /// Startup happens after publication; a failed launch leaves a registered board that can be repaired.
@@ -36,7 +38,8 @@ final class ManagedWorkflowImport {
         this.boardLookup = boardLookup;
     }
 
-    ConnectedBoard connect(LocalWorkerPaths paths, Path source, Optional<Path> explicitEnv, StopReplaced stop)
+    ConnectedBoard connect(
+            LocalWorkerPaths paths, Path source, Optional<Path> explicitEnv, StopReplaced stop, PrintStream out)
             throws IOException {
         var repository = new ConnectedBoardRepository(paths.manifestPath());
         try (var ignored = repository.lock()) {
@@ -109,6 +112,7 @@ final class ManagedWorkflowImport {
                     stop.run(replaced);
                 }
                 new ManagedProcessStore(paths.stateHome()).rotateLogsForReplacedBoards(connected, replacedBoards);
+                carryOverUpdateRestart(paths, replacedBoards, original, destination, out);
                 ConnectedBoardManifest remaining = selected.map(board -> manifest.withoutBoard(board.boardId()))
                         .orElse(manifest);
                 publish(
@@ -126,6 +130,28 @@ final class ManagedWorkflowImport {
             } finally {
                 AtomicFiles.deleteQuietly(snapshot);
             }
+        }
+    }
+
+    /// An update that stopped this board still owes it a restart, and after the publication the
+    /// installers know the board only by its managed copy. The start continues when the record cannot be
+    /// updated, but says so at once, because a launch that then fails reports only its own error.
+    private static void carryOverUpdateRestart(
+            LocalWorkerPaths paths,
+            List<ConnectedBoard> replacedBoards,
+            Path source,
+            Path destination,
+            PrintStream out) {
+        List<Path> replaced = Stream.concat(
+                        replacedBoards.stream().map(ConnectedBoard::workflowPath), Stream.of(source))
+                .toList();
+        try {
+            new UpdateRestartRecord(paths.configDir()).carryOver(replaced, destination);
+        } catch (IOException e) {
+            out.println(SetupFailureCauses.withCause(
+                    "cannot update " + UpdateRestartRecord.FILE_NAME
+                            + ": if this start fails, start the worker again yourself, because the next installer update may leave it stopped",
+                    e));
         }
     }
 

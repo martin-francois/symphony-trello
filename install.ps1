@@ -56,6 +56,10 @@ trap {
     [Console]::Error.WriteLine("Installer stopped during [$($script:InstallerPhaseIndex)/$($script:InstallerPlannedPhases.Count)] $($script:InstallerPhaseTitle).")
     [Console]::Error.WriteLine($script:InstallerPhaseRecovery)
   }
+  if ($script:UpdateRecoveryReady) {
+    Complete-InterruptedUpdate
+    Unlock-AppUpdate
+  }
   exit 1
 }
 $ScriptBoundParameters = @{} + $PSBoundParameters
@@ -77,7 +81,6 @@ $WindowsProfileRoot = if ($env:APPDATA) { $env:APPDATA } else { Join-Path $Windo
 $StartupFolder = Join-Path $WindowsProfileRoot "Microsoft\Windows\Start Menu\Programs\Startup"
 $StartupCommandPath = Join-Path $StartupFolder "Symphony for Trello.cmd"
 $InstallerCompletionEnvironmentName = "SYMPHONY_TRELLO_INSTALLER_COMPLETION"
-$ConnectedBoardsFileName = "connected-boards.json"
 # Codex reads personal skills from $CODEX_HOME\skills. The marker file tells a later install or the
 # uninstaller that this installer owns the skill directory, so a directory the user made stays.
 $CodexSkillName = "symphony-trello-board-cards"
@@ -647,9 +650,13 @@ $BinDir = [System.IO.Path]::GetFullPath($BinDir)
 $AutostartEnvironmentPath = Join-Path $ConfigDir "autostart-env.ps1"
 $AutostartScriptPath = Join-Path $BinDir "symphony-trello-autostart.ps1"
 $CodexNpmPrefix = Join-Path $SymphonyHome "npm"
+$ConnectedBoardsPath = [IO.Path]::GetFullPath(
+  $(if ($env:SYMPHONY_TRELLO_MANIFEST) { $env:SYMPHONY_TRELLO_MANIFEST } else { Join-Path $ConfigDir "connected-boards.json" }))
 $InstallContextFile = Join-Path $StateHome "install-context.properties"
 Assert-AppPaths
 Assert-CommandDirectory
+# The lock and the set-aside app get their names from this path, so it needs one spelling.
+$Prefix = $Prefix.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
 
 function Start-InstallerPhase([string]$Title, [string]$Recovery) {
   # The [n/N] total comes from the planned phases, so a phase missing from the plan must fail loudly.
@@ -1111,9 +1118,12 @@ function Enable-WindowsAutostart {
 
 function Restart-CardHelpers {
   Invoke-Step "restart card helper" { & (Join-Path $BinDir "symphony-trello.ps1") card-helper start --all --config-dir $ConfigDir --state-home $StateHome }
+  $script:CardHelperStopped = $false
 }
 
 function Stop-WithoutCardHelper([string]$RecoveryCommand) {
+  Clear-RestartRecord
+  Unlock-AppUpdate
   [Console]::Error.WriteLine("")
   [Console]::Error.WriteLine("The managed workers were started, but the card helper was not, so symphony-trello card commands are unavailable.")
   [Console]::Error.WriteLine("Fix the problem above, then run: $InstalledCommand $RecoveryCommand")
@@ -1133,8 +1143,29 @@ function Resume-FailedCardHelperRestart {
 }
 
 function Start-ManagedWorkers {
+  if ($NoOnboard -and $RestartWorkflows.Count -eq 0) {
+    Write-Status "SKIP" "  Managed workers: all of them were stopped before the update"
+    return
+  }
   if (-not (Enable-WindowsAutostart)) {
     Write-Status "NOTE" "  Autostart was not configured. After reboot or login, run: $InstalledCommand start --all"
+  }
+  if (Test-SomeWorkersStayStopped) {
+    # start --all would also start the boards that were stopped before the update.
+    if ($DryRun) {
+      foreach ($workflow in $RestartWorkflows) {
+        Write-Status "WOULD" " run: $BinDir\symphony-trello.ps1 start --workflow $workflow"
+      }
+      return
+    }
+    $cardHelperStarted = Start-Workers $RestartWorkflows
+    Write-Status "OK" "  Managed workers started"
+    Write-Status "NOTE" "  Boards that were stopped before the update stay stopped."
+    # A pending second helper restart decides the result, so do not stop before it.
+    if (-not $cardHelperStarted -and -not $CardHelperRestartFailed) {
+      Stop-WithoutCardHelper "card-helper start"
+    }
+    return
   }
   if ($DryRun) {
     Write-Status "WOULD" " run: $BinDir\symphony-trello.ps1 start --all"
@@ -1265,45 +1296,82 @@ function Enable-ManagedCodexPath {
   }
 }
 
-function Test-LegacyPidOwnership([string]$PidPath) {
-  $managedPid = 0
-  if (-not [int]::TryParse(([IO.File]::ReadAllText($PidPath)).Trim(), [ref]$managedPid) -or $managedPid -le 0) {
-    return $true
+function Test-CommandLineRunsWorkflow([string]$CommandLine, [string]$WorkflowPath) {
+  # Java retains the recorded spelling; GetFullPath expands Windows short names.
+  foreach ($candidate in @($WorkflowPath, [IO.Path]::GetFullPath($WorkflowPath))) {
+    $workflow = [regex]::Escape($candidate.Replace('/', '\'))
+    if ($CommandLine -match "(^|\s)(`"$workflow`"|$workflow)\s*$") {
+      return $true
+    }
   }
-  if (-not (Get-Process -Id $managedPid -ErrorAction SilentlyContinue)) {
-    return $true
+  return $false
+}
+
+# A record that holds no PID belongs to no process, so it counts as 0.
+function Read-RecordedPid([string]$PidPath) {
+  $managedPid = 0
+  if ([int]::TryParse(([IO.File]::ReadAllText($PidPath)).Trim(), [ref]$managedPid) -and $managedPid -gt 0) {
+    return $managedPid
+  }
+  return 0
+}
+
+# Says what runs under a recorded PID now: "Ended" for nothing, "Managed" for a worker of the selected
+# configuration, "Unrelated" for a program that got the PID after the worker ended, and "Unknown" when
+# that cannot be told. Throws for a worker of this app that belongs to another configuration.
+function Get-PidOwnership([int]$ManagedPid) {
+  if ($ManagedPid -le 0 -or -not (Get-Process -Id $ManagedPid -ErrorAction SilentlyContinue)) {
+    return "Ended"
   }
   # Non-Windows parity tests cannot inspect Win32 command lines. Preserve live records there.
   if (-not (Test-WindowsPlatform)) {
-    return $false
+    return "Unknown"
   }
-  $process = Get-CimInstance Win32_Process -Filter "ProcessId = $managedPid" -ErrorAction Stop
-  if (-not $process -or -not $process.CommandLine) {
-    return $false
+  $process = Get-CimInstance Win32_Process -Filter "ProcessId = $ManagedPid" -ErrorAction Stop
+  if (-not $process) {
+    return "Ended"
+  }
+  if (-not $process.CommandLine) {
+    # Windows hides the command line of other accounts and of protected processes, but not the name.
+    if ($process.Name -and $process.Name -ne "java.exe") {
+      return "Unrelated"
+    }
+    return "Unknown"
   }
   $marker = [regex]::Escape("-Dsymphony.trello.managed.app_home=$Prefix")
   $jar = [regex]::Escape((Join-Path $Prefix "target\quarkus-app\quarkus-run.jar"))
   if (-not (($process.CommandLine -match "(^|\s)`"?$marker`"?(\s|$)") -and
       ($process.CommandLine -match "(^|\s)`"?$jar`"?(\s|$)"))) {
-    return $false
+    # A worker of another app is not a program that merely got the PID.
+    if ($process.CommandLine -match "-Dsymphony\.trello\.managed\.app_home=") {
+      return "Unknown"
+    }
+    return "Unrelated"
   }
   # A shared application prefix does not establish which configuration will restart this worker.
-  $manifestPath = Join-Path $ConfigDir $ConnectedBoardsFileName
-  if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
-    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+  if (Test-Path -LiteralPath $ConnectedBoardsPath -PathType Leaf) {
+    $manifest = Get-Content -LiteralPath $ConnectedBoardsPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
     foreach ($board in $manifest.boards) {
-      if (-not [string]::IsNullOrWhiteSpace($board.workflowPath)) {
-        # Java retains the recorded spelling; GetFullPath expands Windows short names.
-        foreach ($candidate in @($board.workflowPath, [IO.Path]::GetFullPath($board.workflowPath))) {
-          $workflow = [regex]::Escape($candidate.Replace('/', '\'))
-          if ($process.CommandLine -match "(^|\s)(`"$workflow`"|$workflow)\s*$") {
-            return $true
-          }
-        }
+      if (-not [string]::IsNullOrWhiteSpace($board.workflowPath) -and
+          (Test-CommandLineRunsWorkflow $process.CommandLine $board.workflowPath)) {
+        return "Managed"
       }
     }
   }
   throw "cannot migrate managed worker state: a live worker is outside the selected configuration; stop it through its own configuration before retrying"
+}
+
+function Test-LegacyPidOwnership([string]$PidPath) {
+  return @("Ended", "Managed") -contains (Get-PidOwnership (Read-RecordedPid $PidPath))
+}
+
+function Get-UnknownProcessAdvice([string]$PidPath) {
+  return "cannot tell whether process $(Read-RecordedPid $PidPath) is a worker of this app; check that process, and if it is no worker, delete its record, then rerun the installer: $PidPath"
+}
+
+function Test-LivePidFile([string]$PidPath) {
+  $managedPid = Read-RecordedPid $PidPath
+  return $managedPid -gt 0 -and [bool](Get-Process -Id $managedPid -ErrorAction SilentlyContinue)
 }
 
 function Get-ManagedPidFiles([string]$StateRoot) {
@@ -1328,58 +1396,71 @@ function Get-ManagedPidFile([string]$StateRoot) {
   return Get-ManagedPidFiles $StateRoot | Select-Object -First 1
 }
 
-# Old commands enumerate every PID file without connected boards. Give them only managed records.
-function Stop-LegacyManagedWorkers([string]$StateRoot) {
+# Without connected boards, every version of the command stops exactly the workers whose PID files it
+# finds. Copies in an empty state home therefore limit it to the workers that this update recorded, and
+# keep it away from shared state. A worker that starts later keeps running, and the check before the
+# replacement refuses it.
+function Stop-ManagedWorkersInRoot([string]$StateRoot) {
   $temporaryRoot = Join-Path ([IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString("N"))
   $temporaryConfig = Join-Path $temporaryRoot "config"
   $temporaryState = Join-Path $temporaryRoot "state"
   $originals = @{}
+  $manifest = $env:SYMPHONY_TRELLO_MANIFEST
   try {
     New-Item -ItemType Directory -Path $temporaryConfig, $temporaryState | Out-Null
     foreach ($pidFile in Get-ManagedPidFiles $StateRoot) {
+      if (-not (Test-UpdateStopsPidFile $StateRoot $pidFile.FullName)) { continue }
+      if ((Get-PidOwnership (Read-RecordedPid $pidFile.FullName)) -eq "Unrelated") {
+        # The worker ended and another program got its PID. Nothing may stop that program.
+        Remove-Item -LiteralPath $pidFile.FullName -Force
+        continue
+      }
       $originals[$pidFile.FullName] = [IO.File]::ReadAllBytes($pidFile.FullName)
       [IO.File]::WriteAllBytes((Join-Path $temporaryState $pidFile.Name), $originals[$pidFile.FullName])
     }
+    if ($originals.Count -eq 0) { return }
     foreach ($copy in Get-ChildItem -LiteralPath $temporaryState -File) {
       if (-not (Test-LegacyPidOwnership $copy.FullName)) {
-        throw "cannot migrate managed worker state: ownership changed before stop"
+        throw "cannot stop managed workers: $(Get-UnknownProcessAdvice (Join-Path $StateRoot $copy.Name))"
       }
     }
-    Invoke-Step "$BinDir\symphony-trello.ps1 stop legacy managed workers" {
+    $env:SYMPHONY_TRELLO_MANIFEST = $null
+    Invoke-Step "$BinDir\symphony-trello.ps1 stop managed workers" {
       & (Join-Path $BinDir "symphony-trello.ps1") stop --config-dir $temporaryConfig --state-home $temporaryState
     }
     foreach ($original in $originals.Keys) {
       $remaining = Join-Path $temporaryState ([IO.Path]::GetFileName($original))
-      $unchanged = (Test-Path -LiteralPath $original -PathType Leaf) -and
-        [Convert]::ToBase64String([IO.File]::ReadAllBytes($original)) -ceq
-        [Convert]::ToBase64String($originals[$original])
-      if ((Test-Path -LiteralPath $remaining) -or -not $unchanged) {
-        throw "cannot migrate managed worker state: stop left a PID record or its original changed; inspect the legacy state directory before retrying"
+      if (Test-Path -LiteralPath $remaining) {
+        throw "cannot stop managed workers: stop left a PID record; inspect the state directory before retrying: $StateRoot"
+      }
+      $recorded = Test-Path -LiteralPath $original -PathType Leaf
+      if ($recorded -and
+          [Convert]::ToBase64String([IO.File]::ReadAllBytes($original)) -cne [Convert]::ToBase64String($originals[$original])) {
+        throw "cannot stop managed workers: a managed worker started during this update; rerun the installer to include it"
       }
       $managedPid = 0
-      if ([int]::TryParse([IO.File]::ReadAllText($original).Trim(), [ref]$managedPid) -and
-          $managedPid -gt 0 -and (Get-Process -Id $managedPid -ErrorAction SilentlyContinue)) {
-        throw "cannot migrate managed worker state: worker $managedPid is still running after stop; inspect its logs before retrying"
+      if ([int]::TryParse([Text.Encoding]::ASCII.GetString($originals[$original]).Trim(), [ref]$managedPid) -and
+          @("Managed", "Unknown") -contains (Get-PidOwnership $managedPid)) {
+        throw "cannot stop managed workers: worker $managedPid is still running after stop; inspect its logs before retrying"
       }
-      Remove-Item -LiteralPath $original -Force
+      if ($recorded) { Remove-Item -LiteralPath $original -Force }
     }
   } finally {
+    $env:SYMPHONY_TRELLO_MANIFEST = $manifest
     if (Test-Path -LiteralPath $temporaryRoot) {
       Remove-Item -LiteralPath $temporaryRoot -Recurse -Force
     }
   }
 }
 
-function Stop-ManagedWorkersInRoot([string]$StateRoot) {
-  $legacyRoot = Join-Path (Split-Path -Parent $ConfigDir) "state"
-  if (-not [IO.Path]::GetFullPath($StateRoot).Equals(
-      [IO.Path]::GetFullPath($legacyRoot), [System.StringComparison]::OrdinalIgnoreCase)) {
-    Invoke-Step "$BinDir\symphony-trello.ps1 stop --state-home $StateRoot" {
-      & (Join-Path $BinDir "symphony-trello.ps1") stop --state-home $StateRoot
-    }
-  } else {
-    Stop-LegacyManagedWorkers $StateRoot
+function Test-UpdateStopsPidFile([string]$StateRoot, [string]$PidPath) {
+  if ($UpdatePidFiles -contains $PidPath) {
+    return $true
   }
+  # The migration of the legacy directory also removes the records of ended workers.
+  $legacyRoot = Join-Path (Split-Path -Parent $ConfigDir) "state"
+  return [IO.Path]::GetFullPath($StateRoot).Equals(
+    [IO.Path]::GetFullPath($legacyRoot), [System.StringComparison]::OrdinalIgnoreCase) -and -not (Test-LivePidFile $PidPath)
 }
 
 # Prompts and downloads since the plan check give another configuration time to start a worker, so
@@ -1423,6 +1504,20 @@ function Test-LiveCardHelperPid {
     } catch { continue }
   }
   return $false
+}
+
+# Version 1.2.0 answers an unknown command with status 0 and the help of symphony-trello itself.
+function Test-LauncherKnowsCardHelper {
+  $launcher = Join-Path $BinDir "symphony-trello.ps1"
+  if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+    return $false
+  }
+  try {
+    $help = (& $launcher card-helper --help) -join "`n"
+  } catch {
+    return $false
+  }
+  return $LASTEXITCODE -eq 0 -and $help -match '(?m)^Usage:.* card-helper(\s|$)'
 }
 
 function ConvertTo-PowerShellLiteral([string]$Value) {
@@ -1776,6 +1871,7 @@ function Assert-SourceBuildInputsTracked {
 
 function Prepare-SourceCheckout {
   if (Test-Path -LiteralPath (Join-Path $Prefix ".git")) {
+    $script:UpdatingCheckout = $true
     Assert-ExistingCheckoutSafe
     $indexFlags = @(& git -C $Prefix ls-files -v)
     if ($LASTEXITCODE -ne 0) {
@@ -1795,12 +1891,21 @@ function Prepare-SourceCheckout {
   } else {
     Assert-ExistingAppSafe
   }
-  $checkoutParent = [IO.Path]::GetTempPath()
-  if (-not (Test-Path -LiteralPath (Join-Path $Prefix ".git"))) {
-    $checkoutParent = Split-Path $Prefix
-    New-Item -ItemType Directory -Force -Path $checkoutParent | Out-Null
+  # Beside the app the finished build only needs renaming. Short names keep deep paths within the
+  # 260 characters that Windows PowerShell 5.1 handles.
+  $checkoutParent = Split-Path $Prefix
+  New-Item -ItemType Directory -Force -Path $checkoutParent | Out-Null
+  $checkoutName = ".symphony-source-" + [Guid]::NewGuid().ToString("N").Substring(0, 8)
+  $script:SourceCheckout = Join-Path $checkoutParent $checkoutName
+  try {
+    New-Item -ItemType Directory -Path $SourceCheckout -ErrorAction Stop | Out-Null
+  } catch {
+    if (-not $UpdatingCheckout) {
+      throw
+    }
+    # An app directory in a folder that accepts no new entries can still be updated.
+    $script:SourceCheckout = Join-Path ([IO.Path]::GetTempPath()) $checkoutName
   }
-  $script:SourceCheckout = Join-Path $checkoutParent (".symphony-source-" + [Guid]::NewGuid().ToString())
   $displayRepo = Format-RepositoryForOutput $Repo
   Invoke-Step "git clone -q --no-checkout $displayRepo $SourceCheckout" {
     & git clone -q --no-checkout $Repo $SourceCheckout
@@ -1844,7 +1949,7 @@ function Prepare-SourceCheckout {
     throw "cannot read source project/version: expected an explicit semantic version in the root pom.xml Choose a source ref with a resolved project version, then rerun the installer."
   }
   $script:Version = $versions[0].InnerText.Trim()
-  if (Test-Path -LiteralPath (Join-Path $Prefix ".git")) {
+  if ($UpdatingCheckout) {
     Assert-SourceCheckoutTargetApplies
   }
 }
@@ -1924,31 +2029,274 @@ function Assert-SourceCheckoutTargetApplies {
   throw ($message -join "`n")
 }
 
-function Install-SourceCheckout {
-  if (-not (Test-Path -LiteralPath (Join-Path $Prefix ".git"))) {
-    if (Test-Path -LiteralPath $Prefix) {
-      Write-Status "NOTE" "  Replacing the installed release archive app with a Git checkout"
-      Invoke-Step "remove existing release archive app $Prefix" { Remove-Item -Recurse -Force -LiteralPath $Prefix }
-    }
-    Invoke-Step "move fetched checkout to $Prefix" {
-      New-Item -ItemType Directory -Force -Path (Split-Path $Prefix) | Out-Null
-      Move-Item -LiteralPath $SourceCheckout -Destination $Prefix
-    }
-  } else {
-    Invoke-Step "git -C $Prefix fetch -q $SourceCheckout $SourceCommit" {
-      & git -C $Prefix fetch -q $SourceCheckout $SourceCommit
-    }
-  }
+function Set-CheckoutToSourceCommit([string]$Directory) {
   # Keep the checked commit even when the remote ref moves after preflight.
   if ($SourceBranch) {
-    Invoke-Step "git -C $Prefix checkout -q -B $Ref $SourceCommit" { & git -C $Prefix checkout -q -B $Ref $SourceCommit }
+    Invoke-Step "git -C $Directory checkout -q -B $Ref $SourceCommit" { & git -C $Directory checkout -q -B $Ref $SourceCommit }
   } else {
-    Invoke-Step "git -C $Prefix checkout -q --detach $SourceCommit" { & git -C $Prefix checkout -q --detach $SourceCommit }
+    Invoke-Step "git -C $Directory checkout -q --detach $SourceCommit" { & git -C $Directory checkout -q --detach $SourceCommit }
   }
-  if (Test-Path -LiteralPath $SourceCheckout) {
-    Remove-Item -Recurse -Force -LiteralPath $SourceCheckout
+}
+
+# Builds the checked commit outside the installed app, so workers keep running until it succeeded.
+function Initialize-StagedSourceApp {
+  Set-CheckoutToSourceCommit $SourceCheckout
+  Write-Status "OK" "  Source checked out"
+  Invoke-Step "$SourceCheckout\mvnw.cmd -q -DskipTests clean package" {
+    Push-Location -LiteralPath $SourceCheckout
+    try {
+      & (Join-Path $SourceCheckout "mvnw.cmd") -q -f (Join-Path $SourceCheckout "pom.xml") -DskipTests clean package
+    } finally {
+      Pop-Location
+    }
+  }
+  $builtApp = Join-Path $SourceCheckout (Join-Path "target" "quarkus-app")
+  if (-not (Test-Path -LiteralPath (Join-Path $builtApp "quarkus-run.jar") -PathType Leaf)) {
+    throw "The source build did not create target/quarkus-app/quarkus-run.jar."
+  }
+  if ($UpdatingCheckout) {
+    # An existing checkout keeps its local files, so only its runnable app is replaced.
+    $script:LiveApp = $CheckoutApp
+    $script:PreviousApp = $CheckoutPreviousApp
+    $script:StagingDir = Join-Path (Split-Path $CheckoutApp) (".symphony-staging-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+    $script:StagedApp = Join-Path $StagingDir "quarkus-app"
+    New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
+    # Move-Item cannot move a directory to another volume, where the temporary directory can be.
+    Invoke-Step "copy built app to $StagedApp" { Copy-Item -Recurse -LiteralPath $builtApp -Destination $StagedApp }
+  } else {
+    $script:StagedApp = $SourceCheckout
+  }
+  Write-Status "OK" "  App built with Maven wrapper"
+}
+
+function Update-ExistingCheckout {
+  Invoke-Step "git -C $Prefix fetch -q $SourceCheckout $SourceCommit" {
+    & git -C $Prefix fetch -q $SourceCheckout $SourceCommit
+  }
+  Set-CheckoutToSourceCommit $Prefix
+}
+
+# An update takes the installed app offline by renaming it, and puts it back when the update cannot
+# finish. LiveApp is what the commands run, PreviousApp is where it waits, and StagedApp is the
+# verified replacement. A checkout swaps only its build output. ADR 0166 explains the order.
+function Initialize-AppSwapPaths {
+  $script:ReleasePreviousApp = Join-Path (Split-Path $Prefix) ".$(Split-Path -Leaf $Prefix).symphony-previous"
+  $script:CheckoutApp = Join-Path $Prefix (Join-Path "target" "quarkus-app")
+  $script:CheckoutPreviousApp = "$CheckoutApp.symphony-previous"
+  $script:LiveApp = $Prefix
+  $script:StagedApp = $null
+  $script:PreviousApp = $ReleasePreviousApp
+  $script:AppTakenOffline = $false
+  $script:AppReplaced = $false
+  # True when the app was a source checkout before the slow steps, which passed the checks for one.
+  $script:UpdatingCheckout = $false
+}
+
+$InstallerMarker = ".symphony-trello-install"
+
+function Test-InstallerOwned([string]$Path) {
+  $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+  return $item -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+    (Test-Path -LiteralPath (Join-Path $Path $InstallerMarker) -PathType Leaf)
+}
+
+function Set-InstallerOwned([string]$Path) {
+  Set-Content -Encoding ASCII -LiteralPath (Join-Path $Path $InstallerMarker) -Value "symphony-trello installer-managed app directory"
+}
+
+function Assert-NotForeignPath([string]$Path) {
+  # Get-Item also finds a link whose target is gone.
+  if ((Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue) -and -not (Test-InstallerOwned $Path)) {
+    throw "cannot update the installed app: the installer needs the name of a path it did not create; move or rename it, then rerun the installer: $Path"
+  }
+}
+
+# Staging can take minutes. A directory that another program created or replaced at the app path in the
+# meantime gets no mark of the installer, which would allow deleting it.
+function Assert-NoUnexpectedLiveApp {
+  if (-not (Get-Item -LiteralPath $LiveApp -Force -ErrorAction SilentlyContinue)) {
+    return
+  }
+  # The build output of a checkout has no mark before its first update.
+  if ($UpdatingExistingApp -and ((Test-InstallerOwned $LiveApp) -or
+      ($UpdatingCheckout -and (Test-Path -LiteralPath (Join-Path $Prefix ".git"))))) {
+    return
+  }
+  throw "cannot install the new app: another program created or replaced this path while the installer prepared the app; move or rename it, then rerun the installer: $LiveApp"
+}
+
+# Renames a directory. Move-Item would move it into a directory that already has the new name.
+function Rename-AppDirectory([string]$Path, [string]$NewPath) {
+  if (Get-Item -LiteralPath $NewPath -Force -ErrorAction SilentlyContinue) {
+    throw "cannot replace the installed app: the installer needs the name of a path that it did not create; move or rename it, then rerun the installer: $NewPath"
+  }
+  Invoke-Step "move $Path to $NewPath" { [IO.Directory]::Move($Path, $NewPath) }
+}
+
+# Deletes a directory of the installer under a new, unique name. A deletion that stops halfway can
+# then not leave a directory without its mark under the name that the next run needs.
+function Remove-AppDirectory([string]$Path) {
+  Assert-NotForeignPath $Path
+  $garbage = Join-Path (Split-Path $Path) (".symphony-removed-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+  Rename-AppDirectory $Path $garbage
+  try {
+    Remove-Item -Recurse -Force -LiteralPath $garbage
+  } catch {
+    Write-Status "NOTE" "  Could not remove the replaced app: $garbage"
+  }
+}
+
+# One installer at a time may recover, stage, and replace an app. The system closes this file with
+# its process, so a killed installer never blocks the next one. The variable is global because
+# Ctrl+C runs no cleanup and can leave the file open in a PowerShell window that stays open.
+function Lock-AppUpdate {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute("PSAvoidGlobalVars", "", Justification = "The next run in the same window must find a lock that Ctrl+C left open.")]
+  param()
+  Unlock-AppUpdate
+  $parent = Split-Path $Prefix
+  New-Item -ItemType Directory -Force -Path $parent | Out-Null
+  $lockPath = Join-Path $parent ".$(Split-Path -Leaf $Prefix).symphony-lock"
+  try {
+    try {
+      $global:SymphonyTrelloUpdateLock = Open-UpdateLock $lockPath
+    } catch [UnauthorizedAccessException] {
+      if (-not (Test-Path -LiteralPath (Join-Path $Prefix ".git"))) { throw }
+      # A checkout in a folder that accepts no new entries can still be updated.
+      $lockPath = Join-Path $Prefix (Join-Path "target" ".symphony-lock")
+      New-Item -ItemType Directory -Force -Path (Split-Path $lockPath) | Out-Null
+      $global:SymphonyTrelloUpdateLock = Open-UpdateLock $lockPath
+    }
+  } catch {
+    $cause = $_.Exception.GetBaseException()
+    # The sharing violation of Windows, and what .NET reports for it on Linux and macOS.
+    if ($cause -is [IO.IOException] -and @(-2147024864, 11, 35) -contains $cause.HResult) {
+      $script:OtherInstallerRuns = $true
+      throw "another installer is already updating this app: wait until it has finished, then rerun this installer if you still need it"
+    }
+    throw "cannot lock the app for this update: make sure that the installer can create this path, then rerun it: $lockPath`: $($cause.Message)"
+  }
+}
+
+function Open-UpdateLock([string]$Path) {
+  return [IO.FileStream]::new($Path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 1,
+    [IO.FileOptions]::DeleteOnClose)
+}
+
+function Unlock-AppUpdate {
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute("PSAvoidGlobalVars", "", Justification = "The next run in the same window must find a lock that Ctrl+C left open.")]
+  param()
+  if ($global:SymphonyTrelloUpdateLock) {
+    $global:SymphonyTrelloUpdateLock.Dispose()
+    $global:SymphonyTrelloUpdateLock = $null
+  }
+}
+
+function Test-InterruptedAppReplacement {
+  return -not (Test-Path -LiteralPath $Prefix) -and (Test-InstallerOwned $ReleasePreviousApp)
+}
+
+# A stopped machine or a killed installer can leave the old app renamed. Put it back when nothing
+# took its place, and drop it when the replacement was already complete. Only the mark, which the new
+# app gets before its last rename, tells that app from a directory of another program.
+function Restore-InterruptedApp([string]$Previous, [string]$Live) {
+  Assert-NotForeignPath $Previous
+  if (-not (Test-Path -LiteralPath $Previous)) {
+    return
+  }
+  if (Get-Item -LiteralPath $Live -Force -ErrorAction SilentlyContinue) {
+    if (-not (Test-InstallerOwned $Live)) {
+      throw "cannot finish the interrupted update: this path is not an app of this installer: $Live`nThe previous app is kept at: $Previous`nMove or rename the first path, then rerun the installer, which puts the previous app back and updates it."
+    }
+    try {
+      Remove-AppDirectory $Previous
+    } catch {
+      throw "cannot remove the app that an earlier update replaced: delete it, then rerun the installer: $Previous`: $($_.Exception.Message)"
+    }
+  } else {
+    Rename-AppDirectory $Previous $Live
+    Write-Status "NOTE" "  Restored the app that an interrupted update left aside"
+  }
+}
+
+function Complete-InterruptedReplacement {
+  Restore-InterruptedApp $ReleasePreviousApp $Prefix
+  Restore-InterruptedApp $CheckoutPreviousApp $CheckoutApp
+}
+
+# Every tracked worker has stopped by now, so a live one started during this update.
+function Assert-NoWorkerStartedDuringUpdate {
+  if (-not $UpdatingExistingApp) {
+    return
+  }
+  foreach ($stateRoot in @(Get-ManagedStateRootsWithPid)) {
+    foreach ($pidFile in Get-ManagedPidFiles $stateRoot) {
+      $ownership = Get-PidOwnership (Read-RecordedPid $pidFile.FullName)
+      if ($ownership -eq "Unknown" -and (Test-WindowsPlatform)) {
+        throw "cannot replace the installed app: $(Get-UnknownProcessAdvice $pidFile.FullName)"
+      }
+      # Processes cannot be inspected elsewhere, so every live one counts as a worker there.
+      if (@("Managed", "Unknown") -contains $ownership) {
+        throw "cannot replace the installed app: a managed worker started during this update; rerun the installer to include it"
+      }
+    }
+  }
+}
+
+function Install-StagedApp {
+  Assert-NoWorkerStartedDuringUpdate
+  # The mark lets a later run recognize an app that it may restore or delete.
+  Set-InstallerOwned $StagedApp
+  Assert-NoUnexpectedLiveApp
+  if (Test-Path -LiteralPath $LiveApp) {
+    if ($InstallSource -eq "source-checkout" -and -not $UpdatingCheckout) {
+      Write-Status "NOTE" "  Replacing the installed release archive app with a Git checkout"
+    }
+    Set-InstallerOwned $LiveApp
+    $script:AppTakenOffline = $true
+    Rename-AppDirectory $LiveApp $PreviousApp
+    Assert-NoWorkerStartedDuringUpdate
+  }
+  if ($UpdatingCheckout) {
+    Update-ExistingCheckout
+  }
+  New-Item -ItemType Directory -Force -Path (Split-Path $LiveApp) | Out-Null
+  $script:AppReplaced = $true
+  try {
+    Rename-AppDirectory $StagedApp $LiveApp
+  } catch {
+    $script:AppReplaced = $false
+    throw
+  }
+  if ($AppTakenOffline) {
+    try {
+      Remove-AppDirectory $PreviousApp
+    } catch {
+      Write-Status "NOTE" "  Could not remove the replaced app: $PreviousApp"
+    }
+  }
+  if ($SourceCheckout -and (Test-Path -LiteralPath $SourceCheckout)) {
+    try {
+      Remove-Item -Recurse -Force -LiteralPath $SourceCheckout
+    } catch {
+      Write-Status "NOTE" "  Could not remove the temporary source checkout: $SourceCheckout"
+    }
   }
   $script:SourceCheckout = $null
+}
+
+function Restore-PreviousApp {
+  # The mark on the live app shows that it was never renamed.
+  if (-not $AppTakenOffline -or $AppReplaced -or (Test-InstallerOwned $LiveApp)) {
+    return $true
+  }
+  try {
+    Rename-AppDirectory $PreviousApp $LiveApp
+    return $true
+  } catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+  }
+  [Console]::Error.WriteLine("cannot put the previous app back: move `"$PreviousApp`" to `"$LiveApp`", or rerun the installer")
+  return $false
 }
 
 function Invoke-DownloadFile([string]$Url, [string]$OutputPath) {
@@ -2096,45 +2444,309 @@ function Assert-ReleaseArchiveSignature([string]$ArchivePath, [string]$TempDir) 
   Write-Status "OK" "  Release signature verified with GitHub CLI"
 }
 
-function Install-ReleaseArchive {
+# Downloads and verifies the release next to the app, so workers keep running until it is ready.
+function Initialize-StagedReleaseApp {
   Assert-ExistingAppSafe
   $archiveName = "symphony-trello-$Version.zip"
-  $archiveUrl = "$ReleaseBaseUrl/$archiveName"
-  $checksumsUrl = "$ReleaseBaseUrl/checksums.txt"
-  $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString("N"))
-  New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
-  try {
-    $archive = Join-Path $tempDir $archiveName
-    $checksums = Join-Path $tempDir "checksums.txt"
-    Invoke-DownloadFile $archiveUrl $archive
-    Invoke-DownloadFile $checksumsUrl $checksums
-    Assert-ReleaseArchiveChecksum $archive $checksums
-    Assert-ReleaseArchiveSignature $archive $tempDir
-    $extractDir = Join-Path $tempDir "extract"
-    New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
-    Invoke-Step "expand $archiveName" {
-      # Expand-Archive has no literal form of -DestinationPath and expands wildcards in it.
-      Add-Type -AssemblyName System.IO.Compression.FileSystem
-      [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $extractDir)
-    }
-    $extractedRoot = Join-Path $extractDir "symphony-trello-$Version"
-    if (-not (Test-Path -LiteralPath (Join-Path $extractedRoot "target\quarkus-app\quarkus-run.jar") -PathType Leaf)) {
-      throw "Release archive is missing target/quarkus-app/quarkus-run.jar."
-    }
-    Invoke-Step "install release archive to $Prefix" {
-      Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $Prefix
-      New-Item -ItemType Directory -Force -Path (Split-Path $Prefix) | Out-Null
-      Move-Item -LiteralPath $extractedRoot -Destination $Prefix
-    }
-  } finally {
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $tempDir
+  $script:StagingDir = Join-Path (Split-Path $Prefix) (".symphony-release-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+  New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
+  $archive = Join-Path $StagingDir $archiveName
+  $checksums = Join-Path $StagingDir "checksums.txt"
+  Invoke-DownloadFile "$ReleaseBaseUrl/$archiveName" $archive
+  Invoke-DownloadFile "$ReleaseBaseUrl/checksums.txt" $checksums
+  Assert-ReleaseArchiveChecksum $archive $checksums
+  Assert-ReleaseArchiveSignature $archive $StagingDir
+  $extractDir = Join-Path $StagingDir "extract"
+  New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+  Invoke-Step "expand $archiveName" {
+    # Expand-Archive has no literal form of -DestinationPath and expands wildcards in it.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $extractDir)
+  }
+  $script:StagedApp = Join-Path $extractDir "symphony-trello-$Version"
+  if (-not (Test-Path -LiteralPath (Join-Path $StagedApp "target\quarkus-app\quarkus-run.jar") -PathType Leaf)) {
+    throw "Release archive is missing target/quarkus-app/quarkus-run.jar."
+  }
+  Write-Status "OK" "  Release verified and unpacked"
+}
+
+function Remove-StagingDirectory {
+  if ($StagingDir -and (Test-Path -LiteralPath $StagingDir)) {
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $StagingDir
   }
 }
 
+# RestartWorkflows holds the workflows whose workers this update restarts, in the spelling of the
+# connected-board manifest. The record file repeats them from before the first stop until they run
+# again, so a rerun after an interruption still knows them. The CLI drops a workflow from the record
+# when someone starts or stops it by hand. StoppedWorkflows holds those that this run itself stops.
+# ADR 0166 describes the format.
+function Assert-UsableRestartRecord {
+  $item = Get-Item -LiteralPath $RestartRecordPath -Force -ErrorAction SilentlyContinue
+  if ($item -and ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+    throw "cannot record which boards to start again: the installer needs a regular file at this path; move or rename what is there, then rerun the installer: $RestartRecordPath"
+  }
+}
+
+function Get-ConnectedWorkflows {
+  if (-not (Test-Path -LiteralPath $ConnectedBoardsPath -PathType Leaf)) {
+    return @()
+  }
+  $manifest = Get-Content -LiteralPath $ConnectedBoardsPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+  return @($manifest.boards | ForEach-Object { $_.workflowPath } |
+    Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+}
+
+function Read-RestartRecordLines {
+  $record = Get-Item -LiteralPath $RestartRecordPath -Force -ErrorAction SilentlyContinue
+  if ($record -isnot [IO.FileInfo] -or ($record.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    return @()
+  }
+  return @([IO.File]::ReadAllLines($RestartRecordPath) | Where-Object { $_ } | Select-Object -Unique)
+}
+
+function Read-RestartRecord {
+  $recorded = @(Read-RestartRecordLines)
+  if ($recorded.Count -eq 0) {
+    return @()
+  }
+  $connected = @(Get-ConnectedWorkflows)
+  return @($recorded | Where-Object { $connected -ccontains $_ })
+}
+
+# Returns the recorded workflows that this run does not manage. Several manifests can share a config
+# directory, and an interrupted update of another one still owes its boards a restart. Boards of the
+# selected manifest that guided setup disconnected during this run are not among them.
+function Get-RestartEntriesOfOtherManifests([string[]]$Connected) {
+  $recorded = @(Read-RestartRecordLines)
+  if ($recorded.Count -eq 0) {
+    return @()
+  }
+  $own = @($Connected) + @($BoardsBeforeUpdate)
+  return @($recorded | Where-Object { $own -cnotcontains $_ })
+}
+
+function Write-RestartRecord([string[]]$Workflows, [string[]]$Connected = @(Get-ConnectedWorkflows)) {
+  $Workflows = @($Workflows) + @(Get-RestartEntriesOfOtherManifests $Connected)
+  if ($Workflows.Count -eq 0) {
+    if (Test-Path -LiteralPath $RestartRecordPath) {
+      Remove-Item -Force -LiteralPath $RestartRecordPath
+    }
+    return
+  }
+  $temporary = "$RestartRecordPath.$([Guid]::NewGuid().ToString('N')).tmp"
+  try {
+    [IO.File]::WriteAllLines($temporary, $Workflows, [Text.UTF8Encoding]::new($false))
+    # Move-Item -Force deletes the old record first, and an installer killed right then would lose it.
+    if (Test-Path -LiteralPath $RestartRecordPath) {
+      [IO.File]::Replace($temporary, $RestartRecordPath, [NullString]::Value)
+    } else {
+      [IO.File]::Move($temporary, $RestartRecordPath)
+    }
+  } finally {
+    Remove-Item -Force -LiteralPath $temporary -ErrorAction SilentlyContinue
+  }
+}
+
+function Clear-RestartRecord {
+  $script:WorkersStopped = $false
+  $script:CardHelperStopped = $false
+  Write-RestartRecord @()
+}
+
+# Lists the connected workflows a PID record can belong to. The state name starts with the file name
+# of the resolved workflow, and the start record next to it names the exact one. Versions before that
+# record leave only the live command line to tell equal file names apart. ManagedProcessStore writes
+# the start record: the workflow path, which newer versions follow with a NUL character and the env
+# file path (ADR 0154).
+function Get-WorkflowsForPidFile([IO.FileInfo]$PidFile, [string[]]$Connected) {
+  if ($PidFile.Name -cnotmatch '^(.+)\.[0-9a-f]{12}\.pid$') {
+    return @()
+  }
+  $name = $Matches[1]
+  $candidates = @($Connected | Where-Object { [IO.Path]::GetFileName((Resolve-WorkflowPath $_)) -eq $name })
+  $startRecord = [IO.Path]::ChangeExtension($PidFile.FullName, ".workflow")
+  $recorded = if (Test-Path -LiteralPath $startRecord -PathType Leaf) { [IO.File]::ReadAllText($startRecord).Split([char]0)[0].Trim() }
+  if ($recorded) {
+    $recorded = Resolve-WorkflowPath $recorded
+    return @($candidates | Where-Object { (Resolve-WorkflowPath $_) -eq $recorded } | Select-Object -First 1)
+  }
+  # Only Windows exposes the command line through Win32_Process.
+  if ($candidates.Count -gt 1 -and (Test-WindowsPlatform)) {
+    $managedPid = 0
+    if ([int]::TryParse([IO.File]::ReadAllText($PidFile.FullName).Trim(), [ref]$managedPid)) {
+      $process = Get-CimInstance Win32_Process -Filter "ProcessId = $managedPid" -ErrorAction Stop
+      $exact = @($candidates | Where-Object { Test-CommandLineRunsWorkflow $process.CommandLine $_ })
+      if ($exact.Count -eq 1) {
+        return $exact
+      }
+    }
+  }
+  return $candidates
+}
+
+# Follows linked files and directories like the CLI does. A path that cannot be resolved keeps its
+# own spelling, so it matches nothing else.
+function Resolve-WorkflowPath([string]$Path, [int]$Depth = 0) {
+  try {
+    $fullPath = [IO.Path]::GetFullPath($Path)
+  } catch {
+    return $Path
+  }
+  $current = $fullPath
+  while ($current -and $Depth -lt 40) {
+    $item = Get-Item -LiteralPath $current -Force -ErrorAction SilentlyContinue
+    if ($item -and @("SymbolicLink", "Junction") -contains $item.LinkType) {
+      $target = [IO.Path]::Combine([IO.Path]::GetDirectoryName($current), @($item.Target)[0])
+      return Resolve-WorkflowPath ($target + $fullPath.Substring($current.Length)) ($Depth + 1)
+    }
+    $current = [IO.Path]::GetDirectoryName($current)
+  }
+  return $fullPath
+}
+
+# Finds the connected workflows that have a PID record or that an interrupted update still owes a
+# restart. A worker someone stopped has neither, because stop removes both.
+function Find-RestartWorkflows([string[]]$StateRoots, [switch]$ReportUnclear) {
+  $script:RestartWorkflows = @(Read-RestartRecord)
+  $script:StoppedWorkflows = @()
+  $script:UpdatePidFiles = @()
+  if ($StateRoots.Count -eq 0) {
+    return
+  }
+  $connected = @(Get-ConnectedWorkflows)
+  foreach ($stateRoot in $StateRoots) {
+    foreach ($pidFile in Get-ManagedPidFiles $stateRoot) {
+      $matching = @(Get-WorkflowsForPidFile $pidFile $connected)
+      if ($matching.Count -gt 0) {
+        $script:UpdatePidFiles += $pidFile.FullName
+      }
+      if ($matching.Count -eq 1) {
+        $script:StoppedWorkflows += $matching[0]
+        if ($RestartWorkflows -cnotcontains $matching[0]) {
+          $script:RestartWorkflows += $matching[0]
+        }
+      } elseif ($matching.Count -gt 1 -and $ReportUnclear) {
+        Write-Status "NOTE" "  Several connected boards use the workflow file name of this worker record, so the update cannot restart it. Start its board yourself: $($pidFile.FullName)"
+      }
+    }
+  }
+}
+
+# True when a connected board was stopped before the update, so start --all would start it.
+function Test-SomeWorkersStayStopped {
+  if ($RestartWorkflows.Count -eq 0) {
+    return $false
+  }
+  return @($BoardsBeforeUpdate | Where-Object { $RestartWorkflows -cnotcontains $_ }).Count -gt 0
+}
+
+function Get-WorkersRecovery {
+  if (Test-SomeWorkersStayStopped) {
+    return "Fix the problem above, then rerun the installer."
+  }
+  return "Fix the problem above, then run: $InstalledCommand start --all"
+}
+
+# Starts exactly the given workflows and takes each started one out of the record. One worker that
+# fails does not keep the others stopped. Every start also tries the card helper, so the last one
+# decides whether to return false for it.
+function Start-Workers([string[]]$Workflows) {
+  $connected = @(Get-ConnectedWorkflows)
+  $cardHelperStarted = $true
+  $failed = $false
+  foreach ($workflow in $Workflows) {
+    # Guided setup can disconnect a board after the workers stopped.
+    if ($connected -ccontains $workflow) {
+      try {
+        # The output must not become part of the return value.
+        Invoke-Step "$BinDir\symphony-trello.ps1 start --workflow $workflow" {
+          & (Join-Path $BinDir "symphony-trello.ps1") start --workflow $workflow
+        } | Out-Host
+        $cardHelperStarted = $true
+      } catch {
+        if ($global:LASTEXITCODE -ne $CardHelperNotStartedExitCode) {
+          $failed = $true
+          [Console]::Error.WriteLine($_.Exception.Message)
+          continue
+        }
+        $cardHelperStarted = $false
+      }
+    }
+    $script:RestartWorkflows = @($RestartWorkflows | Where-Object { $_ -cne $workflow })
+  }
+  # A failed start can already have moved its board to a managed copy of the workflow and recorded that
+  # path, so this compares with the boards from before the starts, which keeps the new entry.
+  Write-RestartRecord $RestartWorkflows $connected
+  if ($failed) {
+    throw "Some managed workers did not start."
+  }
+  return $cardHelperStarted
+}
+
+function Write-WhatIsStopped {
+  $remaining = @(Read-RestartRecord)
+  if ($remaining.Count -gt 0) {
+    [Console]::Error.WriteLine("An update stopped managed workers and did not confirm that they run again.")
+    [Console]::Error.WriteLine("Rerunning the installer starts them again. To start them yourself, run:")
+    foreach ($workflow in $remaining) {
+      [Console]::Error.WriteLine("  $InstalledCommand start --workflow $(ConvertTo-PowerShellLiteral $workflow)")
+    }
+  } elseif ($WorkersStopped) {
+    [Console]::Error.WriteLine("This update stopped managed workers and did not confirm that they run again.")
+    [Console]::Error.WriteLine("Check them with: $InstalledCommand status")
+  }
+  if ($CardHelperStopped -or ($remaining.Count -gt 0 -and
+      (Test-Path -LiteralPath (Join-Path $StateHome "card-helper") -PathType Container) -and -not (Test-LiveCardHelperPid) -and (Test-LauncherKnowsCardHelper))) {
+    [Console]::Error.WriteLine("The card helper is stopped, so symphony-trello card commands are unavailable. To start it, run:")
+    [Console]::Error.WriteLine("  $InstalledCommand card-helper start --all")
+  }
+}
+
+# Brings back what this run stopped. Boards that an earlier update left stopped wait for a complete
+# update, because the installed app can be a new version whose workflow migration failed.
+function Start-PreviousVersion {
+  if ($WorkersStopped -and $StoppedWorkflows.Count -gt 0) {
+    try {
+      [void](Start-Workers $StoppedWorkflows)
+      $script:WorkersStopped = $false
+      [Console]::Error.WriteLine("The previous version is still installed, and its workers were started again.")
+    } catch {
+      [Console]::Error.WriteLine($_.Exception.Message)
+    }
+  }
+  if ($CardHelperStopped) {
+    try {
+      Restart-CardHelpers
+      [Console]::Error.WriteLine("The card helper of the previous version was started again.")
+    } catch {
+      [Console]::Error.WriteLine($_.Exception.Message)
+    }
+  }
+}
+
+# Runs when the installer fails. After an error between the stop and the replacement, the previous
+# app still works, so what this run stopped starts again at once.
+function Complete-InterruptedUpdate {
+  if ($OtherInstallerRuns) {
+    return
+  }
+  Remove-StagingDirectory
+  $restored = Restore-PreviousApp
+  if ($restored -and -not $AppReplaced) {
+    Start-PreviousVersion
+  }
+  Write-WhatIsStopped
+}
+
 Enable-ManagedCodexPath
-$UpdatingExistingApp = Test-Path -LiteralPath $Prefix
+Initialize-AppSwapPaths
+$UpdatingExistingApp = (Test-Path -LiteralPath $Prefix) -or (Test-InterruptedAppReplacement)
 $ManagedStateRoots = if ($UpdatingExistingApp) { @(Get-ManagedStateRootsWithPid) } else { @() }
 $RestartManagedWorkers = $ManagedStateRoots.Count -gt 0
+$RestartRecordPath = Join-Path $ConfigDir "update-restart-workflows.txt"
+Find-RestartWorkflows $ManagedStateRoots
+$BoardsBeforeUpdate = if ($ManagedStateRoots.Count -gt 0 -or @(Read-RestartRecordLines).Count -gt 0) { @(Get-ConnectedWorkflows) } else { @() }
 if ($UpdatingExistingApp) {
   $PlanTitle = "Update plan"
   $AppPhaseTitle = "Updating Symphony"
@@ -2142,18 +2754,11 @@ if ($UpdatingExistingApp) {
   $PlanTitle = "Install plan"
   $AppPhaseTitle = "Installing Symphony"
 }
-$WorkerPhaseTitle = if ($RestartManagedWorkers) { "Restarting managed workers" } else { "Starting managed workers" }
+$WorkerPhaseTitle = if ($RestartManagedWorkers -or $RestartWorkflows.Count -gt 0) { "Restarting managed workers" } else { "Starting managed workers" }
 $PrerequisitesPhaseTitle = "Checking prerequisites"
 $SetupPhaseTitle = "Running setup"
 $SetupPhasePlanned = -not $NoOnboard
-$WorkerPhasePlanned = $SetupPhasePlanned
-if ($RestartManagedWorkers -and -not $SetupPhasePlanned) {
-  $manifestPath = Join-Path $ConfigDir $ConnectedBoardsFileName
-  if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
-    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
-    $WorkerPhasePlanned = $manifest.boards.Count -gt 0
-  }
-}
+$WorkerPhasePlanned = $SetupPhasePlanned -or $RestartWorkflows.Count -gt 0
 $script:InstallerPlannedPhases = @($PrerequisitesPhaseTitle, $AppPhaseTitle)
 if ($SetupPhasePlanned) {
   $script:InstallerPlannedPhases += $SetupPhaseTitle
@@ -2165,7 +2770,6 @@ $InstalledCommand = Get-InstalledCommandDisplay
 $PrerequisitesRecovery = "Follow the prerequisite steps above, then rerun the installer."
 $AppRecovery = "Fix the problem above, then rerun the installer."
 $SetupRecovery = "Fix the problem above, then rerun the installer or run: $InstalledCommand setup-local"
-$WorkersRecovery = "Fix the problem above, then run: $InstalledCommand start --all"
 
 Write-Heading "Symphony for Trello installer"
 Write-Host "Detected $(Get-PlatformLabel)"
@@ -2207,9 +2811,6 @@ if (Test-Command "codex") {
 if ($DryRun) {
   Write-DryRunPrerequisitePlan
   Start-InstallerPhase $AppPhaseTitle $AppRecovery
-  if ($RestartManagedWorkers) {
-    Write-Status "WOULD" " stop managed workers before the update"
-  }
   if ($InstallSource -eq "source-checkout") {
     Write-Status "WOULD" " clone or update: $Prefix"
     Write-Status "WOULD" " build packaged Quarkus app with Maven wrapper"
@@ -2223,6 +2824,9 @@ if ($DryRun) {
       Write-Status "WOULD" " skip release signature check: $(Get-ReleaseSignatureSkipReason $signatureCheckMode)"
     }
     Write-Status "WOULD" " unpack release archive into: $Prefix"
+  }
+  if ($RestartManagedWorkers) {
+    Write-Status "WOULD" " stop managed workers once the new app is ready"
   }
   Write-Status "WOULD" " install command: $BinDir\symphony-trello.ps1"
   if (Test-CodexSkillOwnedByUser) {
@@ -2240,11 +2844,16 @@ if ($DryRun) {
     Write-Status "WOULD" " run guided setup: $BinDir\symphony-trello.ps1 setup-local"
   }
   if ($WorkerPhasePlanned) {
-    Start-InstallerPhase $WorkerPhaseTitle $WorkersRecovery
+    Start-InstallerPhase $WorkerPhaseTitle (Get-WorkersRecovery)
     Start-ManagedWorkersWithoutInstallerCompletion
   }
   exit 0
 }
+
+$WorkersStopped = $false
+$CardHelperStopped = $false
+$OtherInstallerRuns = $false
+$UpdateRecoveryReady = $true
 
 Ensure-Prerequisites
 
@@ -2283,6 +2892,12 @@ if (-not $NoOnboard) {
 }
 
 Start-InstallerPhase $AppPhaseTitle $AppRecovery
+Lock-AppUpdate
+if ($UpdatingExistingApp -ne ((Test-Path -LiteralPath $Prefix) -or (Test-InterruptedAppReplacement))) {
+  throw "The installed app changed after the plan above. Rerun the installer."
+}
+Assert-UsableRestartRecord
+Complete-InterruptedReplacement
 $PreviousAppVersion = $null
 if ($UpdatingExistingApp) {
   $PreviousAppVersion = Get-AppCommandVersion
@@ -2292,18 +2907,37 @@ if ($InstallSource -eq "source-checkout") {
   Prepare-SourceCheckout
 }
 Assert-NoMajorDowngrade
+# Workers keep running until the replacement is complete, so a failed download or build stops nothing.
+if ($InstallSource -eq "source-checkout") {
+  Initialize-StagedSourceApp
+} else {
+  Initialize-StagedReleaseApp
+}
+Assert-NoUnexpectedLiveApp
 if ($UpdatingExistingApp) {
   $ManagedStateRoots = @(Get-ManagedStateRootsWithPid)
   if (-not $RestartManagedWorkers -and $ManagedStateRoots.Count -gt 0) {
     throw "Managed workers appeared after the update plan. Rerun the installer to include them."
   }
 }
+Find-RestartWorkflows $ManagedStateRoots -ReportUnclear
+if ($RestartWorkflows.Count -gt 0) {
+  if (-not $WorkerPhasePlanned) {
+    throw "Managed workers appeared after the update plan. Rerun the installer to include them."
+  }
+  Write-RestartRecord $RestartWorkflows
+}
+# A failure from here on has to start the workers again, even one that comes before their stop.
+$WorkersStopped = $RestartManagedWorkers
+# The registrations in this directory also make a rerun start the helpers that a killed update stopped.
 $RestartCardHelper = Test-Path -LiteralPath (Join-Path $StateHome "card-helper") -PathType Container
 if ($RestartCardHelper) {
-  if (Test-Path -LiteralPath (Join-Path $BinDir "symphony-trello.ps1") -PathType Leaf) {
+  $cardHelperRuns = Test-LiveCardHelperPid
+  if (Test-LauncherKnowsCardHelper) {
+    $CardHelperStopped = $cardHelperRuns
     Invoke-Step "stop card helper before updating" { & (Join-Path $BinDir "symphony-trello.ps1") card-helper stop --all --config-dir $ConfigDir --state-home $StateHome }
-  } elseif (Test-LiveCardHelperPid) {
-    throw "cannot stop card helper: launcher is missing and a recorded helper PID is still running. Restore the launcher or verify and stop the recorded helper, then rerun the installer."
+  } elseif ($cardHelperRuns) {
+    throw "cannot stop card helper: launcher is missing or too old, and a recorded helper PID is still running. Restore the launcher or verify and stop the recorded helper, then rerun the installer."
   }
 }
 if ($RestartManagedWorkers) {
@@ -2311,25 +2945,12 @@ if ($RestartManagedWorkers) {
   Stop-ManagedWorkersForUpdate $ManagedStateRoots
   Write-Status "OK" "  Managed workers stopped for the update"
 }
-if ($InstallSource -eq "source-checkout") {
-  Install-SourceCheckout
-  Write-Status "OK" "  Source checked out"
-  Invoke-Step "$Prefix\mvnw.cmd -q -DskipTests clean package" {
-    Push-Location -LiteralPath $Prefix
-    try {
-      & (Join-Path $Prefix "mvnw.cmd") -q -f (Join-Path $Prefix "pom.xml") -DskipTests clean package
-    } finally {
-      Pop-Location
-    }
-  }
-  Write-Status "OK" "  App built with Maven wrapper"
-} else {
-  Install-ReleaseArchive
-  Write-Status "OK" "  Release verified and unpacked"
-}
+Install-StagedApp
+Remove-StagingDirectory
+Write-Status "OK" "  App installed"
 Invoke-Step "create $BinDir\symphony-trello.ps1" {
   New-Item -ItemType Directory -Force -Path $BinDir, $ConfigDir, $WorkspaceRoot, $StateHome | Out-Null
-  Set-Content -Encoding ASCII -LiteralPath (Join-Path $Prefix ".symphony-trello-install") -Value "symphony-trello installer-managed app directory"
+  Set-InstallerOwned $Prefix
   $PrefixLiteral = ConvertTo-PowerShellLiteral $Prefix
   $ConfigDirLiteral = ConvertTo-PowerShellLiteral $ConfigDir
   $WorkspaceRootLiteral = ConvertTo-PowerShellLiteral $WorkspaceRoot
@@ -2403,7 +3024,7 @@ Write-InstallContext
 Set-TelemetryEnvironmentPreference
 Invoke-GeneratedWorkflowCheck
 $CardHelperRestartFailed = $false
-if ($RestartCardHelper) {
+if ($RestartCardHelper -and (Test-LauncherKnowsCardHelper)) {
   try {
     Restart-CardHelpers
   } catch {
@@ -2427,23 +3048,27 @@ if ($SetupPhasePlanned) {
       Clear-InstallerCompletionMode
     }
     Write-Status "OK" "  Setup complete"
-    Start-InstallerPhase $WorkerPhaseTitle $WorkersRecovery
+    Start-InstallerPhase $WorkerPhaseTitle (Get-WorkersRecovery)
     Start-ManagedWorkersWithoutInstallerCompletion
     Resume-FailedCardHelperRestart
+    Clear-RestartRecord
     Set-InstallerCompletionMode "print"
     Invoke-Step "$BinDir\symphony-trello.ps1 setup-local" { & (Join-Path $BinDir "symphony-trello.ps1") setup-local }
   } finally {
     Restore-InstallerCompletionEnvironment
   }
+  Unlock-AppUpdate
   Offer-InstallerTutorial
   exit 0
 } elseif ($WorkerPhasePlanned) {
-  Start-InstallerPhase $WorkerPhaseTitle $WorkersRecovery
+  Start-InstallerPhase $WorkerPhaseTitle (Get-WorkersRecovery)
   Start-ManagedWorkersWithoutInstallerCompletion
   Resume-FailedCardHelperRestart
 } elseif ($UpdatingExistingApp -and (Test-Path -LiteralPath $AutostartEnvironmentPath -PathType Leaf)) {
   Write-AutostartEnvironmentFile
 }
+Clear-RestartRecord
+Unlock-AppUpdate
 Write-Host
 if ($UpdatingExistingApp) {
   Write-Heading "Symphony for Trello updated."
@@ -2452,7 +3077,7 @@ if ($UpdatingExistingApp) {
 }
 if ($WorkerPhasePlanned) {
   Write-Host "Next step: check the managed workers with: $InstalledCommand status"
-} elseif (-not $RestartManagedWorkers -and (Test-Path -LiteralPath (Join-Path $ConfigDir $ConnectedBoardsFileName) -PathType Leaf)) {
+} elseif (-not $RestartManagedWorkers -and (Test-Path -LiteralPath $ConnectedBoardsPath -PathType Leaf)) {
   Write-Host "Next step: start the connected boards with: $InstalledCommand start --all"
 } else {
   Write-Host "Next step: connect a Trello board with: $InstalledCommand setup-local"

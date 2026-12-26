@@ -4484,6 +4484,7 @@ final class InstallerScriptTest {
                   clone)
                     app="${@: -1}"
                     mkdir -p "$app/.git" "$app/target/quarkus-app"
+                    : > "$app/target/quarkus-app/quarkus-run.jar"
                     printf '#!/usr/bin/env bash\\nexit 0\\n' > "$app/mvnw"
                     chmod +x "$app/mvnw"
                     exit 0
@@ -7856,7 +7857,8 @@ final class InstallerScriptTest {
                 binDirectory.resolve("codex.ps1"),
                 // Windows can hand out the temporary directory in its short form, which the installer expands.
                 "$CodexNpmPrefix = "
-                        + powerShellLiteral(symphonyHome.toRealPath().resolve("npm").toString()));
+                        + powerShellLiteral(
+                                symphonyHome.toRealPath().resolve("npm").toString()));
         Files.writeString(symphonyHome.resolve("state/WORKFLOW.stale.pid"), "not-a-pid\n");
         ProcessResult uninstall = runPowerShellUninstall(
                 pwsh, symphonyHome, binDirectory, Map.of(), List.of("--yes-local-data", "--remove-all-local-data"));
@@ -8288,7 +8290,7 @@ final class InstallerScriptTest {
                         "loginctl enable-linger",
                         "Library/LaunchAgents",
                         "ch.fmartin.symphony-trello",
-                        "launchctl bootstrap",
+                        "launchctl enable",
                         "EnvironmentVariables",
                         "autostart_environment_name",
                         "SYMPHONY_TRELLO_INSTALLER_COMPLETION",
@@ -8919,12 +8921,14 @@ final class InstallerScriptTest {
                             "You're good to go");
             assertThat(fakeLog)
                     .content(StandardCharsets.UTF_8)
-                    .contains("mvnw -q -f " + symphonyHome.resolve("app/pom.xml") + " -DskipTests clean package")
+                    .contains(
+                            "mvnw -q -f " + symphonyHome.resolve(".symphony-source."),
+                            "pom.xml -DskipTests clean package")
                     .contains("TrelloBoardSetupMain migrate-workflows --from-version " + FAKE_APP_VERSION + " dotenv=")
                     .doesNotContain("migrate-workflows --from-version " + FAKE_APP_VERSION + " --non-interactive")
                     .containsSubsequence(
+                            "pom.xml -DskipTests clean package",
                             "TrelloBoardSetupMain stop",
-                            "mvnw -q -f " + symphonyHome.resolve("app/pom.xml") + " -DskipTests clean package",
                             "TrelloBoardSetupMain migrate-workflows --from-version " + FAKE_APP_VERSION,
                             "TrelloBoardSetupMain setup-local",
                             "TrelloBoardSetupMain start",
@@ -9224,27 +9228,21 @@ final class InstallerScriptTest {
         "true, POSIX_QUOTING"
     })
     @ParameterizedTest
-    void installersUpdateBesideUntrackedFilesThatDoNotCollide(boolean powershell, TemporaryPathKind temporaryPathKind)
+    void installersUpdateBesideUntrackedFilesThatDoNotCollide(boolean powershell, StagingPathKind stagingPathKind)
             throws Exception {
         // given
         List<String> launcher = installerLauncher(powershell);
-        UntrackedSourceUpdate update = collisionFreeSourceUpdate();
-        SourceDowngrade source = update.source();
-        Path local = update.local();
-        assumeFalse(isWindows() && temporaryPathKind == TemporaryPathKind.POSIX_QUOTING);
-        String stagingName = switch (temporaryPathKind) {
+        assumeFalse(isWindows() && stagingPathKind == StagingPathKind.POSIX_QUOTING);
+        String stagingName = switch (stagingPathKind) {
             case ORDINARY -> "stage-objects";
             case LIST_SEPARATOR -> "stage" + File.pathSeparator + "objects";
-            case POSIX_QUOTING -> "stage:\"\\\t\nobjects";
+            // PowerShell reads a backslash as a separator on every platform.
+            case POSIX_QUOTING -> powershell ? "stage:\"objects" : "stage:\"\\objects";
         };
-        Path stagingRoot = Files.createDirectory(temporaryDirectory.resolve(stagingName));
-        source.installed().environment().put("TMPDIR", stagingRoot.toString());
-        source.installed().environment().put("TMP", stagingRoot.toString());
-        source.installed().environment().put("TEMP", stagingRoot.toString());
-        if (powershell) {
-            launcher = powershellInstallerWithEnvironment(Map.of(
-                    "TMPDIR", stagingRoot.toString(), "TEMP", stagingRoot.toString(), "TMP", stagingRoot.toString()));
-        }
+        // The source is cloned next to the app, so the app's folder decides the object directory path.
+        UntrackedSourceUpdate update = collisionFreeSourceUpdate().movedBelow(temporaryDirectory.resolve(stagingName));
+        SourceDowngrade source = update.source();
+        Path local = update.local();
 
         // when
         ProcessResult result = source.run(launcher);
@@ -9253,6 +9251,37 @@ final class InstallerScriptTest {
         result.assertSuccess();
         assertThat(source.installed().appHome().resolve("docs/collision.txt")).hasContent("tracked target file\n");
         assertThat(local).hasContent("local untracked file\n");
+    }
+
+    @Test
+    void posixUpdateBuildsInTheTemporaryDirectoryWhenTheAppFolderIsReadOnly() throws Exception {
+        // given
+        assumeFalse(isWindows());
+        List<String> launcher = installerLauncher(false);
+        UntrackedSourceUpdate update = collisionFreeSourceUpdate();
+        SourceDowngrade source = update.source();
+        Path stagingRoot = Files.createDirectory(temporaryDirectory.resolve("stage:\"\\\t\nobjects"));
+        source.installed().environment().put("TMPDIR", stagingRoot.toString());
+        Path home = source.installed().appHome().getParent();
+        for (String directory : List.of("config", "workspaces", "state")) {
+            Files.createDirectories(home.resolve(directory));
+        }
+        Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("r-x------"));
+        try {
+            assumeFalse(Files.isWritable(home));
+
+            // when
+            ProcessResult result = source.run(launcher);
+
+            // then
+            result.assertSuccess();
+            assertThat(source.installed().appHome().resolve("target/quarkus-app/quarkus-run.jar"))
+                    .isRegularFile();
+            assertThat(update.local()).hasContent("local untracked file\n");
+            assertThat(stagingRoot).isEmptyDirectory();
+        } finally {
+            Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwx------"));
+        }
     }
 
     @Test
@@ -9296,7 +9325,7 @@ final class InstallerScriptTest {
             Path config = source.installed().appHome().resolveSibling("config");
             Files.createDirectories(config);
             Files.writeString(config.resolve(ConnectedBoardManifest.FILE_NAME), """
-                    {"boards":[{"boardId":"board","boardName":"Test","workflowPath":"WORKFLOW.md","envPath":".env"}]}
+                    {"boards":[{"boardId":"board","boardName":"Test","workflowPath":"WORKFLOW.preflight.md","envPath":".env"}]}
                     """);
         }
 
@@ -9665,7 +9694,7 @@ final class InstallerScriptTest {
         result.assertSuccess();
         assertThat(Path.of(source.installed().environment().get("SYMPHONY_FAKE_LOG")))
                 .content(StandardCharsets.UTF_8)
-                .contains("build-cwd=" + app.toRealPath());
+                .contains("build-cwd=" + app.toRealPath().resolveSibling(".symphony-source"));
         assertThat(retainedPaths)
                 .allSatisfy(path -> assertThat(app.resolve(path)).hasContent("retained local output"));
         assertThat(source.sentinel()).hasContent("original app");
@@ -10200,9 +10229,26 @@ final class InstallerScriptTest {
         return command(powershellCommand(), "-NoProfile", "-File", launcher.toString());
     }
 
-    private record UntrackedSourceUpdate(SourceDowngrade source, Path local) {}
+    private record UntrackedSourceUpdate(SourceDowngrade source, Path local) {
+        UntrackedSourceUpdate movedBelow(Path folder) throws IOException {
+            ReleaseArchiveUpdate installed = source.installed();
+            Path home = installed.appHome().getParent();
+            Path movedHome = Files.createDirectory(folder).resolve("home");
+            Files.move(home, movedHome);
+            installed.environment().put("SYMPHONY_HOME", movedHome.toString());
+            var moved = new ReleaseArchiveUpdate(
+                    movedHome.resolve("app"), installed.binDirectory(), installed.environment());
+            return new UntrackedSourceUpdate(
+                    new SourceDowngrade(
+                            moved,
+                            source.source(),
+                            movedHome.resolve(home.relativize(source.sentinel())),
+                            source.originalHead()),
+                    movedHome.resolve(home.relativize(local)));
+        }
+    }
 
-    enum TemporaryPathKind {
+    enum StagingPathKind {
         ORDINARY,
         LIST_SEPARATOR,
         POSIX_QUOTING
@@ -10656,7 +10702,7 @@ final class InstallerScriptTest {
             SharedLegacyState state = sharedLegacyState(OtherWorker.LIVE, workers, false);
             Path pending = Files.move(state.pidB(), temporaryDirectory.resolve("pending"));
             Path installed = Path.of(state.environment().get("SYMPHONY_TRELLO_STATE_HOME"));
-            Files.writeString(installed.resolve("WORKFLOW.old.md.cccccccccccc.pid"), "999999");
+            Files.writeString(installed.resolve("WORKFLOW.a.md.cccccccccccc.pid"), "999999");
             Path command = state.bin().resolve("symphony-trello");
             String publish = "mv " + shellQuote(pending.toString()) + " "
                     + shellQuote(state.pidB().toString());
@@ -10907,8 +10953,7 @@ final class InstallerScriptTest {
                 """);
 
         // Stop after migration: this boundary check does not configure Windows autostart on Linux.
-        addSourceRepositoryCommit(
-                source.source(), "mvnw.cmd", isWindows() ? "@exit /b 23\r\n" : "#!/usr/bin/env bash\nexit 23\n");
+        source.installed().environment().put("SYMPHONY_FAKE_WORKFLOW_MIGRATION_FAILURE", "true");
 
         Path foreignManagedName = configDir.resolveSibling("state").resolve("WORKFLOW.foreign.md.abcdef123456.pid");
         Path launcherScript = temporaryDirectory.resolve("migration-with-foreign-process.ps1");
@@ -10926,7 +10971,7 @@ final class InstallerScriptTest {
 
         // then
         assertThat(update.exitCode()).as(update.output()).isOne();
-        assertThat(update.output()).contains("mvnw.cmd", "23");
+        assertThat(update.output()).contains("OK  App installed", "simulated workflow migration rejection");
         assertThat(legacy.managedPid()).doesNotExist();
         assertThat(legacy.foreignPid()).content().isEqualTo("42\n");
         assertThat(legacy.foreignLog()).content().isEqualTo("unrelated log\n");
@@ -10987,7 +11032,7 @@ final class InstallerScriptTest {
 
         // then
         assertThat(update.exitCode()).as(update.output()).isNotZero();
-        assertThat(update.output()).contains("cannot migrate managed worker state");
+        assertThat(update.output()).contains("cannot stop managed workers");
         assertThat(legacy.managedPid()).content().isEqualTo(outcome.equals("changed") ? "888888\n" : "999999\n");
         assertThat(legacy.foreignPid()).content().isEqualTo("42\n");
         assertThat(legacy.foreignLog()).content().isEqualTo("unrelated log\n");
@@ -11254,8 +11299,9 @@ final class InstallerScriptTest {
         assertThat(result.output())
                 .containsSubsequence(
                         "[2/2] Updating Symphony",
+                        "OK  Source checked out",
                         "NOTE  Replacing the installed release archive app with a Git checkout",
-                        "OK  Source checked out");
+                        "OK  App installed");
     }
 
     @EnumSource(ReleaseSignatureCheck.class)
@@ -11522,8 +11568,9 @@ final class InstallerScriptTest {
         assertThat(result.output())
                 .containsSubsequence(
                         "[2/2] Updating Symphony",
+                        "OK  Source checked out",
                         "NOTE  Replacing the installed release archive app with a Git checkout",
-                        "OK  Source checked out");
+                        "OK  App installed");
     }
 
     @Test

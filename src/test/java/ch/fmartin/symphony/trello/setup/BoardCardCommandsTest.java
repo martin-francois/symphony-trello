@@ -125,7 +125,12 @@ final class BoardCardCommandsTest {
                         Map.of(),
                         ignored -> new TrelloBoardSetup.BoardInfo(
                                 BOARD_ID, "SYNTH001", "Queue", "https://trello.com/b/SYNTH001"))
-                .connect(paths, source, Optional.empty(), ignored -> {});
+                .connect(
+                        paths,
+                        source,
+                        Optional.empty(),
+                        ignored -> {},
+                        new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
     }
 
     @Test
