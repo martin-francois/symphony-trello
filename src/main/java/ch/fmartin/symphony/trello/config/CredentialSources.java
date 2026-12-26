@@ -19,11 +19,13 @@ public record CredentialSources(Set<Path> files, Set<String> environmentVariable
         return new CredentialSources(combined, environmentVariables);
     }
 
+    public CredentialSources withEnvironmentVariables(Set<String> additionalVariables) {
+        Set<String> combined = new HashSet<>(environmentVariables);
+        combined.addAll(additionalVariables);
+        return new CredentialSources(files, combined);
+    }
+
     public CredentialSources withAll(CredentialSources other) {
-        Set<Path> combinedFiles = new HashSet<>(files);
-        combinedFiles.addAll(other.files());
-        Set<String> combinedVariables = new HashSet<>(environmentVariables);
-        combinedVariables.addAll(other.environmentVariables());
-        return new CredentialSources(combinedFiles, combinedVariables);
+        return withFiles(other.files()).withEnvironmentVariables(other.environmentVariables());
     }
 }

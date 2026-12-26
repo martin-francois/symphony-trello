@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import ch.fmartin.symphony.trello.config.ConfigResolver;
 import ch.fmartin.symphony.trello.process.ProcessEnvironment;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
+import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -165,6 +166,86 @@ final class ConnectedWorkflowResolverTest {
         assertThat(loaded.credentialSources().files()).doesNotContain(otherEnv);
         assertThat(session.credentialSources().files()).contains(otherEnv, otherManaged);
         assertThat(session.credentialSources().environmentVariables()).contains("OTHER_TOKEN");
+    }
+
+    @Test
+    void sessionDropsVariablesThatCopyAnotherBoardsCredentialsWithoutKeepingTheValues() throws Exception {
+        // given
+        Path configDir = Files.createDirectory(temporary.resolve("config"));
+        Path managed = configDir.resolve("WORKFLOW.queue.md");
+        Path otherManaged = Files.writeString(configDir.resolve("WORKFLOW.other.md"), """
+                ---
+                tracker:
+                  kind: trello
+                  board_id: board-2
+                  api_key: synthetic-other-key
+                  api_token: $OTHER_TOKEN
+                ---
+                Other
+                """);
+        Path otherEnv = Files.writeString(temporary.resolve("other.env"), "OTHER_TOKEN=synthetic-other-token\n");
+        new ConnectedBoardRepository(configDir.resolve(ConnectedBoardManifest.FILE_NAME))
+                .save(new ConnectedBoardManifest(List.of(
+                        board("board-1", managed, temporary.resolve("credentials.env"), null),
+                        board("board-2", otherManaged, otherEnv, null))));
+        Map<String, String> workerEnvironment = Map.of(
+                "SYMPHONY_TRELLO_CONFIG_DIR",
+                configDir.toString(),
+                "OTHER_BOARD_TOKEN_COPY",
+                "synthetic-other-token",
+                "OTHER_BOARD_URL",
+                "https://example.invalid/?key=synthetic-other-key",
+                "EDITOR",
+                "vi");
+        var resolver = new ConnectedWorkflowResolver(workerEnvironment);
+        var loaded = resolver.resolveRuntime(definition(managed), new ConfigResolver(name -> Optional.empty()));
+        var child = new ProcessBuilder();
+        child.environment().clear();
+        child.environment().putAll(workerEnvironment);
+
+        // when
+        var session = resolver.protectSession(loaded);
+        ProcessEnvironment.removeSecrets(child, session);
+
+        // then
+        assertThat(child.environment()).containsOnlyKeys("SYMPHONY_TRELLO_CONFIG_DIR", "EDITOR");
+        assertThat(session.toString()).doesNotContain("synthetic-other");
+    }
+
+    @Test
+    void sessionDropsVariablesThatCopyTheWorkersOwnRotatedToken() throws Exception {
+        // given
+        Path configDir = Files.createDirectory(temporary.resolve("config"));
+        Path tokenFile = Files.writeString(temporary.resolve("token.txt"), "synthetic-first-token");
+        Path managed = Files.writeString(configDir.resolve("WORKFLOW.queue.md"), """
+                ---
+                tracker:
+                  kind: trello
+                  board_id: board-1
+                  api_key: synthetic-key
+                  api_token: file:%s
+                ---
+                Queue
+                """.formatted(tokenFile));
+        new ConnectedBoardRepository(configDir.resolve(ConnectedBoardManifest.FILE_NAME))
+                .save(new ConnectedBoardManifest(
+                        List.of(board("board-1", managed, temporary.resolve("credentials.env"), null))));
+        Map<String, String> workerEnvironment =
+                Map.of("SYMPHONY_TRELLO_CONFIG_DIR", configDir.toString(), "TOKEN_COPY", "synthetic-second-token");
+        var resolver = new ConnectedWorkflowResolver(workerEnvironment);
+        var loaded = resolver.resolveRuntime(
+                new WorkflowLoader().load(managed), new ConfigResolver(name -> Optional.empty()));
+        Files.writeString(tokenFile, "synthetic-second-token");
+        var child = new ProcessBuilder();
+        child.environment().clear();
+        child.environment().putAll(workerEnvironment);
+
+        // when
+        ProcessEnvironment.removeSecrets(child, resolver.protectSession(loaded));
+
+        // then
+        assertThat(loaded.tracker().apiToken()).isEqualTo("synthetic-first-token");
+        assertThat(child.environment()).containsOnlyKeys("SYMPHONY_TRELLO_CONFIG_DIR");
     }
 
     @Test

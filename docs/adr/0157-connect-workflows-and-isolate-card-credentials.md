@@ -286,7 +286,9 @@ a few small files gives the same guarantee with no second watcher or reload path
 the selected board was rejected
 because the worker's Codex child could still read another board's dotenv file or `file:` secret
 outside the config directory and inherit that board's custom credential variables.
-Child environments, including hooks, remove credential values and their source variables. The
+Child environments, including hooks, remove credential values and their source variables.
+[ADR 0172](0172-match-connected-board-credentials-by-value.md) describes how variables that copy a
+credential under another name are found. The
 Codex launch uses `bash -c` rather than a login shell: a login shell sources profile files that can
 export the removed variables again before `codex` starts, and `BASH_ENV` and `ENV` are removed for
 the same reason. Installed launchers do not need profile files to find `codex`; the wrapper, the
