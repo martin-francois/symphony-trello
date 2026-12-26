@@ -1108,7 +1108,9 @@ directory because the registration has no external source. A worker launch failu
 stop the previous worker before publishing its replacement. Connection and policy changes MUST
 serialize with accepted card operations and worker startup. A concurrent start MUST NOT launch the
 stopped connection before its replacement is published. Retargeting an external source to an
-unconnected board MUST stop and remove the source's previous registration.
+unconnected board MUST stop and remove the source's previous registration. When a start imports a
+different workflow file for a connected board, it MUST keep a copy of the replaced workflow with
+different content in the config directory and MUST print the path of that copy.
 
 For worker lifecycle, card operations and selected diagnostics, workflow selection MUST resolve
 registered metadata except for this explicit start import. Trusted `migrate-workflows --workflow`

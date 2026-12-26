@@ -91,14 +91,15 @@ final class WorkflowBodyWriter {
         workflowCheck.check(workflow);
     }
 
-    private Path createBackup(Path target) throws IOException {
+    /// Copies the content that a link leads to, so later edits of the linked file do not change the backup.
+    Path createBackup(Path target) throws IOException {
         String baseName = PathNames.fileName(target) + BACKUP_INFIX + BACKUP_TIMESTAMP.format(clock.instant());
         Path backup = target.resolveSibling(baseName);
         // Several migrations in the same second keep every backup with a numeric suffix.
         for (int attempt = 2; Files.exists(backup, LinkOption.NOFOLLOW_LINKS); attempt++) {
             backup = target.resolveSibling(baseName + "-" + attempt);
         }
-        Files.copy(target, backup, StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+        Files.copy(target, backup, StandardCopyOption.COPY_ATTRIBUTES);
         return backup;
     }
 
