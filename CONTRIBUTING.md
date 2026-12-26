@@ -372,7 +372,10 @@ belong in a separate PR.
 Use `feat:` for user-visible additions and `fix:` for user-visible bug fixes. Breaking changes must
 use both Conventional Commit markers in the message that reaches `main`: `!` before the colon in the
 type or scope, such as `feat!:` or `feat(installer)!:`, and a `BREAKING CHANGE:` footer. The footer
-explains why the break is necessary, what changed, and how users or operators migrate.
+tells users what they need to pay attention to when they update: who is affected, what changes for them,
+and what to do. The release notes copy it word for word, so write it for someone who runs Symphony, not
+for someone who develops it. A change that affects only contributors is not a breaking change.
+Commitlint rejects both markers on the types `build`, `chore`, `ci`, `docs`, `style`, and `test`.
 
 - For **Combine this pull request into one final commit**, put `!` in the PR title. CI does not
   require a branch commit to contain the footer because the final combined message does not exist

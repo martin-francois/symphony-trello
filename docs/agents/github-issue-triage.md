@@ -344,7 +344,8 @@ immediately. The scheduled workflow also reconciles dependencies.
   remove or omit the label only because the issue plans an automatic migration, upgrade prompt,
   compatibility path, or other mitigation; the label tracks the contract change itself. Do not add
   the label to purely internal refactors, behavior-preserving library evaluations, documentation
-  cleanup, or additive opt-in features whose default behavior stays unchanged. When a not-ready issue
+  cleanup, changes that affect only contributors, or additive opt-in features whose default
+  behavior stays unchanged. When a not-ready issue
   contains both breaking and non-breaking options, keep the label if the issue is explicitly asking
   the maintainer to choose whether to break the current contract. Whenever adding the label, record
   why the issue is breaking, whether migration or compatibility logic would make sense, and whether
