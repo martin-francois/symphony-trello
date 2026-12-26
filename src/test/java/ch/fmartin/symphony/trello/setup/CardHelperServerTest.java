@@ -13,10 +13,12 @@ import static org.mockito.Mockito.when;
 
 import ch.fmartin.symphony.trello.testsupport.BoundedWait;
 import ch.fmartin.symphony.trello.testsupport.MutableClock;
+import com.google.common.util.concurrent.Uninterruptibles;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -503,6 +505,51 @@ final class CardHelperServerTest {
 
             // then
             assertThat(fixture.files().ready()).hasBinaryContent(replacement);
+        }
+    }
+
+    @Test
+    void closeKeepsTheHeartbeatStopFailureWhenRemovingReadinessAlsoFails() throws Exception {
+        // given
+        Fixture fixture = fixture();
+        var beating = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        Clock clock = mock();
+        when(clock.millis()).thenAnswer(invocation -> {
+            if ("card-helper-heartbeat".equals(Thread.currentThread().getName())) {
+                beating.countDown();
+                // The beat outlives its interrupt, so shutdown has to wait for it.
+                var _ = Uninterruptibles.awaitUninterruptibly(release, TIMEOUT);
+            }
+            return System.currentTimeMillis();
+        });
+        CardHelperServer server = fixture.server(clock, Duration.ofMillis(1)); // NOPMD - the test closes it below.
+        assertThat(beating.await(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
+                .as("the heartbeat runs before shutdown")
+                .isTrue();
+        Path ready = fixture.files().ready();
+        Files.delete(ready);
+        // A non-empty directory under the record's name makes its removal fail.
+        Path occupied = Files.createFile(Files.createDirectory(ready).resolve("occupied"));
+
+        // when
+        Thread.currentThread().interrupt();
+        Throwable thrown = catchThrowable(server::close);
+        boolean interruptRestored = Thread.interrupted();
+        release.countDown();
+
+        // then
+        assertThat(thrown)
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("cannot stop card helper heartbeat")
+                .hasSuppressedException(new DirectoryNotEmptyException(ready.toString()));
+        assertThat(interruptRestored).as("shutdown keeps the interrupt visible").isTrue();
+        Files.delete(occupied);
+        Files.delete(ready);
+        try (var restarted = fixture.server()) {
+            assertThat(restarted)
+                    .as("a failed shutdown still releases the installation")
+                    .isNotNull();
         }
     }
 
