@@ -150,9 +150,10 @@ repeat in the same map, and names the key with Jackson's parsing context. Jackso
 failure messages keep the rule violation's text, because it names a key path or an alias and never a
 value: a key that an alias supplies appears as the alias, such as `*k`.
 
-A setup write that rewrites the front matter, such as the Trello tool settings that setup keeps on
-regeneration, stores each alias as a written-out copy of its value and drops the anchors. The
-values stay the same; only the sharing is lost.
+A setup write changes only the edited settings
+([ADR 0168](0168-edit-workflow-front-matter-in-place.md)). When it changes an anchored value, it
+writes the former value at each alias. The Trello tool settings that setup keeps on regeneration
+store an alias as a written-out copy when its anchor is in another section.
 
 ### Alias limits
 
