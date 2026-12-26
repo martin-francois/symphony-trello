@@ -4511,6 +4511,10 @@ These checks are REQUIRED when the workflow expects the agent to perform Trello 
 - Generated workflow prompts render the card's current list, and a reviewed card in `Merging` with
   nothing to merge moves to `Done` while a card with no review handoff or whose work needs a PR keeps
   the merge or `Blocked` flow.
+- When the workflow ships skills that rewrite or force-push branches, their shell steps run against
+  real Git repositories. A rewrite leaves commits on another person's pull request and commits linked
+  to another account unchanged, a failed owner lookup stops it, and a push that would drop newer
+  remote commits is refused.
 
 ### 17.9 Real Integration Profile (RECOMMENDED)
 
@@ -4851,7 +4855,14 @@ GitHub commit authoring extension:
 - a PR with any commit authored as a generic Codex identity SHOULD NOT be treated as ready for human
   review
 - generated workflows MAY explicitly allow an author-only rewrite of the current non-default task PR
-  branch, followed by `git push --force-with-lease`, when the PR range contains wrong-author commits
+  branch, followed by `git push --force-with-lease --force-if-includes`, when the PR range contains
+  wrong-author commits
+- an author-only rewrite MUST NOT change the author of a commit on a pull request that another person
+  opened, or of a commit that the source host links to another person's account. The workflow MUST
+  stop and report those commits instead, and it MUST also stop when it cannot look up the owner of
+  the pull request or of a published commit
+- a rewritten branch MUST be pushed with a lease that makes Git refuse the push when the remote branch
+  has commits that the rewrite did not start from
 - generated workflows SHOULD NOT rewrite the default branch, an unnamed branch, or a branch that
   contains unrelated human-owned work only to fix author metadata
 - local-only or no-push work MAY use the existing local Git identity because no GitHub PR author

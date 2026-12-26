@@ -96,6 +96,51 @@ description: >
        echo "Refusing to rewrite author metadata on the default branch or an unnamed branch" >&2
        exit 1
      fi
+     # Ask GitHub about each commit. Local branch names and remote-tracking refs don't show that a
+     # branch started from a fetched pull request.
+     if ! outside_commits="$(
+       printf '%s\n' "$wrong_authors" |
+         while read -r commit author; do
+           commit_path="repos/{owner}/{repo}/commits/$commit"
+           if ! owners="$(gh api "$commit_path" --jq '.author.login // ""' 2>/dev/null)"; then
+             # On a failure, gh prints GitHub's answer.
+             case "$owners" in
+             (*"No commit found for SHA"*) ;;
+             (*) exit 1 ;;
+             esac
+             # Nobody pushed this commit, so GitHub can't name its owner. It is this checkout's own
+             # commit when the reflog shows that it was committed here, and when its author is also
+             # its committer. A rebase or cherry-pick keeps the original author.
+             case "$author" in
+             (*" <codex@openai.com>") continue ;;
+             (*) ;;
+             esac
+             if [ "$author" != "$(git show -s --format='%cn <%ce>' "$commit")" ] ||
+               ! git reflog show --format='%H %gs' HEAD | grep "^$commit commit" >/dev/null; then
+               printf '%s %s (not created in this checkout)\n' "$commit" "$author"
+             fi
+             continue
+           fi
+           # GitHub links codex@openai.com to an account, but it is Codex's generic identity, not a person.
+           case "$author" in
+           (*" <codex@openai.com>") owners="" ;;
+           esac
+           pr_authors="$(gh api "$commit_path/pulls" --jq '.[] | .user.login // "ghost"')" || exit 1
+           for owner in $owners $pr_authors; do
+             if [ "$owner" != "$github_name" ]; then
+               printf '%s %s (GitHub account %s)\n' "$commit" "$author" "$owner"
+               break
+             fi
+           done
+         done
+     )"; then
+       echo "Git author verification failed: could not look up the owner of the commits on GitHub" >&2
+       exit 1
+     fi
+     if [ -n "$outside_commits" ]; then
+       printf 'Refusing to rewrite commit authors: these commits or their pull request belong to another person\n%s\n' "$outside_commits" >&2
+       exit 1
+     fi
      printf 'Git author verification will rewrite PR branch commits to %s\n%s\n' "$github_author" "$wrong_authors" >&2
      export GIT_AUTHOR_NAME="$github_name"
      export GIT_AUTHOR_EMAIL="$github_email"
@@ -125,14 +170,17 @@ description: >
    This generated workflow explicitly allows a narrow author-only rewrite of the
    current non-default PR branch when the PR range contains wrong-author commits,
    because a card must not reach Human Review with a PR authored as a generic
-   Codex identity. Do not rewrite the default branch, an unnamed branch, or a
-   branch that contains unrelated human-owned work; stop and surface the exact
-   mismatch instead.
+   Codex identity. Another person stays the author of their commits. Never
+   rewrite authors on a pull request that someone else opened, or on a commit
+   that GitHub links to another account, or on an unpublished commit that this checkout
+   did not create. Do not rewrite the default branch, an
+   unnamed branch, or a branch that contains unrelated human-owned work either.
+   In each of these cases, stop, do not push, and report the exact commits.
 4. Push normally:
 
    ```bash
    if [ "${symphony_trello_author_rewrite:-false}" = true ]; then
-     git push --force-with-lease -u origin HEAD
+     git push --force-with-lease --force-if-includes -u origin HEAD
    else
      git push -u origin HEAD
    fi
@@ -142,7 +190,9 @@ description: >
    sync changed the candidate, for example through conflict resolution, and
    the prompt has a `Codex Review Before Handoff` section, review that change
    as the section describes. Then rerun checks and push again. Use
-   `--force-with-lease` only after a deliberate history rewrite.
+   `--force-with-lease --force-if-includes` only after a deliberate history
+   rewrite. If Git rejects that push with `remote ref updated since checkout`,
+   follow the rejected-push rule in step 9 of `repo-sync`.
 6. If push fails because of auth, permissions, or branch protection, surface the
    exact failure. Do not rewrite remotes or switch protocols as a workaround.
 7. Create or update the PR:
@@ -249,4 +299,5 @@ branch-only handoff:
 - PR metadata would be misleading or incomplete.
 - The branch contains wrong-author commits and rewriting them would be unsafe
   because the branch is the default branch, unnamed, or contains unrelated
-  human-owned work.
+  human-owned work, or because the pull request or the commits belong to
+  another person.
