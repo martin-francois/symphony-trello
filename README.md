@@ -839,11 +839,14 @@ shared request-storage directory must also be separate: neither may contain the 
 generation rejects overlaps, including filesystem aliases. An already-running parent
 agent cannot be confined by a CLI command it launches.
 
-`symphony-trello start` also starts the helper. `stop` stops board workers only;
+`symphony-trello start` also starts the helper, after the board workers. If only the helper fails, the
+workers keep running and `start` exits with status 3 and `setup_card_helper_start_failed`. Fix the reported
+problem and run `symphony-trello card-helper start`. Any other failed `start` exits with status 2. `stop` stops board workers only;
 `card-helper stop` stops card access. If setup used `--manifest`, set
 `SYMPHONY_TRELLO_MANIFEST` to that path for subsequent lifecycle and card commands.
 
-Updates stop and restart all initialized helpers for the installation, including custom manifests.
+Updates stop and restart all initialized helpers for the installation, including custom manifests. If a
+helper does not restart, the update still restarts the workers and then exits with status 3.
 `card-helper start --all` and `card-helper stop --all` perform those lifecycle operations from a trusted
 terminal. Uninstall stops helpers before removing installed code. `setup_card_helper_unavailable` means a trusted terminal must start
 the helper. After `setup_card_helper_outcome_unknown`, inspect the board before retrying a write.

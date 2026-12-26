@@ -33,6 +33,7 @@ final class CardHelperProtocol {
     static final Duration HEARTBEAT_STALE_AFTER = Duration.ofSeconds(30);
     static final String UNAVAILABLE_CODE = "setup_card_helper_unavailable";
     static final String OUTCOME_UNKNOWN_CODE = "setup_card_helper_outcome_unknown";
+    static final String START_FAILED_CODE = "setup_card_helper_start_failed";
     static final String INVALID_REQUEST_CODE = "setup_card_helper_invalid_request";
     static final String RESPONSE_TOO_LARGE_CODE = "setup_card_helper_response_too_large";
 

@@ -111,7 +111,7 @@ final class LocalWorkerManager {
         }
         if (request.all() || request.plainStart()) {
             startAll(paths, manifest, request, out);
-            cardHelper.start(paths, out);
+            startCardHelper(paths, out);
             return 0;
         }
         ConnectedWorkflowResolver.requireSingleSelector(request.board(), request.workflow());
@@ -137,8 +137,22 @@ final class LocalWorkerManager {
                 .normalize();
         rejectBoardManagedByAnotherWorkflow(paths, manifest, board);
         start(paths, board, envPath, request.envPath().isPresent(), out);
-        cardHelper.start(paths, out);
+        startCardHelper(paths, out);
         return 0;
+    }
+
+    /// Workers and the card helper run independently, so a helper failure never undoes or hides the
+    /// worker starts that came before it; see
+    /// docs/adr/0171-report-a-card-helper-start-failure-separately.md.
+    private void startCardHelper(LocalWorkerPaths paths, PrintStream out) {
+        try {
+            cardHelper.start(paths, out);
+        } catch (IOException | RuntimeException failure) {
+            throw SetupFailureCauses.setupFailure(
+                    CardHelperProtocol.START_FAILED_CODE,
+                    "The selected workers are running, but the card helper did not start, so symphony-trello card commands are unavailable",
+                    failure);
+        }
     }
 
     /// Resolves registered metadata and credentials for the trusted card helper. Selection and

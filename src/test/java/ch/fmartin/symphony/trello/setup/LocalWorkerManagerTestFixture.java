@@ -29,6 +29,7 @@ final class LocalWorkerManagerTestFixture {
     final ManagedProcessPlatform platform;
     final LocalHealthChecker healthChecker;
     final LocalWorkerManager.TrelloCredentialPreflight credentialPreflight;
+    final CardHelperManager cardHelper;
     final LocalWorkerManager manager;
 
     LocalWorkerManagerTestFixture(Path tempDir) {
@@ -72,6 +73,7 @@ final class LocalWorkerManagerTestFixture {
                         Optional.empty(),
                         Optional.empty()));
         this.credentialPreflight = mock();
+        this.cardHelper = mock();
         this.manager = new LocalWorkerManager(
                 environment,
                 workflowConfig,
@@ -79,7 +81,7 @@ final class LocalWorkerManagerTestFixture {
                 platform,
                 new LocalLogTailer(),
                 credentialPreflight,
-                mock(CardHelperManager.class),
+                cardHelper,
                 new ManagedWorkflowImport(
                         workflowConfig,
                         environment,

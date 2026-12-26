@@ -259,13 +259,24 @@ begin_phase() {
   print_heading "[$PHASE_INDEX/${#PLANNED_PHASES[@]}] $PHASE_TITLE"
 }
 
+# start --all exits with this status when the workers run and only the card helper is missing.
+# ADR 0171 records why the two are reported separately.
+CARD_HELPER_NOT_STARTED=3
+CARD_HELPER_RECOVERY="card-helper start"
+CARD_HELPER_RESTART_FAILED=false
+
 report_failed_phase() {
   local status=$?
   if [[ "$status" -ne 0 && -n "$PHASE_TITLE" ]]; then
     {
       echo
-      printf 'Installer stopped during [%s/%s] %s.\n' "$PHASE_INDEX" "${#PLANNED_PHASES[@]}" "$PHASE_TITLE"
-      printf '%s\n' "$PHASE_RECOVERY"
+      if [[ "$status" -eq "$CARD_HELPER_NOT_STARTED" && "$PHASE_TITLE" == "$WORKER_PHASE_TITLE" ]]; then
+        echo "The managed workers were started, but the card helper was not, so symphony-trello card commands are unavailable."
+        printf 'Fix the problem above, then run: %s %s\n' "$INSTALLED_COMMAND" "$CARD_HELPER_RECOVERY"
+      else
+        printf 'Installer stopped during [%s/%s] %s.\n' "$PHASE_INDEX" "${#PLANNED_PHASES[@]}" "$PHASE_TITLE"
+        printf '%s\n' "$PHASE_RECOVERY"
+      fi
     } >&2
   fi
   if [[ -n "${SOURCE_INPUT_MANIFEST:-}" ]] && ! rm -f "$SOURCE_INPUT_MANIFEST"; then
@@ -2562,6 +2573,8 @@ ExecStart=$command_unit start --all
 ExecStop=$command_unit stop
 Restart=on-failure
 RestartSec=10s
+# start exits with 3 when only the card helper failed; a failed unit would kill the running workers.
+SuccessExitStatus=3
 
 [Install]
 WantedBy=default.target
@@ -2668,8 +2681,27 @@ start_managed_workers() {
     return
   fi
   print_status NOTE "  Autostart service was not configured. After reboot or login, run: $INSTALLED_COMMAND start --all"
-  run "$BIN_DIR/symphony-trello" start --all
+  local status=0
+  "$BIN_DIR/symphony-trello" start --all || status=$?
+  if [[ "$status" -ne 0 && "$status" -ne "$CARD_HELPER_NOT_STARTED" ]]; then
+    printf 'Command failed with exit code %s: %s\n' "$status" "$BIN_DIR/symphony-trello start --all" >&2
+    return "$status"
+  fi
   print_status OK "  Managed workers started"
+  # A pending second helper restart decides the result, so do not stop before it.
+  [[ "$CARD_HELPER_RESTART_FAILED" == true ]] || return "$status"
+}
+
+restart_card_helpers() {
+  run "$BIN_DIR/symphony-trello" card-helper start --all --config-dir "$CONFIG_DIR" --state-home "$STATE_HOME"
+}
+
+# Repeats a restart that failed before the workers were started, because start --all can have started
+# the helper of the selected manifest in the meantime.
+retry_failed_card_helper_restart() {
+  if [[ "$CARD_HELPER_RESTART_FAILED" == true ]] && ! restart_card_helpers; then
+    exit "$CARD_HELPER_NOT_STARTED"
+  fi
 }
 
 start_managed_workers_without_installer_completion() (
@@ -3735,8 +3767,15 @@ install_codex_skill
 write_install_context
 apply_telemetry_environment_preference
 check_generated_workflows
-if [[ "$RESTART_CARD_HELPER" == true ]]; then
-  run "$BIN_DIR/symphony-trello" card-helper start --all --config-dir "$CONFIG_DIR" --state-home "$STATE_HOME"
+if [[ "$RESTART_CARD_HELPER" == true && "$WORKER_PHASE_PLANNED" == true ]]; then
+  # A failed helper must not keep the workers stopped.
+  if ! restart_card_helpers; then
+    CARD_HELPER_RESTART_FAILED=true
+    CARD_HELPER_RECOVERY="card-helper start --all"
+    print_status NOTE "  The card helper did not restart. The installer tries again after it started the managed workers."
+  fi
+elif [[ "$RESTART_CARD_HELPER" == true ]]; then
+  restart_card_helpers
 fi
 
 offer_path_setup
@@ -3747,6 +3786,7 @@ if [[ "$SETUP_PHASE_PLANNED" == true ]]; then
   print_status OK "  Setup complete"
   begin_phase "$WORKER_PHASE_TITLE" "$WORKERS_RECOVERY"
   start_managed_workers_without_installer_completion
+  retry_failed_card_helper_restart
   print_installer_completion
   offer_installer_tutorial
   exit 0
@@ -3754,6 +3794,7 @@ fi
 if [[ "$WORKER_PHASE_PLANNED" == true ]]; then
   begin_phase "$WORKER_PHASE_TITLE" "$WORKERS_RECOVERY"
   start_managed_workers_without_installer_completion
+  retry_failed_card_helper_restart
 fi
 echo
 if [[ "$UPDATING_EXISTING_APP" == true ]]; then

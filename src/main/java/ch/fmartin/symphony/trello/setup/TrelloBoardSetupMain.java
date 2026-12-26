@@ -190,7 +190,7 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
                     if (!(exception instanceof ParameterException)) {
                         SetupDiagnosticReporter.reportFailure(exception, effectiveArgs, input, out, err);
                     }
-                    return CliExitCodes.SETUP_FAILURE;
+                    return exitCode(errorCode(exception));
                 })
                 .setParameterExceptionHandler(SetupLocalCommandFactory.usageErrors());
         SetupLocalCommandFactory.hideUnsupportedSubcommandOptions(
@@ -208,6 +208,12 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
         return e instanceof TrelloBoardSetupException setupException
                 ? setupException.code()
                 : "setup_invalid_arguments";
+    }
+
+    private static int exitCode(String errorCode) {
+        return CardHelperProtocol.START_FAILED_CODE.equals(errorCode)
+                ? CliExitCodes.CARD_HELPER_NOT_STARTED
+                : CliExitCodes.SETUP_FAILURE;
     }
 
     static final class ProjectVersion implements CommandLine.IVersionProvider {

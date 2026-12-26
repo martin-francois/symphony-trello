@@ -1226,6 +1226,15 @@ final class InstallerScriptFixture {
 	                  echo "telemetry ${effective_cli_args[*]:1}" >> "${SYMPHONY_FAKE_LOG:?}"
 	                  exit 0
 	                fi
+	                if [[ -n "${SYMPHONY_FAKE_CARD_HELPER_START_STATUS:-}" && "${raw_cli_args[0]:-}" == "card-helper" && "${raw_cli_args[1]:-}" == "start" ]]; then
+	                  if [[ -n "${SYMPHONY_FAKE_START_ALL_STARTS_CARD_HELPER:-}" ]] && grep -q "TrelloBoardSetupMain start " "$SYMPHONY_FAKE_LOG"; then
+	                    exit 0
+	                  fi
+	                  exit "$SYMPHONY_FAKE_CARD_HELPER_START_STATUS"
+	                fi
+	                if [[ -n "${SYMPHONY_FAKE_START_ALL_STATUS:-}" && "${raw_cli_args[0]:-}" == "start" && " ${raw_cli_args[*]} " == *" --all "* ]]; then
+	                  exit "$SYMPHONY_FAKE_START_ALL_STATUS"
+	                fi
 	                if [[ -n "${SYMPHONY_FAKE_START_ALL_FAILURE:-}" && "${effective_cli_args[0]:-}" == "start" && " ${effective_cli_args[*]} " == *" --all "* ]]; then
 	                  echo "managed start --all failed" >&2
 	                  exit 29
@@ -1685,6 +1694,14 @@ final class InstallerScriptFixture {
                     Write-Output "symphony-trello $(if ($env:SYMPHONY_FAKE_VERSION) { $env:SYMPHONY_FAKE_VERSION } else { '@FAKE_APP_VERSION@' })"
                     exit 0
                   }
+	                  if ($env:SYMPHONY_FAKE_CARD_HELPER_START_STATUS -and ($args -join " ") -like "*TrelloBoardSetupMain card-helper start*") {
+	                    if ($env:SYMPHONY_FAKE_START_ALL_STARTS_CARD_HELPER -and
+	                        (Select-String -Quiet -SimpleMatch '"start","--all"' $env:SYMPHONY_FAKE_LOG)) { exit 0 }
+	                    exit [int]$env:SYMPHONY_FAKE_CARD_HELPER_START_STATUS
+	                  }
+	                  if ($env:SYMPHONY_FAKE_START_ALL_STATUS -and ($args -join " ") -like "*TrelloBoardSetupMain start --all*") {
+	                    exit [int]$env:SYMPHONY_FAKE_START_ALL_STATUS
+	                  }
 	                  if (($args -join " ") -like "*TrelloBoardSetupMain start*" -or
 	                      ($args -join " ") -like "*TrelloBoardSetupMain status*" -or
 	                      ($args -join " ") -like "*TrelloBoardSetupMain stop*" -or

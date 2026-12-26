@@ -1,5 +1,6 @@
 package ch.fmartin.symphony.trello.setup;
 
+import static ch.fmartin.symphony.trello.CliExitCodes.CARD_HELPER_NOT_STARTED;
 import static ch.fmartin.symphony.trello.CliExitCodes.SETUP_FAILURE;
 import static ch.fmartin.symphony.trello.setup.InstallerScriptFixture.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -4597,6 +4598,122 @@ final class InstallerScriptTest {
                     .content(StandardCharsets.UTF_8)
                     .contains("card-helper start --all");
         }
+    }
+
+    /// The statuses are those of `card-helper start --all`, of `start --all` and of the installer.
+    @CsvSource({
+        "false, 0, 3, 3, card-helper start",
+        "false, 2, 0, 3, card-helper start --all",
+        "false, 2, 3, 3, card-helper start --all",
+        "false, 2, 2, 2, start --all",
+        "true, 0, 3, 3, card-helper start",
+        "true, 2, 0, 3, card-helper start --all",
+        "true, 2, 3, 3, card-helper start --all",
+        "true, 2, 2, 1, start --all"
+    })
+    @ParameterizedTest
+    void updateStartsTheWorkersBeforeItReportsAFailedCardHelper(
+            boolean powershell, int helperStatus, int workersStatus, int expectedStatus, String recovery)
+            throws Exception {
+        // given
+        List<String> launcher = launcherWithoutAutostartRegistration(powershell);
+        SourceDowngrade source = helperUpdateWithWorkers(helperStatus, workersStatus);
+
+        // when
+        ProcessResult result = source.run(launcher);
+
+        // then
+        assertThat(result.exitCode()).as(result.output()).isEqualTo(expectedStatus);
+        assertThat(result.stderr().strip()).endsWith(" " + recovery);
+        assertThat(result.output().contains("The managed workers were started, but the card helper was not"))
+                .as("the installer reports partial success only when the workers run")
+                .isEqualTo(expectedStatus == CARD_HELPER_NOT_STARTED);
+        assertThat(source.commandLog())
+                .containsSubsequence("TrelloBoardSetupMain card-helper start --all", "TrelloBoardSetupMain start ");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void updateWithoutWorkersFailsWhenTheCardHelperDoesNotRestart(boolean powershell) throws Exception {
+        // given
+        List<String> launcher = installerLauncher(powershell);
+        SourceDowngrade source = helperUpdate(SETUP_FAILURE, 0);
+
+        // when
+        ProcessResult result = source.run(launcher);
+
+        // then
+        assertThat(result.exitCode()).as(result.output()).isEqualTo(powershell ? 1 : SETUP_FAILURE);
+        assertThat(result.output())
+                .contains("Fix the problem above, then rerun the installer.")
+                .doesNotContain("The managed workers were started");
+        assertThat(source.commandLog()).doesNotContain("TrelloBoardSetupMain start ");
+    }
+
+    /// Registering the Windows autostart needs Windows and would change the account that runs the tests.
+    private List<String> launcherWithoutAutostartRegistration(boolean powershell) throws IOException {
+        List<String> launcher = installerLauncher(powershell);
+        if (!powershell) {
+            return launcher;
+        }
+        String registration = "if (-not (Enable-WindowsAutostart)) {";
+        String script = Files.readString(Path.of("install.ps1"));
+        assertThat(script).containsOnlyOnce(registration);
+        Path installer = Files.writeString(
+                temporaryDirectory.resolve("install-without-autostart.ps1"),
+                script.replace(registration, "if ($true) {"));
+        return command(powershellCommand(), "-NoProfile", "-File", installer.toString());
+    }
+
+    /// The worker start either starts the card helper too or reports with status 3 that it still fails.
+    @CsvSource({"false, 0", "false, 3", "true, 0", "true, 3"})
+    @ParameterizedTest
+    void updateSucceedsWhenTheSecondCardHelperRestartWorks(boolean powershell, int workersStatus) throws Exception {
+        // given
+        List<String> launcher = launcherWithoutAutostartRegistration(powershell);
+        SourceDowngrade source = helperUpdateWithWorkers(SETUP_FAILURE, workersStatus);
+        source.installed().environment().put("SYMPHONY_FAKE_START_ALL_STARTS_CARD_HELPER", "1");
+
+        // when
+        ProcessResult result = source.run(launcher);
+
+        // then
+        result.assertSuccess();
+        assertThat(result.output()).contains("Symphony for Trello updated.").doesNotContain("Fix the problem above");
+        assertThat(source.commandLog())
+                .containsSubsequence(
+                        "TrelloBoardSetupMain card-helper start --all",
+                        "TrelloBoardSetupMain start ",
+                        "TrelloBoardSetupMain card-helper start --all");
+    }
+
+    private SourceDowngrade helperUpdateWithWorkers(int helperStatus, int workersStatus) throws Exception {
+        SourceDowngrade source = helperUpdate(helperStatus, workersStatus);
+        source.recordWorkerRequests();
+        Path config = Files.createDirectories(source.installed().appHome().resolveSibling("config"));
+        Files.writeString(
+                config.resolve(ConnectedBoardManifest.FILE_NAME),
+                "{\"boards\": [{\"workflowPath\": \"WORKFLOW.preflight.md\"}]}");
+        return source;
+    }
+
+    /// An installation with an initialized card helper and a same-major update for it.
+    private SourceDowngrade helperUpdate(int helperStatus, int workersStatus) throws Exception {
+        SourceDowngrade source = sourceDowngrade(false);
+        ReleaseArchiveUpdate installed = source.installed();
+        Files.createDirectories(installed.appHome().resolveSibling("state/card-helper/retained"));
+        installed
+                .environment()
+                .putAll(Map.of(
+                        "SYMPHONY_FAKE_VERSION",
+                        "1.0.0",
+                        "SYMPHONY_FAKE_SYSTEMD_UNAVAILABLE",
+                        "1",
+                        "SYMPHONY_FAKE_CARD_HELPER_START_STATUS",
+                        Integer.toString(helperStatus),
+                        "SYMPHONY_FAKE_START_ALL_STATUS",
+                        Integer.toString(workersStatus)));
+        return source;
     }
 
     private List<String> liveHelperReinstallLauncher(boolean powershell, List<String> launcher, Path ready)
@@ -9814,6 +9931,10 @@ final class InstallerScriptTest {
                                     "--bin-dir",
                                     installed.binDirectory().toString())
                             .toArray(String[]::new));
+        }
+
+        String commandLog() throws IOException {
+            return Files.readString(Path.of(installed.environment().get("SYMPHONY_FAKE_LOG")));
         }
 
         void assertAppUntouched() throws Exception {

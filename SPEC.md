@@ -1029,7 +1029,10 @@ This Java implementation provides:
 - `import-board`: writes a starter workflow for an existing board
 - `start [--board NAME | --workflow PATH]`: starts managed local workers; without a selector, starts
   all connected workers. `--env PATH` requires `--board` or `--workflow` because one dotenv file
-  cannot safely imply every connected Trello board's credentials.
+  cannot safely imply every connected Trello board's credentials. After the selected workers are
+  started, it starts the card helper. When only the helper fails, `start` MUST leave the workers
+  running, MUST say that they run, MUST name `card-helper start` as the next step, and MUST exit with
+  status 3 and `setup_card_helper_start_failed`. A worker failure exits with status 2.
 - `card-helper start|stop|status|profile`: trusted administration of the independent card helper.
   `profile [--agent-workspace PATH]` prints the external agent's named Codex permission profile for
   the selected installation. The workspace defaults to the trusted terminal's current directory.
@@ -4553,7 +4556,9 @@ that a second formatting pass leaves the source unchanged.
   manifest. Automatic workspace defaults MUST remain outside protected config storage and the application
   directory, including source-mode setup with config in the checkout.
   Installer updates MUST stop and restart every initialized helper for the selected config directory,
-  preserving each manifest identity and leaving helpers for other config directories running.
+  preserving each manifest identity and leaving helpers for other config directories running. A failed
+  helper restart MUST NOT keep planned workers stopped: the installer MUST start them first, MUST
+  try the helpers again, and MUST report partial success only when the workers started.
   Stop and disconnect MUST preserve the connection when an occupied status port does not return
   a verifiable worker identity and no owned process can be stopped. Helper shutdown MUST remain
   usable after the config directory is moved or deleted, using retained process identity.
@@ -5375,7 +5380,9 @@ When this profile is used:
   MUST still be printed before they run
 - when an installer exits with an error inside a phase, it MUST name the failed phase and print a
   recovery step on stderr after the error, MUST keep the error's exit code, and MUST NOT print the
-  final handoff or a completion result
+  final handoff or a completion result. When the managed workers were started and only the card helper
+  is missing, it MUST exit with status 3 and MUST say so and name the `card-helper start` recovery
+  instead of a failed phase
 - installer dry-run MUST show the same phases as a real run with `WOULD` lines, MUST NOT change files,
   and MUST NOT report that installation, setup, or startup succeeded
 - `--no-onboard` MUST skip the setup phase and end with one installed or updated result plus one
@@ -5430,7 +5437,8 @@ When this profile is used:
   process is interrupted, for example by Ctrl+C. It MUST archive at most once and only the board it
   created in that run
 - on Linux hosts with user systemd, setup SHOULD register an installer-managed user service that
-  starts connected boards with `start --all` on login or reboot when the host allows user lingering
+  starts connected boards with `start --all` on login or reboot when the host allows user lingering.
+  The service MUST accept exit status 3, so that a failed card helper does not stop running workers
 - on macOS hosts, setup SHOULD register an installer-managed per-user LaunchAgent that starts
   connected boards with `start --all` when the user session loads
 - on native Windows hosts, setup SHOULD register an installer-managed per-user Scheduled Task that

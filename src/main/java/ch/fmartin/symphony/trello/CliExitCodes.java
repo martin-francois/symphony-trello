@@ -6,5 +6,10 @@ public final class CliExitCodes {
     /// local preflight check.
     public static final int SETUP_FAILURE = 2;
 
+    /// `start` brought up every selected worker, but not the card helper. Scripts and the installed
+    /// systemd user unit (`SuccessExitStatus` in `install.sh`) rely on this value to leave the
+    /// workers running.
+    public static final int CARD_HELPER_NOT_STARTED = 3;
+
     private CliExitCodes() {}
 }
