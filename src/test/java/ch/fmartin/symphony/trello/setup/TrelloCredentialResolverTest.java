@@ -59,7 +59,7 @@ final class TrelloCredentialResolverTest {
                         DIRECT,
                         TrelloCredentialSource.DIRECT_INPUT),
                 new PrecedenceScenario(
-                        "blank direct value still wins",
+                        "blank direct value never falls back to another source",
                         Optional.of(""),
                         SHELL,
                         FILE,

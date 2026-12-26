@@ -97,6 +97,13 @@ final class CliInputValidation {
         });
     }
 
+    /// A blank credential option usually comes from an unset script variable. It is an error rather
+    /// than a fallback, because a stored credential could belong to another Trello account.
+    static void rejectBlankCredentials(Optional<String> key, Optional<String> token) {
+        rejectBlankText("--key", key, "--key must not be empty.");
+        rejectBlankText("--token", token, "--token must not be empty.");
+    }
+
     static void rejectBlankTextValues(String optionName, List<String> values) {
         values.forEach(value -> rejectBlankText(optionName, value));
     }

@@ -36,14 +36,6 @@ final class CliValueNormalizer {
                 .toList();
     }
 
-    static String trimmedOrNull(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        return trimmed.isBlank() ? null : trimmed;
-    }
-
     static String nullIfBlank(String value) {
         return blank(value) ? null : value;
     }

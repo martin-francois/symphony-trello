@@ -2254,6 +2254,36 @@ final class TrelloBoardSetupMainTest {
     }
 
     @Test
+    void blankKeyOptionFailsWhenTheEnvironmentHasAKey() throws Exception {
+        // given
+        Map<String, String> environment = Map.of(
+                "TRELLO_API_KEY",
+                "environment-key",
+                "TRELLO_API_TOKEN",
+                "environment-token",
+                "TRELLO_API_ENDPOINT",
+                endpoint());
+
+        // when
+        MainProcessResult result = runMainProcess(
+                tempDir,
+                environment,
+                List.of("SYMPHONY_TRELLO_DOTENV"),
+                "list-workspaces",
+                "--endpoint",
+                endpoint(),
+                "--key",
+                "");
+
+        // then
+        assertThat(result.exitCode()).isEqualTo(SETUP_FAILURE);
+        assertThat(result.stderr())
+                .contains("setup_failed code=setup_invalid_arguments message=--key must not be empty.")
+                .doesNotContain("environment-key", "environment-token");
+        assertThat(workspaceLookups).hasValue(0);
+    }
+
+    @Test
     void listWorkspacesTreatsMalformedTrelloPayloadAsUnexpectedFailureWithReport() {
         // given
         trello.remove("/1/members/me/organizations").on("/1/members/me/organizations", exchange -> {

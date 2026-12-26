@@ -4,6 +4,7 @@ date: 2026-10-04
 decision-makers: [François Martin, Claude]
 consulted:
   - "[GitHub issue #386](https://github.com/martin-francois/symphony-trello/issues/386)"
+  - "[GitHub issue #1009](https://github.com/martin-francois/symphony-trello/issues/1009)"
   - "[SmallRye Config](https://smallrye.io/smallrye-config/Main/)"
   - "[MicroProfile Config ConfigValue](https://download.eclipse.org/microprofile/microprofile-config-3.1/apidocs/org/eclipse/microprofile/config/ConfigValue.html)"
   - "[GitHub PR #801](https://github.com/martin-francois/symphony-trello/pull/801)"
@@ -18,8 +19,9 @@ informed: [Future maintainers, Contributors]
 Setup, the CLI commands such as `list-workspaces`, and worker start each find a Trello API key and
 token. The contract is the same everywhere:
 
-* A value passed with `--key` or `--token`, or entered at the setup prompt, wins. It wins even when
-  it is blank.
+* A value passed with `--key` or `--token`, or entered at the setup prompt, wins. A blank option
+  value fails before the lookup, as [Reject blank credential options](#reject-blank-credential-options)
+  describes.
 * Otherwise a non-blank shell environment variable wins.
 * Otherwise a non-blank value from the credential file (`.env` or `.env.NAME`) is used.
 * Only a directly entered value is written back to the credential file.
@@ -108,6 +110,30 @@ never reaches it. `TrelloCredentialResolverTest` covers the three combinations t
 copies of the old setup code, one without the file check and one without the blank shell filter,
 differed in 36 and 60 cases, so the comparison detects real changes.
 
+### Reject blank credential options
+
+This rule was changed for
+[GitHub issue #1009](https://github.com/martin-francois/symphony-trello/issues/1009). Before, a
+blank `--key` or `--token` won the lookup. `new-board`, `import-board`, `list-workspaces`, and
+`tutorial` then failed with `setup_missing_api_key` or `setup_missing_api_token`, and
+`setup-local --non-interactive` failed with `setup_missing_trello_credentials`. None of these errors
+names the empty option. Interactive `setup-local` asked for the value at the prompt. Commands that
+needed no credentials, such as `setup-local --dry-run`, ignored the option. The code that chooses the
+credential file treated the same value as absent.
+
+A blank value usually comes from an unset shell variable, as in `--key "$KEY"`. Every command that
+takes the options now rejects it with `setup_invalid_arguments` and names the option, for example
+`--key must not be empty.` `CliInputValidation.rejectBlankCredentials` is the only check.
+`TrelloCredentialResolver` still lets a present blank value win, so a new caller that forgets the
+check cannot use another credential unnoticed.
+
+Rejected alternatives:
+
+* Fall back to the shell environment or the credential file. This hides the unset variable, and the
+  stored credential can belong to another Trello account.
+* Keep the old codes and only improve the message. The code would still say that no credential is
+  configured, although the environment or the credential file can hold one.
+
 ### Consequences
 
 * Good, because the precedence lives in one method, and the file check lives on the value type, so a
@@ -116,6 +142,11 @@ differed in 36 and 60 cases, so the comparison detects real changes.
   error context.
 * Good, because the runtime classpath does not change.
 * Bad, because the repository still owns the lookup, about 12 lines.
+* Good, because an empty `--key` or `--token` gives the same error in every command.
+* Bad, because scripts that passed an empty option and relied on the prompt, or on a command that
+  needed no credentials, now fail. They must leave the option out.
+* Bad, because scripts that check for `setup_missing_api_key`, `setup_missing_api_token`, or
+  `setup_missing_trello_credentials` after an empty option now see `setup_invalid_arguments`.
 * Neutral, because the CLI commands now read the credential file once even when both `--key` and
   `--token` are given. The values from the file are ignored in that case, as before.
 * Neutral, because `SetupDiagnosticReporter` has a hint line for `DIRECT_INPUT` that worker start
@@ -131,6 +162,8 @@ differed in 36 and 60 cases, so the comparison detects real changes.
   `TrelloBoardSetupMainTest`, `LocalSetupTest`, and `SetupDiagnosticReporterTest` pass in
   `./mvnw -q spotless:check verify`.
 * `pom.xml` gains no dependency for credential lookup.
+* `BlankTrelloCredentialOptionTest` passes blank options to every command that takes them, with
+  usable credentials in the credential file, and expects the error before any Trello request.
 
 ## Pros and Cons of the Options
 

@@ -65,9 +65,9 @@ final class TrelloCredentialResolver {
     }
 
     /// Resolves one variable without the credential-file check, for callers such as worker start
-    /// that must report missing credentials before a reference-looking file value. A present
-    /// direct value wins even when blank, so `--key ""` never falls back to another source. Setup
-    /// then prompts for the value, and the CLI commands reject it as missing.
+    /// that must report missing credentials before a reference-looking file value. The
+    /// commands reject a blank `--key` or `--token` before they resolve. A present direct value
+    /// still wins even when blank, so a caller that skips that check cannot fall back unnoticed.
     CredentialValue resolve(String name, Optional<String> directValue) {
         return directValue
                 .map(value -> CredentialValue.directInput(name, value))

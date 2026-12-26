@@ -1007,6 +1007,9 @@ If implemented, setup commands SHOULD:
 - use the same Trello credential resolution contract as runtime config, including `.env` when the
   implementation supports it
 - avoid printing Trello API keys or tokens
+- reject an empty or whitespace-only `--key` or `--token` with `setup_invalid_arguments` before any
+  prompt, file change, or Trello request, name the empty option, and never fall back to another
+  credential source for it
 - create or import only Trello Free-plan-compatible boards and lists
 - write workflow files that satisfy this specification's runtime schema
 - refuse to overwrite an existing workflow file unless the operator explicitly asks for overwrite,
@@ -4704,6 +4707,9 @@ that a second formatting pass leaves the source unchanged.
 - `setup-local check` quotes the board in its suggested `repair-port` command for the user's shell,
   uses the first of name, key, and id that is safe in a command and selects only that board, and
   explains the repair in words when there is none
+- every setup command that takes `--key` and `--token` rejects an empty or whitespace-only value for
+  either one before any prompt or Trello request, also when the environment, `.env`, or the same
+  option after the subcommand has a usable credential
 - installed-wrapper defaults keep the installed workspace and state roots when the installed config
   directory is passed explicitly
 - setup edits of the server port, follow-up card settings, review settings, and Codex access change

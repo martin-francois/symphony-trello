@@ -416,6 +416,7 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
 
         @Override
         public Integer call() {
+            auth.validate();
             Path dotenv = credentialDotenv(envPath, configDir);
             URI normalizedEndpoint = TrelloApiEndpoint.normalize(endpoint);
             parent.boardSetup.listWorkspaces(
@@ -839,6 +840,7 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
 
         @Override
         public Integer call() throws IOException {
+            auth.validate();
             if (offer && SystemConsole.current() == null) {
                 return 0;
             }
@@ -1620,6 +1622,7 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
         }
 
         private void validateCliPaths() {
+            auth.validate();
             CliInputValidation.rejectControlCharacters("--workflow", workflowPath);
             CliInputValidation.rejectBlankPath("--workflow", workflowPath);
             CliInputValidation.rejectControlCharacters("--workspace-root", workspaceRoot);
@@ -1694,11 +1697,12 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
                     .resolveTrelloCredentials(Optional.ofNullable(key), Optional.ofNullable(token), endpoint);
         }
 
-        /// A blank `--key` or `--token` counts as absent here even though the resolver lets it win.
-        /// It fails as a missing credential before anything is saved, so it gives no reason to use
-        /// the runtime credential file.
+        void validate() {
+            CliInputValidation.rejectBlankCredentials(Optional.ofNullable(key), Optional.ofNullable(token));
+        }
+
         boolean hasDirectCredentials() {
-            return CliValueNormalizer.trimmedOrNull(key) != null || CliValueNormalizer.trimmedOrNull(token) != null;
+            return key != null || token != null;
         }
     }
 
