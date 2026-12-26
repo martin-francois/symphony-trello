@@ -73,7 +73,16 @@ final class InstalledCliDefaultsTest {
 
         // then
         assertThat(installed)
-                .containsExactly("card", "move", "--config-dir", configDir.toString(), "abc12345", "--to", "Done");
+                .containsExactly(
+                        "card",
+                        "move",
+                        "--config-dir",
+                        configDir.toString(),
+                        "--state-home",
+                        stateHome.toString(),
+                        "abc12345",
+                        "--to",
+                        "Done");
         assertThat(explicit).containsExactly("card", "list", "--config-dir", "/tmp/other-config");
         assertThat(help).containsExactly("card", "--help");
     }
@@ -101,28 +110,36 @@ final class InstalledCliDefaultsTest {
                         "status");
     }
 
-    @Test
-    void derivesIsolatedLifecycleDefaultsFromExplicitConfigDir() {
+    @ParameterizedTest
+    @ValueSource(strings = {"diagnostics", "setup-local"})
+    void derivesIsolatedLifecycleDefaultsFromExplicitConfigDir(String command) {
         // given
         InstalledCliDefaults.InstalledPaths paths = installedPaths();
         Path isolatedConfigDir = fixtureHome.resolve("isolated-config");
 
         // when
         List<String> args =
-                InstalledCliDefaults.apply(List.of("diagnostics", "--config-dir", isolatedConfigDir.toString()), paths);
+                InstalledCliDefaults.apply(List.of(command, "--config-dir", isolatedConfigDir.toString()), paths);
 
         // then
         assertThat(args)
-                .containsExactly(
-                        "diagnostics",
+                .containsSubsequence(
                         "--workspace-root",
-                        isolatedConfigDir.resolve("workspaces").toString(),
-                        "--state-home",
-                        isolatedConfigDir.resolveSibling("state").toString(),
-                        "--app-home",
-                        appHome.toString(),
-                        "--config-dir",
-                        isolatedConfigDir.toString());
+                        isolatedConfigDir.resolveSibling("workspaces").toString());
+        assertThat(args).containsSubsequence("--config-dir", isolatedConfigDir.toString());
+        if ("diagnostics".equals(command)) {
+            assertThat(args)
+                    .containsExactly(
+                            command,
+                            "--workspace-root",
+                            isolatedConfigDir.resolveSibling("workspaces").toString(),
+                            "--state-home",
+                            isolatedConfigDir.resolveSibling("state").toString(),
+                            "--app-home",
+                            appHome.toString(),
+                            "--config-dir",
+                            isolatedConfigDir.toString());
+        }
     }
 
     @Test
@@ -239,7 +256,7 @@ final class InstalledCliDefaultsTest {
                 .containsExactly(
                         "setup-local",
                         "--workspace-root",
-                        isolatedConfigDir.resolve("workspaces").toString(),
+                        isolatedConfigDir.resolveSibling("workspaces").toString(),
                         "--state-home",
                         isolatedConfigDir.resolveSibling("state").toString(),
                         "--config-dir",
@@ -265,7 +282,9 @@ final class InstalledCliDefaultsTest {
                         InstalledCliDefaults.INSTALLED_WORKSPACE_ROOT_PROPERTY,
                         workspaceRoot.toString(),
                         InstalledCliDefaults.INSTALLED_STATE_HOME_PROPERTY,
-                        stateHome.toString()));
+                        stateHome.toString(),
+                        InstalledCliDefaults.INSTALLED_APP_HOME_PROPERTY,
+                        appHome.toString()));
 
         // when
         List<String> args = InstalledCliDefaults.apply(List.of("setup-local"), paths);
@@ -277,7 +296,7 @@ final class InstalledCliDefaultsTest {
                         "--config-dir",
                         customConfigDir.toString(),
                         "--workspace-root",
-                        customConfigDir.resolve("workspaces").toString(),
+                        customConfigDir.resolveSibling("workspaces").toString(),
                         "--state-home",
                         customConfigDir.resolveSibling("state").toString());
     }
