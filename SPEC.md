@@ -1197,8 +1197,11 @@ field. Without an explicit boundary, the whole match MUST stay in one token so n
 private path is shown. Filesystem existence does not establish a boundary.
 Paths outside those directories, including UNC paths and file URLs, MUST keep ambiguous unquoted trailing text hidden. Filesystem
 existence and the presence of separators in later words MUST NOT decide which path fragments are
-public. Explicit quotes delimit outside-root paths; structured log-field boundaries apply only to
-known-root paths. The complete Podman shim notice,
+public. A quote character directly before an absolute path, whether it is `"`, `'`, or a backtick,
+delimits the path up to the next occurrence of the same character. Any other quote character inside
+MUST stay in the token. Without such an opening quote, a quote character MUST NOT end an outside-root
+path, and one between two letters or digits, as in `O'Neil`, MUST NOT end a known-root path.
+Structured log-field boundaries apply only to known-root paths. The complete Podman shim notice,
 `Emulate Docker CLI using podman. Create PATH to quiet msg.`, provides a recognized boundary:
 its token MUST map to PATH alone and its fixed trailing text MUST stay visible. Other unquoted
 formats retain ambiguous surrounding text inside the token rather than guessing a path boundary.

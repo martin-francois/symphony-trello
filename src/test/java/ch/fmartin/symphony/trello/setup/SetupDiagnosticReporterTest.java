@@ -750,9 +750,9 @@ final class SetupDiagnosticReporterTest {
         assertThat(report).contains("| codex | available | version unavailable |");
     }
 
-    @MethodSource("remoteToolPaths")
+    @MethodSource("ambiguousToolPaths")
     @ParameterizedTest(name = "{0}")
-    void diagnosticsRedactsRemoteToolPathsAndKeepsExactLookup(String scenario, String privatePath, String quote)
+    void diagnosticsRedactsAmbiguousToolPathsAndKeepsExactLookup(String scenario, String privatePath, String quote)
             throws Exception {
         // given
         String suffix =
@@ -767,7 +767,7 @@ final class SetupDiagnosticReporterTest {
         assertThat(diagnostics.report())
                 .as(scenario)
                 .contains(diagnostics.token(), "; login=not-probed |")
-                .doesNotContain(privatePath, "private-server", "Jane Doe", "private-tail");
+                .doesNotContain(privatePath, "private-server", "Jane Doe", "Neil", "Files", "private-tail");
         assertThat(diagnostics.lookup())
                 .contains(
                         "- **lookup_status:** found",
@@ -782,9 +782,11 @@ final class SetupDiagnosticReporterTest {
             strings = {
                 "file://synthetic-user:synthetic-secret@private-server/share/Jane Doe/private-tail",
                 "\"file://O'Neil:synthetic-secret@private-server/share/Jane Doe/private-tail\"",
-                "\\\\private-server\\share\\Jane Doe\\private-tail token=synthetic-secret"
+                "\\\\private-server\\share\\Jane Doe\\private-tail token=synthetic-secret",
+                "\"/srv/O'Neil/private-server/Jane Doe/private-tail token=synthetic-secret\"",
+                "\"Q:\\O'Neil\\private-server\\Jane Doe\\private-tail token=synthetic-secret\""
             })
-    void privateRemotePathLookupNeverExposesCredentials(String privatePath) throws Exception {
+    void privatePathLookupNeverExposesCredentials(String privatePath) throws Exception {
         // given
         String output = "codex-cli 1.2.3 at " + privatePath;
 
@@ -799,8 +801,19 @@ final class SetupDiagnosticReporterTest {
                 .doesNotContain("synthetic-user", "synthetic-secret");
     }
 
-    private static List<Arguments> remoteToolPaths() {
+    private static List<Arguments> ambiguousToolPaths() {
         return List.of(
+                Arguments.of("apostrophe in quoted POSIX path", "/srv/O'Neil/private-tail", "\""),
+                Arguments.of("backtick in quoted POSIX path", "/srv/Jane`Doe/private-tail", "\""),
+                Arguments.of("double quote in single-quoted POSIX path", "/srv/Jane\"Doe/private-tail", "'"),
+                Arguments.of("apostrophe in backtick-quoted POSIX path", "/srv/O'Neil/private-tail", "`"),
+                Arguments.of("apostrophe in unquoted POSIX path", "/srv/O'Neil/private-tail", ""),
+                Arguments.of("trailing apostrophe in unquoted POSIX path", "/srv/Users' Files/private-tail", ""),
+                Arguments.of("double quote in unquoted POSIX path", "/srv/Jane\"Doe/private-tail", ""),
+                Arguments.of("apostrophe in quoted Windows path", "Q:\\Outside\\O'Neil\\private-tail", "\""),
+                Arguments.of("backtick in single-quoted Windows path", "Q:\\Outside\\Jane`Doe\\private-tail", "'"),
+                Arguments.of("apostrophe in backtick-quoted Windows path", "Q:\\Outside\\O'Neil\\private-tail", "`"),
+                Arguments.of("apostrophe in unquoted Windows path", "Q:\\Outside\\O'Neil\\private-tail", ""),
                 Arguments.of("apostrophe in quoted UNC", "\\\\private-server\\share\\O'Neil\\private-tail", "\""),
                 Arguments.of("apostrophe in quoted file URL", "file:///srv/O'Neil/private-tail", "\""),
                 Arguments.of("backtick in single-quoted file URL", "file:///srv/Jane`Doe/private-tail", "'"),
@@ -2344,6 +2357,42 @@ final class SetupDiagnosticReporterTest {
         assertThat(diagnostics.report())
                 .contains("'\\" + diagnostics.token() + "' is ready; see https://example.invalid/help")
                 .doesNotContain("Client", "Tools");
+        assertThat(diagnostics.lookup())
+                .contains("| tool | codex | \\" + diagnostics.token() + " | " + privatePath + " |");
+    }
+
+    @ParameterizedTest(name = "opened by <{0}>")
+    @ValueSource(strings = {"", "\"", "`"})
+    void apostropheInPathUnderHomeStaysInsideItsToken(String quote) throws Exception {
+        // given
+        String privatePath = Path.of(System.getProperty("user.home"), "synthetic O'Neil", "private-tail")
+                .toString();
+        String output = "codex-cli 1.2.3 at " + quote + privatePath + quote + " mode=portable";
+
+        // when
+        OutsideRootDiagnostics diagnostics = outsideRootDiagnostics(output);
+
+        // then
+        assertThat(diagnostics.report())
+                .contains(diagnostics.token() + quote + " mode=portable")
+                .doesNotContain("synthetic O", "Neil", "private-tail");
+        assertThat(diagnostics.lookup())
+                .contains("| tool | codex | \\" + diagnostics.token() + " | " + privatePath + " |");
+    }
+
+    @ParameterizedTest(name = "opened by <{0}>")
+    @ValueSource(strings = {"", "\"", "`"})
+    void directoryNamedLikeHomeWithAnApostropheIsHiddenCompletely(String quote) throws Exception {
+        // given
+        String privatePath = Path.of(System.getProperty("user.home") + "'s synthetic", "private-tail")
+                .toString();
+
+        // when
+        OutsideRootDiagnostics diagnostics =
+                outsideRootDiagnostics("codex-cli 1.2.3 at " + quote + privatePath + quote);
+
+        // then
+        assertThat(diagnostics.report()).contains(diagnostics.token()).doesNotContain("'s synthetic", "private-tail");
         assertThat(diagnostics.lookup())
                 .contains("| tool | codex | \\" + diagnostics.token() + " | " + privatePath + " |");
     }
