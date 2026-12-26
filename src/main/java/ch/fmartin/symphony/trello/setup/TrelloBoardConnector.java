@@ -14,10 +14,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 final class TrelloBoardConnector {
     private static final String DEFAULT_BOARD_NAME = "Symphony Work Queue";
+    private static final String BLANK_NAME_FALLBACK = "trello-board";
 
     private final TrelloBoardSetup boardSetup;
     private final WorkflowConfigEditor workflowConfig;
@@ -60,10 +62,38 @@ final class TrelloBoardConnector {
         return choice;
     }
 
-    void preflightRequestedServerPort(LocalSetup.Options options, ConnectedBoardManifest manifest) {
+    /// Without a board selector, an existing board is still unknown here. It can be a connected board
+    /// that keeps its own port, so only the later check covers it.
+    ///
+    /// @param choice empty in a dry run, which does not ask
+    void preflightRequestedServerPort(
+            LocalSetup.Options options, Optional<BoardSetupChoice> choice, ConnectedBoardManifest manifest) {
+        boolean unconnectedBoard = options.existingBoardId().isPresent()
+                || choice.filter(BoardSetupChoice.NEW::equals).isPresent();
         options.serverPort()
-                .ifPresent(ignored -> preflightWorkflowPath(options)
-                        .ifPresent(workflowPath -> localSetupServerPort(options, manifest, workflowPath)));
+                .ifPresent(requestedPort -> preflightWorkflowPath(options, manifest)
+                        .ifPresentOrElse(workflowPath -> localSetupServerPort(options, manifest, workflowPath), () -> {
+                            if (unconnectedBoard) {
+                                validatedRequestedServerPort(
+                                        requestedPort, portsReservedFromUnconnectedBoard(options, manifest));
+                            }
+                        }));
+    }
+
+    /// The workflow file name of a board that is not connected is unknown before Trello or a prompt
+    /// returns the board name. Its generated file never replaces a connection, but with `force` it can
+    /// replace an unconnected workflow file, so only the later check covers the ports of those files.
+    private Set<Integer> portsReservedFromUnconnectedBoard(
+            LocalSetup.Options options, ConnectedBoardManifest manifest) {
+        Set<Integer> reservedPorts = new HashSet<>(manifest.serverPorts());
+        if (!options.force()) {
+            reservedPorts.addAll(workflowServerPorts(
+                    options.configDir(),
+                    ignored -> true,
+                    workflowConfig,
+                    name -> LocalEnvironment.get(name, options.envPath())));
+        }
+        return reservedPorts;
     }
 
     void rejectDryRunNewBoardInProgress(LocalSetup.Options options) {
@@ -81,17 +111,21 @@ final class TrelloBoardConnector {
         }
     }
 
-    static Optional<Path> preflightWorkflowPath(LocalSetup.Options options) {
+    /// The workflow path that setup will write, or empty while only Trello or a prompt can tell.
+    static Optional<Path> preflightWorkflowPath(LocalSetup.Options options, ConnectedBoardManifest manifest) {
         if (options.workflowPathExplicit()) {
             return Optional.of(options.workflowPath());
         }
         if (options.existingBoardId().isPresent()) {
-            return Optional.empty();
+            return options.existingBoardId()
+                    .flatMap(manifest::selectBoardIfPresent)
+                    .map(board -> resolveWorkflowPath(
+                            options, board.boardName(), manifest.withoutBoard(board.boardId()), Optional.of(board)));
         }
         return options.boardName()
-                .map(name -> resolveWorkflowPath(options, name))
+                .map(name -> resolveWorkflowPath(options, name, manifest, Optional.empty()))
                 .or(() -> options.nonInteractive()
-                        ? Optional.of(resolveWorkflowPath(options, DEFAULT_BOARD_NAME))
+                        ? Optional.of(resolveWorkflowPath(options, DEFAULT_BOARD_NAME, manifest, Optional.empty()))
                         : Optional.empty());
     }
 
@@ -120,14 +154,18 @@ final class TrelloBoardConnector {
                 new TrelloBoardSetup.BoardInfoRequest(options.endpoint(), credentials, parsedBoardId));
         List<String> openLists = boardSetup.getOpenBoardListNames(
                 new TrelloBoardSetup.BoardInfoRequest(options.endpoint(), credentials, boardInfo.boardId()));
-        Path workflowPath = resolveWorkflowPath(options, boardInfo.boardName());
+        Path workflowPath = resolveWorkflowPath(
+                options,
+                boardInfo.boardName(),
+                manifest.withoutBoard(boardInfo.boardId()),
+                manifest.selectBoardIdIfPresent(boardInfo.boardId()));
         options = configureCodexModel(options, workflowPath, terminal);
         GitHubIntegration githubIntegration = githubIntegrationResolution.resolve();
         ExistingBoardLists configuredLists = existingBoardLists(options, terminal, openLists, githubIntegration);
         MaxAgentsSelection maxAgents = configureMaxAgents(options, workflowPath, terminal);
         credentialPersistence.persist();
         TrelloBoardSetup.ImportBoardResult result = boardSetup(options)
-                .withReplacedConnection(manifest, workflowPath, options.force())
+                .withConnectedBoards(manifest, workflowPath, options.force())
                 .importExistingBoard(new TrelloBoardSetup.ImportBoardRequest(
                         options.endpoint(),
                         credentials,
@@ -175,14 +213,14 @@ final class TrelloBoardConnector {
         List<TrelloBoardSetup.WorkspaceInfo> workspaces =
                 boardSetup.listWorkspaces(new TrelloBoardSetup.WorkspaceListRequest(options.endpoint(), credentials));
         String workspaceId = workspaceId(options, workspaces, terminal);
-        Path workflowPath = resolveWorkflowPath(options, boardName);
+        Path workflowPath = resolveWorkflowPath(options, boardName, manifest, Optional.empty());
         options = configureCodexModel(options, workflowPath, terminal);
         GitHubIntegration githubIntegration = githubIntegrationResolution.resolve();
         MaxAgentsSelection maxAgents = configureMaxAgents(options, workflowPath, terminal);
         credentialPersistence.persist();
         return LocalSetup.SetupResult.from(
                 boardSetup(options)
-                        .withReplacedConnection(manifest, workflowPath, options.force())
+                        .withConnectedBoards(manifest, workflowPath, options.force())
                         .createRecommendedBoard(new TrelloBoardSetup.NewBoardRequest(
                                 options.endpoint(),
                                 credentials,
@@ -413,26 +451,24 @@ final class TrelloBoardConnector {
                 : BoardSetupChoice.NEW;
     }
 
-    static Path resolveWorkflowPath(LocalSetup.Options options, String boardName) {
+    /// A connected board keeps its own path, unless that would overwrite its file without `--force`.
+    /// `--force` also permits overwriting the file with the board's unnumbered name, but never one that
+    /// belongs to another connected board.
+    private static Path resolveWorkflowPath(
+            LocalSetup.Options options,
+            String boardName,
+            ConnectedBoardManifest otherBoards,
+            Optional<ConnectedBoard> reconnected) {
         if (options.workflowPathExplicit()) {
             return options.workflowPath();
         }
-        Path requested = options.configDir().resolve(WorkflowFileNames.generatedFileName(boardName, "trello-board", 1));
-        if (options.force() || !Files.exists(requested.toAbsolutePath().normalize())) {
-            return requested;
-        }
-        Path parent = requested.getParent();
-        Path candidate =
-                parentOrCurrent(parent).resolve(WorkflowFileNames.generatedFileName(boardName, "trello-board", 2));
-        for (int suffix = 3; Files.exists(candidate.toAbsolutePath().normalize()); suffix++) {
-            candidate = parentOrCurrent(parent)
-                    .resolve(WorkflowFileNames.generatedFileName(boardName, "trello-board", suffix));
-        }
-        return candidate;
-    }
-
-    private static Path parentOrCurrent(Path parent) {
-        return parent == null ? Path.of(".") : parent;
+        Path unnumbered =
+                options.configDir().resolve(WorkflowFileNames.generatedFileName(boardName, BLANK_NAME_FALLBACK, 1));
+        Path preferred = reconnected.map(ConnectedBoard::workflowPath).orElse(unnumbered);
+        boolean taken = options.force()
+                ? otherBoards.findByWorkflow(preferred).isPresent()
+                : otherBoards.workflowPathTaken(preferred);
+        return taken ? otherBoards.freeWorkflowPath(options.configDir(), boardName, BLANK_NAME_FALLBACK) : preferred;
     }
 
     int localSetupServerPort(
@@ -575,13 +611,10 @@ final class TrelloBoardConnector {
             WorkflowConfigEditor editor,
             Function<String, Optional<String>> environmentResolver) {
         Optional<ConnectedBoard> selected = manifest.selectWorkflow(workflowPath);
-        ConnectedBoardManifest otherBoards =
-                selected.map(board -> manifest.withoutBoard(board.boardId())).orElse(manifest);
-        Set<Integer> reservedPorts = otherBoards.boards().stream()
-                .map(ConnectedBoard::serverPort)
-                // Keep this mutable because sibling workflow ports are merged before returning the
-                // reserved-port set to setup validation.
-                .collect(Collectors.toCollection(HashSet::new));
+        // Keep this mutable because sibling workflow ports are merged before returning the
+        // reserved-port set to setup validation.
+        Set<Integer> reservedPorts =
+                new HashSet<>(manifest.withoutWorkflow(workflowPath).serverPorts());
         Path managedPath = selected.map(ConnectedBoard::workflowPath).orElse(workflowPath);
         reservedPorts.addAll(
                 siblingWorkflowServerPorts(workflowPath, managedPath, replacingTarget, editor, environmentResolver));
@@ -596,14 +629,29 @@ final class TrelloBoardConnector {
             Function<String, Optional<String>> environmentResolver) {
         Path absolute = workflowPath.toAbsolutePath().normalize();
         Path parent = absolute.getParent();
-        if (parent == null || !Files.isDirectory(parent)) {
+        if (parent == null) {
             return Set.of();
         }
-        try (var stream = Files.list(parent)) {
+        return workflowServerPorts(
+                parent,
+                path -> !replacingTarget || !isReplacedWorkflowFile(path, absolute, managedPath),
+                editor,
+                environmentResolver);
+    }
+
+    private static Set<Integer> workflowServerPorts(
+            Path directory,
+            Predicate<Path> included,
+            WorkflowConfigEditor editor,
+            Function<String, Optional<String>> environmentResolver) {
+        if (!Files.isDirectory(directory)) {
+            return Set.of();
+        }
+        try (var stream = Files.list(directory)) {
             return stream.filter(path -> PathNames.fileName(path).matches("WORKFLOW(\\..*)?\\.md"))
                     .map(Path::toAbsolutePath)
                     .map(Path::normalize)
-                    .filter(path -> !replacingTarget || !isReplacedWorkflowFile(path, absolute, managedPath))
+                    .filter(included)
                     .flatMap(path -> editor.serverPort(path, environmentResolver).stream())
                     .collect(Collectors.toUnmodifiableSet());
         } catch (IOException ignored) {
@@ -616,7 +664,7 @@ final class TrelloBoardConnector {
     }
 
     static String slug(String value) {
-        return WorkflowFileNames.slug(value, "trello-board");
+        return WorkflowFileNames.slug(value, BLANK_NAME_FALLBACK);
     }
 
     static String fallbackSlug(String value) {

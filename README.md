@@ -303,10 +303,15 @@ finds only connected workflows. The default paths of the installers are not affe
 The first run writes `WORKFLOW.md`. If that file already exists and you did not pass `--workflow`,
 Symphony keeps the existing file and writes a board-specific file instead. For a board named
 `My Project`, the next file is `WORKFLOW.my-project.md`. If that file also exists, Symphony adds a
-number, such as `WORKFLOW.my-project-2.md`. Very long board-name slugs are shortened with a stable
-hash so the generated workflow file name stays filesystem-safe. Symphony also chooses the first
-unused status port from `18080`, `18081`, `18082`, and so on by checking other workflow files in the
-same folder. Use `--server-port` when you want to choose the port yourself.
+number, such as `WORKFLOW.my-project-2.md`. It also skips the file name of a connected board whose
+workflow file is missing, so that board stays connected and works again once you restore the file.
+Very long board-name slugs are shortened with a stable hash so the generated workflow file name stays
+filesystem-safe. Symphony also chooses the first unused status port from `18080`, `18081`, `18082`,
+and so on by checking other workflow files in the same folder and the ports of your connected
+boards. Use `--server-port` when you want to choose the port yourself.
+
+`import-board` does not pick another name. It stops when `WORKFLOW.md` exists or belongs to another
+connected board, even if that board's file is missing. Pass `--workflow PATH` to use another file.
 
 Pass `--force` only when you intentionally want to replace the selected workflow file:
 
@@ -407,7 +412,8 @@ Common setup command options:
 
 - `--workflow PATH`: write the generated workflow file somewhere other than `WORKFLOW.md`. Use this
   when you want to choose the exact file name yourself. If that file exists, Symphony stops unless
-  you also pass `--force`.
+  you also pass `--force`. If the path belongs to another connected board, the new connection replaces
+  that board's connection, and setup prints which board it replaced.
 - `--workspace-root PATH`: choose where Symphony creates the local work directory for each Trello
   card. Source setup defaults to a `workspaces` directory outside config storage and the application
   checkout. Choose an absolute path to use another disk; restricted workers require it to remain
@@ -418,7 +424,10 @@ Common setup command options:
   the URL format locally; it does not contact the repository.
 - `--server-port PORT`: choose the HTTP status port written into the generated workflow. Use a port
   from `1024` through `65535`. If you omit it, Symphony uses the first unused workflow port starting
-  at `18080`.
+  at `18080`. Setup refuses a port that belongs to another connected board, even while that board is
+  stopped. If you choose an existing board at the prompt, setup checks the port only after you name
+  the board, because a connected board can keep its own port. An interactive `--dry-run` without
+  `--board`, `--board-name`, or `--workflow` does not check the port.
 - `--max-agents N`: choose how many cards from this board are processed concurrently. Guided setup
   asks about this when you do not pass the option. Keep `1` until your machine can run several Codex
   sessions, builds, tests, package installs, and network calls at once. If cards depend on other
@@ -434,7 +443,8 @@ Common setup command options:
   reasoning effort for the review Codex runs before handoff. Without them the review uses the
   workflow's own Codex model and effort, and the workflow shows both keys as commented-out lines.
 - `--force`: replace an existing workflow file. Use this only when you are fine losing the current
-  generated workflow content.
+  generated workflow content. With `new-board` and `import-board`, this can also replace the connected
+  board that uses the file. Guided setup without `--workflow` never does that.
 - `--key` and `--token`: pass Trello credentials directly for this one command instead of reading
   them from `.env` or environment variables. An empty value, for example from an unset shell
   variable, is an error.
@@ -1484,7 +1494,8 @@ different file. Each running process uses one workflow file. For Trello, that wo
 For multiple boards or projects, create one workflow per board and start one process per workflow.
 Give each process its own workflow path and HTTP port. The setup commands write a stable
 `server.port` for generated workflows and choose the next port automatically when other workflow
-files in the same folder already use earlier ports. If another local Symphony process is already
+files in the same folder or other connected boards already use earlier ports. A stopped board keeps
+its port, even while its workflow file is missing. If another local Symphony process is already
 using the same resolved workflow file, startup takes a workflow-local operating-system lock and fails
 before polling Trello. If that lock cannot be created, startup fails instead of using a weaker
 process-local fallback.
@@ -1494,9 +1505,10 @@ process-local fallback.
 By default, installer-managed `setup-local` writes each generated workflow in the active Symphony
 config directory. Without `--workflow`, the file is named from the Trello board, for example
 `WORKFLOW.my-board.md`. Unless `--force` is set, setup adds a number such as
-`WORKFLOW.my-board-2.md` when that name already exists. `--workflow PATH` overrides generated naming;
-a relative path resolves from the active config directory. `--force` permits overwriting the
-selected path.
+`WORKFLOW.my-board-2.md` when that file already exists. It always adds a number when another
+connected board uses that name, also with `--force`. Connecting a board again with `--force` rewrites
+that board's own workflow file. `--workflow PATH` overrides generated naming; a relative path resolves
+from the active config directory. `--force` permits overwriting the selected path.
 
 The default workflow directory is:
 

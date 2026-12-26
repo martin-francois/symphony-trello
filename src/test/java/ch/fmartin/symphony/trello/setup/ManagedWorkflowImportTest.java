@@ -2,6 +2,7 @@ package ch.fmartin.symphony.trello.setup;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Assumptions.abort;
 
 import ch.fmartin.symphony.trello.telemetry.InstalledVersion;
 import ch.fmartin.symphony.trello.telemetry.TelemetryEnvironment;
@@ -488,13 +489,20 @@ final class ManagedWorkflowImportTest {
         assertThat(fixture.repository().loadForLifecycle().boards()).containsExactly(reconnected);
     }
 
-    @Test
-    void sameNamedBoardKeepsTheRegistrationOfABoardWhoseManagedWorkflowIsMissing() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void sameNamedBoardKeepsTheRegistrationOfABoardWhoseManagedWorkflowIsMissing(boolean linkedSpelling)
+            throws Exception {
         // given
         Fixture fixture = fixture();
         ConnectedBoard first =
                 fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
         Files.delete(first.workflowPath());
+        if (linkedSpelling) {
+            first = first.withWorkflowPath(linkedConfig(fixture.paths().configDir())
+                    .resolve(first.workflowPath().getFileName()));
+            fixture.repository().save(new ConnectedBoardManifest(List.of(first)));
+        }
         Path otherSource =
                 Files.createDirectory(temporary.resolve("other-source")).resolve("WORKFLOW.md");
         Files.writeString(otherSource, WORKFLOW.replace("board-1", "board-2"));
@@ -505,9 +513,18 @@ final class ManagedWorkflowImportTest {
                 fixture.importer().connect(fixture.paths(), otherSource, Optional.empty(), stopped::add, OUT);
 
         // then
-        assertThat(second.workflowPath()).isNotEqualTo(first.workflowPath());
+        assertThat(second.workflowPath().getFileName())
+                .isNotEqualTo(first.workflowPath().getFileName());
         assertThat(stopped).isEmpty();
         assertThat(fixture.repository().loadForLifecycle().boards()).containsExactly(first, second);
+    }
+
+    private Path linkedConfig(Path config) {
+        try {
+            return Files.createSymbolicLink(temporary.resolve("linked-config"), config);
+        } catch (IOException | UnsupportedOperationException exception) {
+            return abort("symbolic links are not available: " + exception.getMessage());
+        }
     }
 
     private Fixture installedFixture(Map<String, String> environment) throws IOException {

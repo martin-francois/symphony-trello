@@ -1503,11 +1503,28 @@ policy:
 - the workflow SHOULD NOT leave the card parked in `Merging` after a failed merge attempt
 - a branch-only card without a pull request follows the branch merge rules in Section 19.6 instead
 
-When `new-board` would otherwise write `WORKFLOW.md` and that file already exists, the Java
-implementation writes a board-specific file named `WORKFLOW.<slugified-board-name>.md`. If that file
-also exists, it appends a numeric suffix. Very long board-name slugs are shortened with a stable hash
-so generated workflow file names stay filesystem-safe. Passing `--force` intentionally overwrites the
-selected workflow file.
+When `new-board` would otherwise write `WORKFLOW.md` and that path is taken, the Java implementation
+writes a board-specific file named `WORKFLOW.<slugified-board-name>.md`. If that path is also taken,
+it appends a numeric suffix. A path is taken when a file exists there or when another connected board
+uses it, even while that board's workflow file is missing. A symbolic link names its target for this
+comparison, also while the target is missing. Every setup command that picks a generated workflow
+file name MUST apply this rule. Very long board-name slugs are shortened with a stable hash
+so generated workflow file names stay filesystem-safe.
+
+Without `--workflow`:
+
+- `import-board` always writes `WORKFLOW.md`. Unless `--force` is set, it MUST refuse before
+  contacting Trello when that path is taken, also when only the missing file of another connected
+  board takes it. The refusal names that board and the `--workflow PATH` option.
+- guided setup MUST reuse the workflow path of a board that is already connected, unless that would
+  overwrite its file without `--force`
+- guided setup with `--force` MAY overwrite an existing file with the board's unnumbered name, but
+  MUST NOT overwrite the workflow or replace the connection of another connected board; it uses the
+  next free name instead
+
+An explicit `--workflow`, or `--force` with `new-board` and `import-board`, intentionally selects the
+workflow path. When this replaces the connection of another board, setup MUST name that board in its
+output. Passing `--force` overwrites the selected workflow file.
 
 Generated workflows configure Codex for unattended runs. They write
 `codex.approval_policy: never` and rely on the documented approval and user-input handling posture
@@ -1523,9 +1540,22 @@ lists are configured, generated workflows disable `trello_tools` entirely.
 
 Generated workflows include `server.port` for the optional HTTP status server. Unless the operator
 passes an explicit setup port option, the Java setup commands choose the first unused workflow port
-starting at `18080` by inspecting other workflow files in the same folder. Existing Trello workflow
-files without `server.port` reserve `18080`, matching the Java runtime default. Hand-authored
-workflow files MAY use `server.port: 0` for temporary local runs that should use an ephemeral port.
+starting at `18080` by inspecting other workflow files in the same folder and the ports of all
+connected boards. The port of a connected board stays reserved while its workflow file is missing or
+its worker is stopped, unless the new connection replaces that board's connection.
+
+Guided setup MUST refuse an explicit port that another connected board reserves. A board that is
+connected again MAY keep its own port. Setup MUST refuse before it contacts Trello or saves
+credentials when it creates a board, also while the board name is still unknown, and when `--board`
+or `--workflow` is given. When the operator chooses an existing board at the prompt without these
+options, setup asks for the board only after it validated the credentials. The port can be that
+board's own, so setup checks it after the board lookup and MAY have saved the credentials by then.
+`setup-local --dry-run` MUST apply the same early check, except in an interactive dry run without
+`--board-name`, `--board`, or `--workflow`, which does not ask whether to create a board.
+
+Existing Trello workflow files without `server.port` reserve `18080`, matching the Java runtime
+default. Hand-authored workflow files MAY use `server.port: 0` for temporary local runs that should
+use an ephemeral port.
 
 When `import-board` reads an existing board, the Java implementation detects common list names:
 `Ready for Codex` for queued work, `In Progress` for visible pickup, `Blocked` for blocked handoff,
@@ -4610,6 +4640,16 @@ that a second formatting pass leaves the source unchanged.
   and token. Credential binding tests distinguish encoded path separators from literal separators,
   exclude credential-bearing endpoint values from errors, and refuse automatic dotenv rebinding
   when custom variables remain unchecked.
+- Tests for guided setup, `new-board` and `start --workflow` connect a board while the workflow file
+  of another connected board with the same generated file name is missing. Both boards MUST stay
+  connected, also when the manifest names the missing file through a link to its directory. Tests
+  also cover the `import-board` refusal, a forced reconnect of the second of two boards with the same
+  name, and the output line for a board that an explicit path replaces. A registered path that links
+  to the missing generated file counts as that file. The port of a connected board without a workflow
+  file MUST NOT go to another board, and guided setup, including its dry run, MUST refuse that port
+  without a member or board lookup. Interactive creation MUST refuse it before the board name
+  prompt, without a member or workspace lookup or a credential write. An existing board named at the prompt
+  MAY keep its own port.
 - Custom-manifest selection MUST survive trusted setup, worker launch and runtime resolution.
   `SYMPHONY_TRELLO_MANIFEST` selects that manifest for lifecycle and card-helper commands. Helpers
   for different manifests MUST use separate transport directories. Profiles MUST deny the selected
@@ -5368,7 +5408,8 @@ When this profile is used:
   to loopback clients only because it exposes local workflow paths
 - `setup-local repair-port --board NAME` MUST repair only the selected connected local workflow by
   assigning the next free managed HTTP port and updating the workflow plus connected-board manifest
-- `setup-local --dry-run` reports planned setup work without changing Trello or workflow files
+- `setup-local --dry-run` reports planned setup work without changing Trello or workflow files. For a
+  connected board whose registered workflow path stays in use, it MUST report that path
 - when `--codex-model` is omitted and the installed Codex catalog lists visible models, guided
   `setup-local` MUST offer the numbered model picker from Section 5.3.6, including an other-model
   choice that accepts any non-blank single-line model id

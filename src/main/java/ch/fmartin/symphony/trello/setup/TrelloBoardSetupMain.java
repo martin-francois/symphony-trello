@@ -355,6 +355,7 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
                         options.manifestPath(parent.boardSetup.environment()));
                 try (var _ = parent.boardSetup.connectionTransaction(
                         options.manifestPath(parent.boardSetup.environment()))) {
+                    parent.boardSetup.preflightDefaultImportWorkflow(options, boardId);
                     parent.boardSetup.preflightRequestedServerPort(
                             options.serverPort,
                             options.workflowPath,
