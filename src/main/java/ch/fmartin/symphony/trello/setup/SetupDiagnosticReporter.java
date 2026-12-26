@@ -65,8 +65,12 @@ import java.util.stream.Stream;
 import tools.jackson.databind.ObjectMapper;
 
 final class SetupDiagnosticReporter {
-    /// Index of the first argument after `card SUBCOMMAND`.
+    /// Index of the first argument after `card SUBCOMMAND`. No command name is longer than two words.
     private static final int CARD_COMMAND_FIRST_ARGUMENT = 2;
+    private static final Pattern COMMAND_NAME = Pattern.compile("[a-z][a-z-]*");
+    /// The placeholders that redaction leaves behind. They need no quotes in a reported command.
+    private static final Pattern REDACTION_MARKER = Pattern.compile("<(?:redacted|[a-z-]+:[0-9a-f]+)>");
+    private static final String APP_HOME = "--app-home";
     private static final DateTimeFormatter FILE_TIMESTAMP =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
     private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(2);
@@ -263,12 +267,14 @@ final class SetupDiagnosticReporter {
             "--blocked",
             "--workflow",
             "--workspace-root",
+            APP_HOME,
             "--config-dir",
             STATE_HOME,
             "--manifest",
             "--env",
             "--output",
             "--add-path",
+            "--agent-workspace",
             "--endpoint",
             "--title",
             "--description",
@@ -276,6 +282,35 @@ final class SetupDiagnosticReporter {
             "--list",
             "--to",
             "--confirm-title");
+    /// The other options of all commands. Their names stay as they are, even when a private value is
+    /// part of one, such as a list named `progress` and `--no-in-progress`.
+    private static final Set<String> SHOWN_COMMAND_OPTIONS = Set.of(
+            "--all",
+            "--allow-all-paths",
+            "--codex-model",
+            "--codex-reasoning-effort",
+            CodexReviewerOverrides.MODEL_OPTION,
+            CodexReviewerOverrides.REASONING_EFFORT_OPTION,
+            "--danger-full-access",
+            "--deep",
+            "--dry-run",
+            "--follow",
+            "--force",
+            "--from-version",
+            "--github",
+            "--json",
+            "--lookup",
+            "--mark-migrated",
+            "--max-agents",
+            "--no-cleanup",
+            "--no-github",
+            "--no-in-progress",
+            "--no-start",
+            "--non-interactive",
+            "--offer",
+            "--server-port",
+            "--show-private-context",
+            "--yes");
 
     private enum WorkflowPathResolution {
         CONFIG_DIR,
@@ -735,7 +770,7 @@ final class SetupDiagnosticReporter {
 
         section(body, "Command");
         line(body, "time_utc", now().toString());
-        line(body, "command", String.join(" ", diagnosticsArguments(request, true)));
+        line(body, "command", privateCommand(diagnosticsArguments(request, true)));
         line(body, "command_context", commandContext());
         appendSelectionMetadata(body, context);
         appendDiagnosticsTokenKeyStatus(body);
@@ -1154,7 +1189,7 @@ final class SetupDiagnosticReporter {
             Exception exception, List<String> args, WorkflowPathResolution workflowPathResolution) {
         try {
             LocalWorkerPaths paths = LocalWorkerPaths.from(
-                    pathOption(args, "--app-home"),
+                    pathOption(args, APP_HOME),
                     pathOption(args, "--config-dir"),
                     pathOption(args, "--workspace-root"),
                     pathOption(args, STATE_HOME),
@@ -2273,10 +2308,12 @@ final class SetupDiagnosticReporter {
         }
     }
 
-    /// Lists the setup-local options the parsed request carries, under the names the parser accepts.
-    /// The report redacts private values afterwards and leaves some options out, such as
-    /// `--max-agents`, so the result is not a command to run again. Derived request state, such as
-    /// `forceNewSetup`, has no option and stays out.
+    /// Lists every setup-local option the parsed request carries, under the names the parser accepts,
+    /// so the arguments parse back to the same request. The report redacts private values afterwards.
+    /// `--endpoint` is left out when it is the default, and derived request state, such as
+    /// `forceNewSetup`, has no option. `SetupDiagnosticReporterTest` takes the options from the
+    /// parser and fails when one is missing here; see
+    /// docs/adr/0174-check-reported-setup-options-against-the-parser.md.
     static List<String> requestArguments(LocalSetupRequest request) {
         List<String> args = new ArrayList<>();
         args.add("setup-local");
@@ -2299,6 +2336,7 @@ final class SetupDiagnosticReporter {
         addOptions(args, "--active", request.activeStates());
         addOptions(args, "--terminal", request.terminalStates());
         addOption(args, "--in-progress", request.inProgressState());
+        addFlag(args, request.inProgressState() == null && !request.detectInProgressState(), "--no-in-progress");
         addOption(args, "--blocked", request.blockedState());
         request.workflowPath().ifPresent(path -> addOption(args, "--workflow", path.toString()));
         request.workspaceRoot().ifPresent(path -> addOption(args, "--workspace-root", path.toString()));
@@ -2306,6 +2344,19 @@ final class SetupDiagnosticReporter {
         request.stateHome().ifPresent(path -> addOption(args, STATE_HOME, path.toString()));
         request.manifestPath().ifPresent(path -> addOption(args, "--manifest", path.toString()));
         request.serverPort().ifPresent(port -> addOption(args, "--server-port", String.valueOf(port)));
+        if (request.maxAgentsExplicit()) {
+            addOption(args, "--max-agents", String.valueOf(request.maxAgents()));
+        }
+        addOption(args, "--codex-model", request.codexModel());
+        addOption(args, "--codex-reasoning-effort", request.codexReasoningEffort());
+        addOption(
+                args,
+                CodexReviewerOverrides.MODEL_OPTION,
+                request.codexReviewer().model());
+        addOption(
+                args,
+                CodexReviewerOverrides.REASONING_EFFORT_OPTION,
+                request.codexReviewer().reasoningEffort());
         request.envPath().ifPresent(path -> addOption(args, "--env", path.toString()));
         request.additionalWritableRoots().forEach(path -> addOption(args, "--add-path", path.toString()));
         addFlag(args, request.allowAllPaths(), "--allow-all-paths");
@@ -2324,6 +2375,7 @@ final class SetupDiagnosticReporter {
         addOption(args, "--board", request.board());
         request.output().ifPresent(path -> addOption(args, "--output", path.toString()));
         addOption(args, "--lookup", request.lookup());
+        request.appHome().ifPresent(path -> addOption(args, APP_HOME, path.toString()));
         request.configDir().ifPresent(path -> addOption(args, "--config-dir", path.toString()));
         request.manifestPath().ifPresent(path -> addOption(args, "--manifest", path.toString()));
         request.workspaceRoot().ifPresent(path -> addOption(args, "--workspace-root", path.toString()));
@@ -2344,8 +2396,15 @@ final class SetupDiagnosticReporter {
         value.ifPresent(actual -> addOption(args, option, actual));
     }
 
+    /// A value that starts with a dash is attached, because the parser rejects a separate value that
+    /// is also the name of an option.
     private static void addOption(List<String> args, String option, String value) {
-        if (value != null && !value.isBlank()) {
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        if (value.startsWith("-")) {
+            args.add(option + "=" + value);
+        } else {
             args.add(option);
             args.add(value);
         }
@@ -2765,28 +2824,60 @@ final class SetupDiagnosticReporter {
     }
 
     private String sanitizeCommand(List<String> args) {
-        List<String> sanitizedArgs = new ArrayList<>();
+        List<String> words = new ArrayList<>();
         boolean redactNext = false;
         boolean cardCommand = !args.isEmpty() && CardCommandRequest.COMMAND.equals(args.getFirst());
         for (int index = 0; index < args.size(); index++) {
             String arg = args.get(index);
             if (redactNext) {
-                sanitizedArgs.add("<redacted>");
+                words.add("<redacted>");
                 redactNext = false;
             } else if (cardCommand && index >= CARD_COMMAND_FIRST_ARGUMENT && !arg.startsWith("-")) {
                 // Every bare word after `card SUBCOMMAND` is redacted: the CARD selector and the values
                 // of options such as --board and --list. Card URLs and ids are hashed below, but a bare
                 // short link has no shape to recognize.
-                sanitizedArgs.add("<redacted>");
+                words.add("<redacted>");
+            } else if (index < CARD_COMMAND_FIRST_ARGUMENT
+                    && COMMAND_NAME.matcher(arg).matches()) {
+                words.add(arg);
             } else {
-                Optional<String> redactedOption = redactedCommandValueOption(arg);
-                sanitizedArgs.add(redactedOption
-                        .map(option -> arg.equals(option) ? arg : option + "=<redacted>")
-                        .orElse(arg));
-                redactNext = redactedOption.map(arg::equals).orElse(false);
+                words.add(sanitizeOptionOrValue(arg));
+                redactNext = REDACTED_COMMAND_VALUE_OPTIONS.contains(arg);
             }
         }
-        return sanitize(String.join(" ", sanitizedArgs));
+        return String.join(" ", words);
+    }
+
+    /// Redaction looks only at the value, because a private value can also be part of an option name.
+    /// It runs before quoting, because quotes would change an apostrophe in a private value.
+    private String sanitizeOptionOrValue(String arg) {
+        int separator = arg.indexOf('=');
+        String option = separator < 0 ? arg : arg.substring(0, separator);
+        boolean redactedOption = REDACTED_COMMAND_VALUE_OPTIONS.contains(option);
+        if (!redactedOption && !SHOWN_COMMAND_OPTIONS.contains(option)) {
+            return sanitizedShellArgument(arg);
+        }
+        if (separator < 0) {
+            return option;
+        }
+        return option + "=" + (redactedOption ? "<redacted>" : sanitizedShellArgument(arg.substring(separator + 1)));
+    }
+
+    private String sanitizedShellArgument(String value) {
+        String sanitized = sanitize(value);
+        String withoutMarkers = REDACTION_MARKER.matcher(sanitized).replaceAll("_");
+        return ShellCommandRenderer.isPlainArgument(withoutMarkers)
+                ? sanitized
+                : ShellCommandRenderer.argument(
+                        sanitized, SetupSystemProperties.get(ShellCommandRenderer.SHELL_PROPERTY));
+    }
+
+    /// The private context shows the command with its real values, ready to be run again.
+    private static String privateCommand(List<String> args) {
+        String shell = SetupSystemProperties.get(ShellCommandRenderer.SHELL_PROPERTY);
+        return args.stream()
+                .map(arg -> ShellCommandRenderer.argumentWhereNeeded(arg, shell))
+                .collect(Collectors.joining(" "));
     }
 
     private static Optional<String> redactedCommandValueOption(String arg) {

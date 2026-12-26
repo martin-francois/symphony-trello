@@ -13,6 +13,11 @@ final class ShellCommandRenderer {
     /// PowerShell also ends a single-quoted string at a typographic quote, as in `O\u2019Neil`.
     private static final Pattern POWERSHELL_SINGLE_QUOTE = Pattern.compile("['\\u2018-\\u201B]");
 
+    /// Text that Bash, PowerShell, and cmd all pass on as one unchanged argument. An option name may
+    /// start with a dash; PowerShell splits other text that does, as in `-a.b`.
+    private static final Pattern PLAIN_ARGUMENT =
+            Pattern.compile("--?[A-Za-z0-9][A-Za-z0-9-]*|[A-Za-z0-9_./:+][A-Za-z0-9_./:+-]*");
+
     private static final String CLI_COMMAND_PROPERTY = "symphony.trello.command";
 
     private ShellCommandRenderer() {}
@@ -42,6 +47,16 @@ final class ShellCommandRenderer {
             return "& " + argument(command, shell);
         }
         return DEFAULT_CLI_COMMAND.equals(command) ? command : argument(command, shell);
+    }
+
+    /// Quotes an argument only when a shell could read the plain text differently, so a command that
+    /// is shown to people stays readable.
+    static String argumentWhereNeeded(String value, String shell) {
+        return isPlainArgument(value) ? value : argument(value, shell);
+    }
+
+    static boolean isPlainArgument(String value) {
+        return PLAIN_ARGUMENT.matcher(value).matches();
     }
 
     static String argument(String value, String shell) {

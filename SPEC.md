@@ -4564,6 +4564,11 @@ that a second formatting pass leaves the source unchanged.
   failure names its cause type and detail without file-system exception paths or parser content, and
   the setup failure troubleshooting report redacts that message under the public-safe diagnostics
   contract
+- If Java setup and lifecycle commands are implemented, the command in a `setup-local` failure report
+  parses back to the same request for every option the parser of `setup-local` and its subcommands
+  accepts, the command in `diagnostics` output holds every option its parser accepts, and a private
+  option value in a public-safe report is redacted, values with spaces or apostrophes are quoted for
+  Bash, PowerShell, and cmd, and an option name that contains a private value stays unchanged
 - If Java setup and lifecycle commands are implemented, the `--lookup` hint that `start` prints for
   a missing or oversized file-backed secret resolves as printed, without a selector, for a workflow
   outside the connected-board manifest and for a workflow reached through a symbolic link; a state
@@ -5333,6 +5338,11 @@ When this profile is used:
   GitHub, Trello, credential-persistence, or workflow-write side effects. A blank answer keeps the
   generated workflow repository-general, and dry-run MUST NOT prompt
 - setup diagnostics MUST redact both `--repository-url URL` and `--repository-url=URL` forms
+- the command shown in a `setup-local` failure report or in `diagnostics` output MUST include every
+  option the parsed request carries, under a name the parser accepts, with private values redacted in
+  public-safe output. `--endpoint` MAY be omitted when it has its default value. Reported commands
+  MUST quote a value that needs it for the shell that started the command, and redaction MUST NOT
+  change an option name that contains a private value
 - an unexpected setup failure in an interactive terminal MAY offer a local Codex investigation before
   the GitHub issue offer; the investigation MUST be opt-in with a default of no, MUST receive only
   sanitized prompt text, MUST fall back to the issue offer when Codex is unavailable or fails, and
