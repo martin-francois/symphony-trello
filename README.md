@@ -842,7 +842,10 @@ responses of that new helper, but not its private files. Requests and responses 
 `<state-directory-name>-card-requests`; keep runtime state outside the installation and wrapper
 folders, and those folders outside runtime state, so that their rules do not overlap. The selected project and the
 shared request-storage directory must also be separate: neither may contain the other. Profile
-generation rejects overlaps, including filesystem aliases. An already-running parent
+generation rejects overlaps, including filesystem aliases. It also fails when a config, credential or
+installation path that Symphony is set up to use goes through a link in the project that the
+agent can replace; use the real path instead.
+It does not search the project for other links. On Linux it also rejects a project whose `.git`, `.agents`, `.codex` or `.aws` is a link. An already-running parent
 agent cannot be confined by a CLI command it launches.
 
 `symphony-trello start` also starts the helper, after the board workers. If only the helper fails, the

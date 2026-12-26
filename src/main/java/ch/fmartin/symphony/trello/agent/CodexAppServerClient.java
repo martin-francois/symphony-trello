@@ -1,5 +1,6 @@
 package ch.fmartin.symphony.trello.agent;
 
+import ch.fmartin.symphony.trello.config.ConfigException;
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.domain.Card;
 import ch.fmartin.symphony.trello.process.ProcessEnvironment;
@@ -89,7 +90,7 @@ public class CodexAppServerClient {
         }
 
         try (var session = new AppServerSession(process, config, card, workerIdentity, listener)) {
-            var permissions = new CodexPermissions(json, config, workspace);
+            var permissions = CodexPermissions.forSession(json, config, workspace);
             ObjectNode capabilities = object();
             capabilities.put("experimentalApi", true);
             session.start();
@@ -192,6 +193,9 @@ public class CodexAppServerClient {
                     ? AgentRunResult.codexUsageLimit(
                             terminal.code() + ": " + terminal.getMessage(), terminal.retryNotBefore())
                     : AgentRunResult.fail(terminal.code() + ": " + terminal.getMessage());
+        }
+        if (failure instanceof ConfigException refusal) {
+            return AgentRunResult.fail(refusal.code() + ": " + refusal.getMessage());
         }
         if (failure instanceof TimeoutException) {
             return AgentRunResult.fail("response_timeout: " + failure.getMessage());

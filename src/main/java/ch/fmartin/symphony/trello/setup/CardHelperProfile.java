@@ -5,6 +5,7 @@ import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.MANIFES
 import static ch.fmartin.symphony.trello.setup.SetupEnvironmentVariables.STATE_HOME_ENV;
 
 import ch.fmartin.symphony.trello.config.ProtectedPaths;
+import ch.fmartin.symphony.trello.process.PlatformEnvironment;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,6 +22,11 @@ final class CardHelperProfile {
     private CardHelperProfile() {}
 
     static String render(LocalWorkerPaths paths, Path agentWorkspace, Map<String, String> environment)
+            throws IOException {
+        return render(paths, agentWorkspace, environment, PlatformEnvironment.isLinux(System.getProperty("os.name")));
+    }
+
+    static String render(LocalWorkerPaths paths, Path agentWorkspace, Map<String, String> environment, boolean linux)
             throws IOException {
         LocalWorkerPaths resolved = CardHelperFiles.resolve(paths);
         CardHelperFiles helper = CardHelperFiles.identifiedBy(resolved);
@@ -53,7 +59,6 @@ final class CardHelperProfile {
                             repository.loadForLifecycle().boards(), environment, paths.configDir())
                     .files());
         }
-        denied = ProtectedPaths.outermost(ProtectedPaths.aliases(denied));
         Set<Path> requests = ProtectedPaths.aliases(Set.of(helper.requests()));
         // Sorted by path so regenerating the profile yields the same TOML and its diffs stay readable.
         Map<String, String> rules = new TreeMap<>();
@@ -61,18 +66,33 @@ final class CardHelperProfile {
         // Windows protects both directories from inherited grants, so each needs its own rule.
         readOnlyPaths.add(helper.replies());
         readOnlyPaths.add(helper.responses());
-        readOnlyPaths = ProtectedPaths.aliases(readOnlyPaths);
         Set<Path> protectedPaths = new HashSet<>(denied);
         protectedPaths.addAll(readOnlyPaths);
+        Set<Path> protectedAliases = ProtectedPaths.aliases(protectedPaths);
         Set<Path> writablePaths = new HashSet<>(requests);
         writablePaths.addAll(workspaces);
         for (Path request : writablePaths) {
-            if (protectedPaths.stream().anyMatch(request::startsWith)) {
+            if (protectedAliases.stream().anyMatch(request::startsWith)) {
                 throw new IOException(
                         "cannot generate card profile: place runtime state and the agent workspace outside protected configuration, credential and launch paths");
             }
         }
-        for (Path readOnly : readOnlyPaths) {
+        if (ProtectedPaths.hasReplaceableLink(protectedPaths, writablePaths)) {
+            throw new IOException(
+                    "cannot generate card profile: a link to a protected configuration, credential or launch path is in the agent workspace; configure the real path or move the link outside the workspace");
+        }
+        Set<Path> metadataPaths = new HashSet<>();
+        for (Path workspace : ProtectedPaths.enforceable(Set.of(agentWorkspace), linux)) {
+            for (String metadata : List.of(".git", ".agents", ".codex", ".aws")) {
+                metadataPaths.add(workspace.resolve(metadata));
+            }
+        }
+        if (linux && ProtectedPaths.hasReplaceableLink(metadataPaths, writablePaths)) {
+            throw new IOException(
+                    "cannot generate card profile: .git, .agents, .codex or .aws in the agent workspace is a link, which Codex cannot protect on Linux; replace it with the real file or directory");
+        }
+        denied = ProtectedPaths.outermost(ProtectedPaths.enforceable(denied, linux));
+        for (Path readOnly : ProtectedPaths.enforceable(readOnlyPaths, linux)) {
             if (denied.stream().noneMatch(readOnly::startsWith)) {
                 rules.put(readOnly.toString(), "read");
             }
@@ -83,12 +103,9 @@ final class CardHelperProfile {
         for (Path writable : writablePaths) {
             rules.put(writable.toString(), "write");
         }
-        for (Path workspace : workspaces) {
-            for (String metadata : Set.of(".git", ".agents", ".codex", ".aws")) {
-                Path readOnly = workspace.resolve(metadata);
-                if (denied.stream().noneMatch(readOnly::startsWith)) {
-                    rules.put(readOnly.toString(), "read");
-                }
+        for (Path metadata : metadataPaths) {
+            if (denied.stream().noneMatch(metadata::startsWith)) {
+                rules.put(metadata.toString(), "read");
             }
         }
         var json = CardHelperProtocol.json();

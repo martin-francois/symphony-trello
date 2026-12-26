@@ -346,11 +346,40 @@ installation and installed wrapper directories are read-only to restricted worke
 agents. Both profiles resolve launch paths from trusted launcher environment and matching installer
 context, including canonical directory aliases and wrapper symlink targets. Protecting the whole
 wrapper directory prevents replacement and creation of sibling launchers, but also prevents these
-sessions from installing unrelated executables into that directory. Linux Codex refuses to enforce a
-read-only directory rule through a writable symlink. That installation layout fails closed; operators
-must use a real directory rather than remove its protection. Hooks and custom launchers remain trusted operator
+sessions from installing unrelated executables into that directory. Hooks and custom launchers remain trusted operator
 code; dependencies outside the installation require operator protection. An external agent needs
 an equivalent operator-configured profile; a child CLI cannot confine its parent.
+
+A protected path can be a link, be below one, or lead through several. On Linux both profiles write
+deny and read-only rules only for the real path. Codex 0.180.0 cannot start its sandbox with a deny
+rule whose path contains a link, and it does not need that rule: the kernel resolves every spelling to
+the protected file, so the rule for the real path also refuses reads through the links. macOS and
+Windows keep the rules for both spellings, because this was verified only on Linux. Writable workspace
+roots keep both spellings everywhere, which Codex accepts. Overlap checks compare both spellings on
+every platform.
+
+A link that the agent can replace is refused before the session or profile exists, because the next
+session would protect whatever the agent made it point to. For workers this covers every link on the
+way to a protected path that is in a writable root, or in `/tmp` or the user's temporary directory
+unless the sandbox policy excludes them. A link inside a protected directory is accepted, because the
+sandbox keeps that directory unchanged. The external profile applies the same rule to its workspace.
+On Linux it also refuses a workspace whose `.git`, `.agents`, `.codex` or `.aws` is a link, which Codex
+cannot protect there. Protecting only the target was rejected, because the agent could then choose what
+the next session protects.
+
+A missing credential file is protected under the name it will get below its nearest existing ancestor.
+On Linux Codex applies rules when it starts a command, so a file created outside the agent's writable
+directories while a command runs is protected from the next command on. A link without a usable target
+stops the session or profile generation, because its real path is unknown. Rules hold the real paths
+from the time they were generated: changing a link takes effect with the next worker session, and an
+external profile has to be generated again.
+
+Rules name paths, so two ways around them remain. A hard link to a credential file that existed before
+the session keeps the file readable, and in a writable directory also changeable, under the other name.
+The agent cannot create such a link itself. Refusing files with several hard links was rejected, because
+backup tools create them. A protected directory that someone outside the sandbox renames while a session
+runs stays readable under its new name until the next session. Keep hard links to credential files out of
+agent workspaces.
 
 Explicit `danger-full-access` remains supported. It permits credential reads and config writes,
 so the restricted-mode protections do not apply. A protected copy cannot remove a secret already

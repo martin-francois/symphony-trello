@@ -1119,7 +1119,10 @@ requests and MUST NOT combine it with legacy sandbox overrides. The profile MUST
 directory, runtime state, and the source workflow, dotenv sources and resolved credential files of
 every board in the manifest, including canonical aliases, so one board's session cannot read another
 board's secrets. It MUST keep the installation read-only and refuse workspace grants nested in
-protected paths. Child environments MUST remove every connected board's credential source variables,
+protected paths. A link on the way to a protected path MUST NOT prevent a session from starting on a
+supported platform and MUST NOT make the protected file readable. When that link is in a directory the
+agent can write, or has no usable target, the session MUST fail with `codex_permissions_unavailable`
+before Codex starts a thread. Child environments MUST remove every connected board's credential source variables,
 every variable whose value contains a connected board's resolved key or token, and shell startup
 injection variables. A key or token shorter than 8 characters or blank MUST NOT remove a variable by
 its value, because such text occurs in unrelated variables. A worker MUST use another board's key and
@@ -2740,6 +2743,8 @@ Error mapping (RECOMMENDED normalized categories):
 - `turn_cancelled`
 - `turn_input_required`
 - `codex_protocol_error`
+- `codex_permissions_unavailable`: the protected paths, workspace and sandbox policy cannot be combined
+  into an enforceable permission profile
 
 ### 10.7 Agent Runner Contract
 
@@ -6159,7 +6164,10 @@ Credential boundary and lifecycle:
   helpers that exist when it is generated, and generation MUST fail when the installation or its
   wrappers are inside runtime state. Both restricted worker
   and external profiles MUST protect the installed wrapper directory and canonical launch-path
-  aliases, including wrappers installed outside the application directory. The operator MUST launch
+  aliases, including wrappers installed outside the application directory. Profile generation MUST fail
+  when resolving a configured protected path crosses a link in the agent workspace that the agent can
+  replace, and on Linux when
+  protected workspace metadata is itself a link. It need not search the workspace for other links. The operator MUST launch
   the external agent without credential-bearing environment variables, keep its workspace outside
   protected directories, and regenerate the profile when credential sources change. A CLI child
   cannot retrofit restrictions onto its parent agent.

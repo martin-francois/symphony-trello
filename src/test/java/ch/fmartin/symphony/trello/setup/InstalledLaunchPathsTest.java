@@ -34,7 +34,7 @@ final class InstalledLaunchPathsTest {
         ProfileProtection protection = resolveProfiles(fixture);
 
         // then
-        assertBothProfilesProtect(protection, bin);
+        assertBothProfilesProtect(protection, Set.of(bin), Set.of(bin));
     }
 
     @Test
@@ -51,7 +51,8 @@ final class InstalledLaunchPathsTest {
         ProfileProtection protection = resolveProfiles(fixture);
 
         // then
-        assertBothProfilesProtect(protection, bin, realBin, wrapperTarget);
+        // The external profile omits the link on Linux, where Codex cannot enforce a rule for it.
+        assertBothProfilesProtect(protection, Set.of(bin, realBin, wrapperTarget), Set.of(realBin, wrapperTarget));
     }
 
     private static ProfileProtection resolveProfiles(Fixture fixture) throws Exception {
@@ -63,13 +64,14 @@ final class InstalledLaunchPathsTest {
         return new ProfileProtection(runtime.protectedLaunchPaths(), profile);
     }
 
-    private static void assertBothProfilesProtect(ProfileProtection protection, Path... expected) throws Exception {
+    private static void assertBothProfilesProtect(
+            ProfileProtection protection, Set<Path> expectedPaths, Set<Path> expectedRules) throws Exception {
         var rules = new ArrayList<String>();
-        for (Path path : expected) {
+        for (Path path : expectedRules) {
             rules.add(CardHelperProtocol.json().writeValueAsString(path.toString()) + " = \"read\"");
         }
         assertSoftly(softly -> {
-            softly.assertThat(protection.paths()).contains(expected);
+            softly.assertThat(protection.paths()).containsAll(expectedPaths);
             softly.assertThat(protection.profile()).contains(rules.toArray(String[]::new));
         });
     }

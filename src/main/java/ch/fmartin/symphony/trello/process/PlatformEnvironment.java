@@ -23,6 +23,10 @@ public record PlatformEnvironment(Map<String, String> variables, boolean windows
         return osName.toLowerCase(Locale.ROOT).contains("win");
     }
 
+    public static boolean isLinux(String osName) {
+        return osName.toLowerCase(Locale.ROOT).contains("linux");
+    }
+
     /// Returns the variable's value. Windows variable names are case-insensitive, and `PATH` is
     /// often spelled `Path` there, so on Windows a differently cased name also matches.
     public Optional<String> value(String name) {
