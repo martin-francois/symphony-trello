@@ -67,6 +67,8 @@ final class CardHelperManager {
             out.println("Card helper is already running.");
             return;
         }
+        // A stale record must not pass for the readiness of the helper started below.
+        discardStaleReadiness(files);
         try (var watcher = files.root().getFileSystem().newWatchService()) {
             files.root().register(watcher, StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_MODIFY);
             ManagedProcessHandle started = platform.start(
@@ -120,12 +122,18 @@ final class CardHelperManager {
     void stop(LocalWorkerPaths paths, PrintStream out) throws IOException {
         CardHelperFiles files = CardHelperFiles.from(paths);
         // Plain branching because the present branch stops the helper with checked IO.
-        Optional<CardHelperProtocol.Ready> running = running(files);
+        Optional<RunningHelper> running = running(files);
         if (running.isEmpty()) {
+            discardStaleReadiness(files);
             out.println("Card helper is stopped.");
             return;
         }
-        CardHelperProtocol.Ready ready = running.orElseThrow();
+        RunningHelper helper = running.orElseThrow();
+        if (!helper.verified()) {
+            throw new IOException(
+                    "cannot verify card helper: inspect the recorded process from a trusted terminal before retrying");
+        }
+        CardHelperProtocol.Ready ready = helper.ready();
         if (!platform.stop(ready.pid(), STOP_TIMEOUT, KILL_TIMEOUT)) {
             throw new IOException("cannot stop card helper: inspect the managed process before retrying");
         }
@@ -140,31 +148,43 @@ final class CardHelperManager {
                         : "Card helper is stopped.");
     }
 
-    private Optional<CardHelperProtocol.Ready> running(CardHelperFiles files) throws IOException {
+    /// A live PID proves nothing by itself: another process can reuse it, and its arguments can be
+    /// unreadable. In the unreadable case the process lock decides, because only a running helper
+    /// holds it. Such a helper counts as running but is never verified, so nothing signals its PID.
+    private Optional<RunningHelper> running(CardHelperFiles files) throws IOException {
         // Plain branching because the present branch inspects the recorded process with checked IO.
-        Optional<CardHelperProtocol.Ready> recorded = liveRecord(files);
+        Optional<CardHelperProtocol.Ready> recorded =
+                readinessRecord(files).filter(ready -> platform.isAlive(ready.pid()));
         if (recorded.isEmpty()) {
             return Optional.empty();
         }
         CardHelperProtocol.Ready ready = recorded.orElseThrow();
-        List<String> arguments = platform.commandArguments(ready.pid())
-                .filter(Predicate.not(List::isEmpty))
-                .orElseThrow(
-                        () -> new IOException(
-                                "cannot verify card helper: inspect the recorded process from a trusted terminal before retrying"));
-        return ownsProcess(arguments, files) ? recorded : Optional.empty();
+        Optional<List<String>> arguments =
+                platform.commandArguments(ready.pid()).filter(Predicate.not(List::isEmpty));
+        boolean verified =
+                arguments.filter(readable -> ownsProcess(readable, files)).isPresent();
+        boolean running = verified || (arguments.isEmpty() && files.helperHoldsLock());
+        return running ? Optional.of(new RunningHelper(ready, verified)) : Optional.empty();
     }
 
-    private Optional<CardHelperProtocol.Ready> liveRecord(CardHelperFiles files) {
+    /// The record of a dead process goes too, because the next helper can get the same PID.
+    private static void discardStaleReadiness(CardHelperFiles files) throws IOException {
+        // Plain branching because the present branch deletes the record with checked IO.
+        Optional<CardHelperProtocol.Ready> recorded = readinessRecord(files);
+        if (recorded.isPresent()) {
+            files.removeStoppedReadiness(recorded.orElseThrow());
+        }
+    }
+
+    private record RunningHelper(CardHelperProtocol.Ready ready, boolean verified) {}
+
+    private static Optional<CardHelperProtocol.Ready> readinessRecord(CardHelperFiles files) {
         try {
             CardHelperProtocol.Ready ready = CardHelperProtocol.read(
                     CardHelperProtocol.json(),
                     CardHelperFiles.read(files.ready(), CardHelperProtocol.MAX_REQUEST_BYTES),
                     CardHelperProtocol.Ready.class);
             if (ready.version() != CardHelperProtocol.VERSION || ready.generation() == null) {
-                return Optional.empty();
-            }
-            if (!platform.isAlive(ready.pid())) {
                 return Optional.empty();
             }
             return Optional.of(ready);

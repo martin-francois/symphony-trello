@@ -4602,8 +4602,11 @@ that a second formatting pass leaves the source unchanged.
   removing each lock or shutdown guard fails its owning race test.
 - Helper process tests MUST execute card commands without a worker, reject linked, special,
   malformed and oversized messages, refuse replay after restart, and clean up a child whose ready
-  handshake fails. Helper lifecycle commands MUST fail when a recorded PID is alive but its arguments
-  cannot be inspected, without signalling that unverified process or reporting it stopped.
+  handshake fails. When a recorded PID is alive but its arguments cannot be inspected, helper
+  lifecycle commands MUST treat it as stale while no helper holds the installation's process lock:
+  start replaces the record, and stop and status report a stopped helper. While the lock is held,
+  start MUST NOT launch a second helper, status MUST report a running helper, and stop MUST fail.
+  No command may signal the unverified process.
   Real Codex turns MUST exercise the built client with its generated profile and
   the built worker, verifying denied credentials and config writes, read-only installation inputs,
   allowed workspace writes and explicit unrestricted mode. Native Windows and macOS require native
