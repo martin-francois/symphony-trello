@@ -67,7 +67,12 @@ registers in place; copying it to a numbered sibling left the original behind as
 explicit start imports changed source contents. Connection publication, worker startup and card
 execution share the connection lock, acquired before a worker's process lock. This prevents a start
 from launching the old connection between its stop and replacement publication. Retargeting an
-external source to an unconnected board stops and removes its previous registration.
+external source to an unconnected board stops and removes its previous registration. A different
+file for a connected board replaces that board's workflow. The replaced file can hold edits that exist
+nowhere else, for example when someone followed the 2.0.0 migration with an experimental workflow, so
+the import keeps a copy beside it when the contents differ, named like the backups of
+`migrate-workflows`. Refusing the import
+would also protect the edits, but every deliberate change of the file would then need a `disconnect`.
 Forced setup uses the same managed-path and source-alias identity for replacement and reserved-port
 checks as lifecycle selection. Guided setup also excludes the selected managed snapshot from its
 sibling-file port scan when the source and snapshot share a directory. Other workflow files retain

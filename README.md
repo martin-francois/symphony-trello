@@ -288,7 +288,10 @@ that case picked-up cards stay in the active list until they move to review or b
 Starting an external file with `start --workflow PATH` now imports a managed snapshot and connects
 its board before launch. Use `start --workflow PATH` again to import later source edits. Starting
 the managed path keeps the existing snapshot. Relative file references retain their original base
-directory. Status, logs, stop, disconnect and diagnostics accept the managed path or its original
+directory. If the board already has another workflow, the new file replaces it. If their contents
+differ, Symphony keeps the previous one as `<workflow file name>.backup-<UTC time>` in the config
+directory and prints its path.
+Status, logs, stop, disconnect and diagnostics accept the managed path or its original
 source alias, including after a workflow or credential file becomes unreadable. Run connection and
 policy administration from a trusted terminal. Restricted agents use the card helper instead.
 

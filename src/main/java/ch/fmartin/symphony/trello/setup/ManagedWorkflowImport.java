@@ -2,6 +2,7 @@ package ch.fmartin.symphony.trello.setup;
 
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.telemetry.BoardOperation;
+import ch.fmartin.symphony.trello.time.ApplicationClock;
 import ch.fmartin.symphony.trello.workflow.WorkflowLoader;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -115,13 +116,23 @@ final class ManagedWorkflowImport {
                 carryOverUpdateRestart(paths, replacedBoards, original, destination, out);
                 ConnectedBoardManifest remaining = selected.map(board -> manifest.withoutBoard(board.boardId()))
                         .orElse(manifest);
-                publish(
-                        repository,
-                        remaining.withBoard(connected),
-                        snapshot,
-                        destination,
-                        original,
-                        paths.manifestPath());
+                Optional<Path> replacedWorkflow =
+                        selected.isPresent() ? Optional.empty() : keepReplacedWorkflow(original, snapshot, destination);
+                try {
+                    publish(
+                            repository,
+                            remaining.withBoard(connected),
+                            snapshot,
+                            destination,
+                            original,
+                            paths.manifestPath());
+                } catch (IOException | RuntimeException failure) {
+                    replacedWorkflow.ifPresent(kept -> deleteCopyOfRestoredWorkflow(kept, destination, out));
+                    throw failure;
+                }
+                replacedWorkflow.ifPresent(
+                        kept -> out.println("Replaced the workflow of " + DisplayNames.quotedName(info.boardName())
+                                + " with " + original + ". The previous workflow is kept in " + kept));
                 manifest.register(connected)
                         .count(
                                 TelemetryInstallations.service(paths, paths.manifestPath(), env, environment),
@@ -152,6 +163,32 @@ final class ManagedWorkflowImport {
                     "cannot update " + UpdateRestartRecord.FILE_NAME
                             + ": if this start fails, start the worker again yourself, because the next installer update may leave it stopped",
                     e));
+        }
+    }
+
+    /// The workflow of a board can hold edits that exist nowhere else, so another file never replaces it
+    /// without a copy. A new import of the same source needs none, because the source is the original.
+    private static Optional<Path> keepReplacedWorkflow(Path source, Path snapshot, Path destination)
+            throws IOException {
+        if (PathsEqual.samePath(source, destination)
+                || !Files.isRegularFile(destination)
+                || Files.mismatch(snapshot, destination) < 0) {
+            return Optional.empty();
+        }
+        return Optional.of(new WorkflowBodyWriter(ApplicationClock.systemUtc()).createBackup(destination));
+    }
+
+    private static void deleteCopyOfRestoredWorkflow(Path kept, Path destination, PrintStream out) {
+        boolean restored;
+        try {
+            restored = Files.mismatch(kept, destination) < 0;
+        } catch (IOException ignored) {
+            restored = false;
+        }
+        if (restored) {
+            AtomicFiles.deleteQuietly(kept);
+        } else {
+            out.println("The previous workflow could not be restored. It is kept in " + kept);
         }
     }
 

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assumptions.abort;
 import ch.fmartin.symphony.trello.telemetry.InstalledVersion;
 import ch.fmartin.symphony.trello.telemetry.TelemetryEnvironment;
 import ch.fmartin.symphony.trello.telemetry.TelemetryStateStore;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
@@ -233,6 +234,102 @@ final class ManagedWorkflowImportTest {
             assertThat(files.stderrLog()).hasContent("previous board errors");
         }
         assertThat(fixture.repository().loadForLifecycle().boards()).containsExactly(connected);
+    }
+
+    @CsvSource({"true, 1", "false, 0"})
+    @ParameterizedTest
+    void anotherWorkflowForAConnectedBoardKeepsACopyOfTheReplacedOne(boolean differs, int copies) throws Exception {
+        // given
+        Fixture fixture = fixture();
+        Path original = Files.createDirectories(fixture.paths().configDir()).resolve("WORKFLOW.queue.md");
+        String edited = differs ? WORKFLOW.replace("Initial", "Carefully edited") : WORKFLOW;
+        Files.writeString(original, edited);
+        fixture.repository()
+                .save(new ConnectedBoardManifest(List.of(ConnectedBoardBuilder.connectedBoard(original)
+                        .withBoardId(BOARD.boardId())
+                        .build())));
+        var output = new ByteArrayOutputStream();
+
+        // when
+        fixture.importer()
+                .connect(
+                        fixture.paths(),
+                        fixture.source(),
+                        Optional.empty(),
+                        ignored -> {},
+                        new PrintStream(output, true, StandardCharsets.UTF_8));
+
+        // then
+        assertThat(original).hasContent(WORKFLOW);
+        assertThat(copiesOfReplacedWorkflows(fixture)).hasSize(copies).allSatisfy(copy -> {
+            assertThat(copy).hasContent(edited);
+            assertThat(output.toString(StandardCharsets.UTF_8)).contains(copy.toString());
+        });
+    }
+
+    @Test
+    void copyOfAReplacedLinkDoesNotFollowLaterEditsOfItsTarget() throws Exception {
+        // given
+        Fixture fixture = fixture();
+        String edited = WORKFLOW.replace("Initial", "Carefully edited");
+        Path target = Files.writeString(temporary.resolve("linked.md"), edited);
+        Path original = Files.createDirectories(fixture.paths().configDir()).resolve("WORKFLOW.queue.md");
+        try {
+            Files.createSymbolicLink(original, target);
+        } catch (IOException | UnsupportedOperationException e) {
+            abort("symbolic links are unavailable: " + e.getMessage());
+        }
+        fixture.repository()
+                .save(new ConnectedBoardManifest(List.of(ConnectedBoardBuilder.connectedBoard(original)
+                        .withBoardId(BOARD.boardId())
+                        .build())));
+
+        // when
+        fixture.importer().connect(fixture.paths(), fixture.source(), Optional.empty(), ignored -> {}, OUT);
+        Files.writeString(target, "Changed later");
+
+        // then
+        assertThat(copiesOfReplacedWorkflows(fixture))
+                .singleElement()
+                .satisfies(copy -> assertThat(copy).isRegularFile().hasContent(edited));
+    }
+
+    @Test
+    void failedReplacementOfAConnectedWorkflowLeavesNoCopy() throws Exception {
+        // given
+        Fixture fixture = fixture();
+        Path original = Files.createDirectories(fixture.paths().configDir()).resolve("WORKFLOW.queue.md");
+        Files.writeString(original, WORKFLOW.replace("Initial", "Carefully edited"));
+        fixture.repository()
+                .save(new ConnectedBoardManifest(List.of(ConnectedBoardBuilder.connectedBoard(original)
+                        .withBoardId(BOARD.boardId())
+                        .build())));
+
+        // when
+        Throwable failure = catchThrowable(() -> fixture.importer()
+                .connect(
+                        fixture.paths(),
+                        fixture.source(),
+                        Optional.empty(),
+                        ignored -> {
+                            // A directory at this path makes the publication of the connection fail.
+                            Files.delete(fixture.paths().manifestPath());
+                            Files.createDirectories(
+                                    fixture.paths().manifestPath().resolve("occupied"));
+                        },
+                        OUT));
+
+        // then
+        assertThat(failure).isNotNull();
+        assertThat(original).content().contains("Carefully edited");
+        assertThat(copiesOfReplacedWorkflows(fixture)).isEmpty();
+    }
+
+    private static List<Path> copiesOfReplacedWorkflows(Fixture fixture) throws IOException {
+        try (var files = Files.list(fixture.paths().configDir())) {
+            return files.filter(file -> PathNames.fileName(file).contains(WorkflowBodyWriter.BACKUP_INFIX))
+                    .toList();
+        }
     }
 
     @Test
