@@ -1,5 +1,5 @@
 /**
- * Decides whether a new README demo render looks different from a committed one, which tells the
+ * Decides whether a new README demo render looks or sounds different from a committed one, which tells the
  * maintainer whether the README's uploaded video attachment needs replacing. See
  * docs/adr/0133-re-upload-the-readme-video-only-after-a-visible-change.md.
  */
@@ -45,6 +45,7 @@ export type VisualComparison =
   | {kind: "no baseline video"; revision: string}
   | {kind: "comparison failed"; error: string}
   | {kind: "different shape"; baseline: VideoShape; rendered: VideoShape}
+  | {kind: "different sound"}
   | {kind: "visible change"; lowest: TileSimilarity}
   | {kind: "no visible change"; lowest: TileSimilarity};
 
@@ -158,6 +159,30 @@ function probeVideoShape(path: string): VideoShape {
   };
 }
 
+/**
+ * The time and hash of every audio packet, or an empty string for a silent video. The render copies
+ * the packets of the committed soundtrack, so the same soundtrack always gives the same list. The
+ * times also catch the same soundtrack starting earlier or later against the picture.
+ */
+function probeSoundPackets(path: string): string {
+  const result = spawnSync(
+    "ffprobe",
+    [
+      "-v", "error",
+      "-select_streams", "a",
+      "-show_entries", "packet=pts_time,data_hash",
+      "-show_data_hash", "md5",
+      "-of", "csv=p=0",
+      path,
+    ],
+    {encoding: "utf8"},
+  );
+  if (result.status !== 0) {
+    throw new Error(`ffprobe failed for ${path}: ${failureDetail(result.stderr, result.error)}`);
+  }
+  return result.stdout.trim();
+}
+
 function measureLowestTileSimilarity(
   baselinePath: string,
   renderedPath: string,
@@ -244,8 +269,8 @@ export function writeBaselineVideo(
 }
 
 /**
- * Compares two videos tile by tile in every frame. An undefined `baseline.path` means the baseline
- * commit has no demo video.
+ * Compares the sound of two videos, and their picture tile by tile in every frame. An undefined
+ * `baseline.path` means the baseline commit has no demo video.
  */
 export function compareWithBaselineVideo(
   baseline: {revision: string; path: string | undefined},
@@ -259,6 +284,9 @@ export function compareWithBaselineVideo(
   const rendered = probeVideoShape(renderedPath);
   if (!sameShape(baselineShape, rendered)) {
     return {kind: "different shape", baseline: baselineShape, rendered};
+  }
+  if (probeSoundPackets(baseline.path) !== probeSoundPackets(renderedPath)) {
+    return {kind: "different sound"};
   }
   const statsDirectory = mkdtempSync(join(workDirectory, "ssim-"));
   try {
@@ -312,6 +340,8 @@ function describeReason(comparison: VisualComparison): string {
     case "different shape":
       return `baseline ${describeShape(comparison.baseline)}, `
         + `rendered ${describeShape(comparison.rendered)}`;
+    case "different sound":
+      return "the soundtrack changed";
     case "comparison failed":
       return `${COMPARISON_FAILED_REASON}${comparison.error}`;
     case "visible change":

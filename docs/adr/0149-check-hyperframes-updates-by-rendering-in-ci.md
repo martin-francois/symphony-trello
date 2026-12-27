@@ -29,6 +29,12 @@ changed. It also amends the baseline of
 [ADR 0133](0133-re-upload-the-readme-video-only-after-a-visible-change.md) for that check: the
 downloaded attachment, not a committed video.
 
+Since GitHub CLI 2.99.0, `gh pr edit --attach` can upload the attachment with the token of an account
+that can write to the repository, so the statement below that only the web editor can do it is
+outdated. A visible change still stops before the merge, because the owner decides whether README
+readers should see it. [docs/demo/README.md](../demo/README.md#updating-the-inline-readme-video) has
+the upload steps.
+
 ## Context and Problem Statement
 
 [ADR 0093](0093-renovate-updates-hyperframes.md) made every HyperFrames update a manual job: a

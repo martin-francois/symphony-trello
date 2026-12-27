@@ -127,7 +127,7 @@ test("a visible change on a pull request without comments adds the label and one
   assert.ok(calls.some((call) => call.startsWith(`api --method POST ${ISSUE}/comments`)));
   assert.equal(bodies.length, 1);
   assert.ok(bodies[0]?.startsWith(`${MARKER}\n${LABEL_MARKER}\n`));
-  assert.match(bodies[0] ?? "", /differs visibly/);
+  assert.match(bodies[0] ?? "", /looks or sounds different/);
   assert.match(bodies[0] ?? "", /docs\/demo\/README\.md#updating-hyperframes/);
 });
 
@@ -151,7 +151,7 @@ test("the comment on a second page is found and edited in place", () => {
 });
 
 test("a clean render removes the label this workflow added and rewrites its comment", () => {
-  const {bodies, calls, status} = run({commentPages: [[ownComment(`${LABEL_MARKER}\ndiffers visibly`)]], labelPresent: true, outcome: "keep"});
+  const {bodies, calls, status} = run({commentPages: [[ownComment(`${LABEL_MARKER}\nlooks or sounds different`)]], labelPresent: true, outcome: "keep"});
 
   assert.equal(status, 0);
   assert.ok(calls.includes(DELETE_CALL));
@@ -189,7 +189,7 @@ test("a failed label lookup makes no changes to labels or comments", () => {
 
 test("a clean render leaves a label a person set before any run", () => {
   const withoutComment = run({labelPresent: true, outcome: "keep"});
-  const afterRecordedRun = run({commentPages: [[ownComment(`${PREEXISTING_MARKER}\ndiffers visibly`)]], labelPresent: true, outcome: "keep"});
+  const afterRecordedRun = run({commentPages: [[ownComment(`${PREEXISTING_MARKER}\nlooks or sounds different`)]], labelPresent: true, outcome: "keep"});
 
   for (const {calls, status} of [withoutComment, afterRecordedRun]) {
     assert.equal(status, 0);
@@ -237,7 +237,7 @@ test("an unknown outcome fails before any API call", () => {
 test("a report for a head that a newer push replaced writes nothing", () => {
   for (const scenario of [
     {outcome: "re-upload"},
-    {outcome: "keep", commentPages: [[ownComment(`${LABEL_MARKER}\ndiffers visibly`)]], labelPresent: true},
+    {outcome: "keep", commentPages: [[ownComment(`${LABEL_MARKER}\nlooks or sounds different`)]], labelPresent: true},
   ]) {
     const {bodies, calls, status, stderr} = run({...scenario, currentHead: NEWER_HEAD});
 

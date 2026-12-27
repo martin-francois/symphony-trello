@@ -10,7 +10,6 @@ interface SceneTiming {
   duration: number;
   id: string;
   start: number;
-  visualDuration: number;
 }
 
 const WORD_PATTERN = /\b[\w’'-]+\b/g;
@@ -34,17 +33,6 @@ function readWordsPerMinute(html: string, constantName: string): number {
   return wordsPerMinute;
 }
 
-function readNonNegativeSeconds(html: string, constantName: string): number {
-  const match = html.match(
-    new RegExp(`const\\s+${constantName}\\s*=\\s*(\\d+(?:\\.\\d+)?)\\s*;`),
-  );
-  const seconds = Number(match?.[1]);
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    throw new Error(`docs/demo/index.html must define a non-negative ${constantName}`);
-  }
-  return seconds;
-}
-
 function readAttribute(tag: string, name: string): string | undefined {
   return tag.match(new RegExp(`\\b${name}=["']([^"']+)["']`, "i"))?.[1];
 }
@@ -55,13 +43,6 @@ function replaceAttribute(tag: string, name: string, value: string): string {
     throw new Error(`docs/demo/index.html is missing ${name}`);
   }
   return tag.replace(pattern, `$1${value}$2`);
-}
-
-function appendAttribute(tag: string, name: string, value: string): string {
-  if (readAttribute(tag, name) !== undefined) {
-    throw new Error(`docs/demo/index.html must not define generated ${name}`);
-  }
-  return tag.replace(/>$/, ` ${name}="${value}">`);
 }
 
 function readReadingCopy(content: string, sceneId: string): string {
@@ -79,10 +60,6 @@ function calculateSceneTiming(html: string): SceneTiming[] {
     normal: readWordsPerMinute(html, "NORMAL_READING_WORDS_PER_MINUTE"),
     reflective: readWordsPerMinute(html, "REFLECTIVE_READING_WORDS_PER_MINUTE"),
   } as const;
-  const manualDragSettleSeconds = readNonNegativeSeconds(
-    html,
-    "MANUAL_DRAG_SETTLE_SECONDS",
-  );
   const scenes: SceneTiming[] = [];
   let nextStart = 0;
 
@@ -93,8 +70,8 @@ function calculateSceneTiming(html: string): SceneTiming[] {
       continue;
     }
     const id = readAttribute(tag, "id");
-    const visualDuration = Number(readAttribute(tag, "data-duration"));
-    if (id === undefined || !Number.isFinite(visualDuration) || visualDuration <= 0) {
+    const designedDuration = Number(readAttribute(tag, "data-duration"));
+    if (id === undefined || !Number.isFinite(designedDuration) || designedDuration <= 0) {
       throw new Error("docs/demo/index.html contains an invalid scene timing declaration");
     }
 
@@ -103,29 +80,16 @@ function calculateSceneTiming(html: string): SceneTiming[] {
       throw new Error(`${id} must use the normal or reflective reading pace`);
     }
     const readingText = readReadingCopy(content, id);
-    const wordCount = readingText.match(WORD_PATTERN)?.length ?? 0;
+    const extraWords = Number(readAttribute(tag, "data-extra-words") ?? 0);
+    if (!Number.isInteger(extraWords) || extraWords < 0) {
+      throw new Error(`${id} must give data-extra-words as a whole number`);
+    }
+    const wordCount = (readingText.match(WORD_PATTERN)?.length ?? 0) + extraWords;
     const readingHold = Math.ceil((wordCount * 60 * 10) / wordsPerMinute[readingPace]) / 10;
 
-    const actionLeadAttribute = readAttribute(tag, "data-action-lead");
-    const actionLead = actionLeadAttribute === undefined
-      ? readingHold
-      : Number(actionLeadAttribute);
-    if (!Number.isFinite(actionLead) || actionLead < 0) {
-      throw new Error(`${id} must declare a non-negative data-action-lead`);
-    }
-
-    const postActionHold = readAttribute(tag, "data-post-action-hold");
-    if (postActionHold !== undefined && postActionHold !== "manual-drag") {
-      throw new Error(`${id} declares an unknown post-action hold`);
-    }
-    const postActionHoldSeconds = postActionHold === "manual-drag"
-      ? manualDragSettleSeconds
-      : 0;
-
-    const duration = roundToTenth(
-      Math.max(readingHold, actionLead + visualDuration + postActionHoldSeconds),
-    );
-    scenes.push({duration, id, start: nextStart, visualDuration});
+    // Words and action share the screen, so a scene lasts as long as the slower of the two needs.
+    const duration = roundToTenth(Math.max(readingHold, designedDuration));
+    scenes.push({duration, id, start: nextStart});
     nextStart = roundToTenth(nextStart + duration);
   }
 
@@ -159,14 +123,10 @@ export function materializeReadmeDemoTiming(demoDir: string): CompositionTiming 
       "i",
     );
     resolvedHtml = resolvedHtml.replace(scenePattern, (tag) =>
-      appendAttribute(
-        replaceAttribute(
-          replaceAttribute(tag, "data-start", formatSeconds(scene.start)),
-          "data-duration",
-          formatSeconds(scene.duration),
-        ),
-        "data-visual-duration",
-        formatSeconds(scene.visualDuration),
+      replaceAttribute(
+        replaceAttribute(tag, "data-start", formatSeconds(scene.start)),
+        "data-duration",
+        formatSeconds(scene.duration),
       ));
   }
   writeFileSync(htmlPath, resolvedHtml, "utf8");

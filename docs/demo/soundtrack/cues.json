@@ -1,0 +1,662 @@
+{
+ "typing": [
+  {
+   "text": "Clarify missing Trello token error",
+   "keys": [
+    4.55,
+    4.575,
+    4.606,
+    4.644,
+    4.672,
+    4.706,
+    4.731,
+    4.762,
+    4.818,
+    4.846,
+    4.881,
+    4.906,
+    4.937,
+    4.975,
+    5.003,
+    5.037,
+    5.093,
+    5.125,
+    5.163,
+    5.191,
+    5.225,
+    5.25,
+    5.281,
+    5.337,
+    5.365,
+    5.4,
+    5.424,
+    5.456,
+    5.494,
+    5.55,
+    5.584,
+    5.609,
+    5.64,
+    5.678
+   ]
+  },
+  {
+   "text": "In the symphony-trello repository, improve the error shownwhen the Trello token is missing to say what failed andwhich command to run next.",
+   "keys": [
+    6.75,
+    6.764,
+    6.781,
+    6.813,
+    6.829,
+    6.848,
+    6.862,
+    6.894,
+    6.915,
+    6.931,
+    6.95,
+    6.964,
+    6.982,
+    7.003,
+    7.019,
+    7.038,
+    7.052,
+    7.07,
+    7.091,
+    7.107,
+    7.126,
+    7.14,
+    7.158,
+    7.189,
+    7.205,
+    7.224,
+    7.238,
+    7.256,
+    7.277,
+    7.293,
+    7.312,
+    7.326,
+    7.344,
+    7.365,
+    7.381,
+    7.412,
+    7.426,
+    7.444,
+    7.465,
+    7.481,
+    7.5,
+    7.514,
+    7.532,
+    7.563,
+    7.579,
+    7.599,
+    7.612,
+    7.644,
+    7.665,
+    7.681,
+    7.7,
+    7.714,
+    7.732,
+    7.763,
+    7.779,
+    7.799,
+    7.813,
+    7.83,
+    7.851,
+    7.867,
+    7.887,
+    7.901,
+    7.918,
+    7.95,
+    7.965,
+    7.985,
+    7.999,
+    8.03,
+    8.052,
+    8.067,
+    8.087,
+    8.101,
+    8.118,
+    8.14,
+    8.171,
+    8.19,
+    8.204,
+    8.222,
+    8.243,
+    8.259,
+    8.291,
+    8.304,
+    8.322,
+    8.354,
+    8.369,
+    8.389,
+    8.403,
+    8.42,
+    8.442,
+    8.457,
+    8.477,
+    8.508,
+    8.526,
+    8.547,
+    8.579,
+    8.598,
+    8.612,
+    8.63,
+    8.661,
+    8.677,
+    8.696,
+    8.71,
+    8.728,
+    8.759,
+    8.775,
+    8.794,
+    8.808,
+    8.826,
+    8.847,
+    8.863,
+    8.895,
+    8.908,
+    8.926,
+    8.947,
+    8.963,
+    8.983,
+    8.996,
+    9.014,
+    9.035,
+    9.067,
+    9.086,
+    9.1,
+    9.118,
+    9.139,
+    9.155,
+    9.174,
+    9.188,
+    9.22,
+    9.241,
+    9.257,
+    9.288,
+    9.302,
+    9.32,
+    9.341,
+    9.372,
+    9.392,
+    9.406,
+    9.423,
+    9.445
+   ]
+  },
+  {
+   "text": "Support multiple boards",
+   "keys": [
+    61.62,
+    61.64,
+    61.666,
+    61.698,
+    61.721,
+    61.749,
+    61.77,
+    61.796,
+    61.842,
+    61.865,
+    61.893,
+    61.914,
+    61.94,
+    61.971,
+    61.994,
+    62.023,
+    62.043,
+    62.089,
+    62.121,
+    62.144,
+    62.172,
+    62.193,
+    62.219
+   ]
+  },
+  {
+   "text": "Show retries on status page",
+   "keys": [
+    62.77,
+    62.787,
+    62.808,
+    62.834,
+    62.853,
+    62.891,
+    62.908,
+    62.929,
+    62.955,
+    62.974,
+    62.997,
+    63.014,
+    63.035,
+    63.073,
+    63.092,
+    63.116,
+    63.154,
+    63.175,
+    63.201,
+    63.22,
+    63.243,
+    63.26,
+    63.281,
+    63.319,
+    63.338,
+    63.362,
+    63.379
+   ]
+  },
+  {
+   "text": "Document token setup",
+   "keys": [
+    63.92,
+    63.943,
+    63.972,
+    64.008,
+    64.034,
+    64.066,
+    64.089,
+    64.118,
+    64.154,
+    64.206,
+    64.238,
+    64.261,
+    64.29,
+    64.326,
+    64.352,
+    64.404,
+    64.427,
+    64.456,
+    64.492,
+    64.518
+   ]
+  },
+  {
+   "text": "Warn about renamed lists",
+   "keys": [
+    65.07,
+    65.089,
+    65.113,
+    65.141,
+    65.163,
+    65.205,
+    65.224,
+    65.248,
+    65.277,
+    65.298,
+    65.324,
+    65.367,
+    65.391,
+    65.419,
+    65.441,
+    65.467,
+    65.486,
+    65.51,
+    65.538,
+    65.581,
+    65.607,
+    65.626,
+    65.65,
+    65.679
+   ]
+  }
+ ],
+ "windows": [
+  {
+   "id": "workpad",
+   "from": 19.65,
+   "to": 26.6
+  },
+  {
+   "id": "review",
+   "from": 30.2,
+   "to": 36.6
+  },
+  {
+   "id": "fix",
+   "from": 41.85,
+   "to": 49.8
+  },
+  {
+   "id": "merged",
+   "from": 53.75,
+   "to": 57
+  }
+ ],
+ "highlights": [
+  {
+   "window": "review",
+   "at": 32.85,
+   "duration": 0.6
+  },
+  {
+   "window": "review",
+   "at": 33.45,
+   "duration": 0.2
+  },
+  {
+   "window": "fix",
+   "at": 46.85,
+   "duration": 0.3
+  },
+  {
+   "window": "fix",
+   "at": 47.15,
+   "duration": 0.45
+  }
+ ],
+ "writtenLines": [
+  {
+   "window": "review",
+   "at": 31.35,
+   "durations": [
+    0.6,
+    0.65,
+    0.12
+   ]
+  },
+  {
+   "window": "fix",
+   "at": 45.45,
+   "durations": [
+    0.55,
+    0.55,
+    0.25
+   ]
+  }
+ ],
+ "workpadTicks": [
+  20.9,
+  22.05,
+  23.2,
+  24.35
+ ],
+ "mergedStampHits": 54.9,
+ "moves": [
+  {
+   "cards": [
+    "task"
+   ],
+   "from": "Inbox",
+   "to": "Ready for Codex",
+   "mode": "drag",
+   "by": "You",
+   "pickUp": 14,
+   "drop": 15.3
+  },
+  {
+   "cards": [
+    "task"
+   ],
+   "from": "Ready for Codex",
+   "to": "In Progress",
+   "mode": "auto",
+   "by": "Symphony",
+   "pickUp": 17.6,
+   "drop": 18.9
+  },
+  {
+   "cards": [
+    "task"
+   ],
+   "from": "In Progress",
+   "to": "Human Review",
+   "mode": "auto",
+   "by": "Codex",
+   "pickUp": 28.3,
+   "drop": 29.6
+  },
+  {
+   "cards": [
+    "task"
+   ],
+   "from": "Human Review",
+   "to": "Ready for Codex",
+   "mode": "drag",
+   "by": "You",
+   "pickUp": 39.7,
+   "drop": 41.1
+  },
+  {
+   "cards": [
+    "task"
+   ],
+   "from": "Ready for Codex",
+   "to": "Human Review",
+   "mode": "hidden",
+   "by": "Codex",
+   "pickUp": 44.3,
+   "drop": 44.8
+  },
+  {
+   "cards": [
+    "task"
+   ],
+   "from": "Human Review",
+   "to": "Merging",
+   "mode": "drag",
+   "by": "You",
+   "pickUp": 51.9,
+   "drop": 53.1
+  },
+  {
+   "cards": [
+    "task"
+   ],
+   "from": "Merging",
+   "to": "Done",
+   "mode": "auto",
+   "by": "Codex",
+   "pickUp": 57.8,
+   "drop": 59
+  },
+  {
+   "cards": [
+    "boards",
+    "retries",
+    "docs",
+    "lists"
+   ],
+   "from": "Inbox",
+   "to": "Ready for Codex",
+   "mode": "drag",
+   "by": "You",
+   "pickUp": 69.5,
+   "drop": 70.5
+  },
+  {
+   "cards": [
+    "boards"
+   ],
+   "from": "Ready for Codex",
+   "to": "In Progress",
+   "mode": "auto",
+   "by": "Symphony",
+   "pickUp": 71.75,
+   "drop": 72.47
+  },
+  {
+   "cards": [
+    "boards"
+   ],
+   "from": "In Progress",
+   "to": "Human Review",
+   "mode": "auto",
+   "by": "Codex",
+   "pickUp": 72.506,
+   "drop": 73.19
+  },
+  {
+   "cards": [
+    "retries"
+   ],
+   "from": "Ready for Codex",
+   "to": "In Progress",
+   "mode": "auto",
+   "by": "Symphony",
+   "pickUp": 73.19,
+   "drop": 73.91
+  },
+  {
+   "cards": [
+    "retries"
+   ],
+   "from": "In Progress",
+   "to": "Human Review",
+   "mode": "auto",
+   "by": "Codex",
+   "pickUp": 73.946,
+   "drop": 74.63
+  },
+  {
+   "cards": [
+    "docs"
+   ],
+   "from": "Ready for Codex",
+   "to": "In Progress",
+   "mode": "auto",
+   "by": "Symphony",
+   "pickUp": 74.63,
+   "drop": 75.35
+  },
+  {
+   "cards": [
+    "docs"
+   ],
+   "from": "In Progress",
+   "to": "Human Review",
+   "mode": "auto",
+   "by": "Codex",
+   "pickUp": 75.386,
+   "drop": 76.07
+  },
+  {
+   "cards": [
+    "lists"
+   ],
+   "from": "Ready for Codex",
+   "to": "In Progress",
+   "mode": "auto",
+   "by": "Symphony",
+   "pickUp": 76.07,
+   "drop": 76.79
+  },
+  {
+   "cards": [
+    "lists"
+   ],
+   "from": "In Progress",
+   "to": "Human Review",
+   "mode": "auto",
+   "by": "Codex",
+   "pickUp": 76.826,
+   "drop": 77.51
+  }
+ ],
+ "select": [
+  68.9,
+  69.3
+ ],
+ "taskCard": {
+  "landsOnBoard": 4.45,
+  "opens": 6,
+  "closes": 11.3,
+  "closed": 11.75
+ },
+ "FILM": 84.8,
+ "scenes": [
+  {
+   "id": "s01",
+   "actor": "you",
+   "start": 0,
+   "duration": 3.8
+  },
+  {
+   "id": "s02",
+   "actor": "you",
+   "start": 3.8,
+   "duration": 8.3
+  },
+  {
+   "id": "s03",
+   "actor": "you",
+   "start": 12.1,
+   "duration": 3.4
+  },
+  {
+   "id": "s04",
+   "actor": "symphony",
+   "start": 15.5,
+   "duration": 3.6
+  },
+  {
+   "id": "s05",
+   "actor": "codex",
+   "start": 19.1,
+   "duration": 7.6
+  },
+  {
+   "id": "s06",
+   "actor": "codex",
+   "start": 26.7,
+   "duration": 3.2
+  },
+  {
+   "id": "s07",
+   "actor": "you",
+   "start": 29.9,
+   "duration": 6.8
+  },
+  {
+   "id": "s08",
+   "actor": "you",
+   "start": 36.7,
+   "duration": 4.6
+  },
+  {
+   "id": "s09",
+   "actor": "codex",
+   "start": 41.3,
+   "duration": 8.6
+  },
+  {
+   "id": "s10",
+   "actor": "you",
+   "start": 49.9,
+   "duration": 3.4
+  },
+  {
+   "id": "s11",
+   "actor": "codex",
+   "start": 53.3,
+   "duration": 3.8
+  },
+  {
+   "id": "s12",
+   "actor": "codex",
+   "start": 57.1,
+   "duration": 3.2
+  },
+  {
+   "id": "s13",
+   "actor": "you",
+   "start": 60.3,
+   "duration": 7.2
+  },
+  {
+   "id": "s14",
+   "actor": "you",
+   "start": 67.5,
+   "duration": 3.3
+  },
+  {
+   "id": "s15",
+   "actor": "symphony",
+   "start": 70.8,
+   "duration": 7.2
+  },
+  {
+   "id": "s16",
+   "actor": "close",
+   "start": 78,
+   "duration": 6.8
+  }
+ ]
+}

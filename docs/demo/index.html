@@ -7,32 +7,45 @@
     <style>
       @font-face {
         font-family: "Inter";
-        font-style: normal;
         font-weight: 400;
-        font-display: swap;
+        font-display: block;
         src: url("assets/fonts/inter/inter-latin-400-normal.woff2") format("woff2");
       }
       @font-face {
         font-family: "Inter";
-        font-style: normal;
         font-weight: 600;
-        font-display: swap;
+        font-display: block;
         src: url("assets/fonts/inter/inter-latin-600-normal.woff2") format("woff2");
       }
       @font-face {
         font-family: "Inter";
-        font-style: normal;
         font-weight: 700;
-        font-display: swap;
+        font-display: block;
         src: url("assets/fonts/inter/inter-latin-700-normal.woff2") format("woff2");
       }
       @font-face {
         font-family: "JetBrains Mono";
-        font-style: normal;
         font-weight: 400;
-        font-display: swap;
+        font-display: block;
         src: url("assets/fonts/jetbrains-mono/jetbrains-mono-latin-400-normal.woff2")
           format("woff2");
+      }
+
+      /* One color per actor. The whole field behind the board takes the color of whoever acts,
+         so a handoff is visible before a word is read. Every text color below has at least 7:1
+         contrast on its field. All fills are solid: gradients band in the encoded video. */
+      :root {
+        --ink: #15121f;
+        --paper: #ffffff;
+        --you: #ffc629;
+        --you-tone: #ffd257;
+        --symphony: #4a2fd0;
+        --symphony-tone: #5438dc;
+        --codex: #00573d;
+        --codex-tone: #006547;
+        --ink-tone: #1e1a2c;
+        --trello: #0079c0;
+        --trello-bar: #005b91;
       }
       * {
         margin: 0;
@@ -41,610 +54,578 @@
       }
       html,
       body {
-        margin: 0;
         width: 1920px;
         height: 1080px;
         overflow: hidden;
-        background: #f8fafc;
+        background: var(--you);
       }
       body {
         font-family: "Inter", sans-serif;
-        color: #08283a;
+        color: var(--ink);
       }
       #root {
         position: relative;
         width: 1920px;
         height: 1080px;
         overflow: hidden;
-        background: #f8fafc;
+        background: var(--you);
+      }
+      .fill {
+        position: absolute;
+        inset: 0;
       }
       .clip {
         position: absolute;
         inset: 0;
       }
-      /* ---- Caption block: the most important text sits near the top. ---- */
+
+      /* ---- Fields and arcs. ---- */
+      .field svg,
+      #poster-arcs {
+        position: absolute;
+        inset: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: visible;
+      }
+      .field circle,
+      #poster-arcs circle {
+        fill: none;
+      }
+
+      /* ---- Captions. ---- */
       .cap {
         position: absolute;
-        top: 44px;
-        left: 80px;
-        right: 80px;
-        display: grid;
-        gap: 14px;
-        justify-items: start;
+        left: 96px;
+        top: 60px;
+        width: 1728px;
       }
       .who {
         display: inline-block;
-        padding: 8px 22px;
+        padding: 7px 24px 9px;
         border-radius: 999px;
-        font-size: 28px;
+        font-size: 36px;
         font-weight: 700;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-        color: #ffffff;
-      }
-      .who-you {
-        background: #0a5dcf;
-      }
-      .who-symphony {
-        background: #5e4db2;
-      }
-      .who-codex {
-        background: #1a6e4b;
+        line-height: 1.2;
       }
       .cap h2 {
-        font-size: 62px;
+        margin-top: 8px;
+        font-size: 108px;
         font-weight: 700;
-        letter-spacing: -0.02em;
-        line-height: 1.1;
-        color: #08283a;
+        line-height: 1.16;
+        letter-spacing: -0.025em;
+        white-space: nowrap;
       }
       .cap p {
-        font-size: 36px;
+        margin-top: 4px;
+        font-size: 46px;
+        font-weight: 600;
         line-height: 1.3;
-        color: #3d5565;
-        max-width: 1600px;
+        letter-spacing: -0.01em;
       }
-      .move-scene .cap {
-        justify-items: center;
-        text-align: center;
+      [data-actor="you"] {
+        color: var(--ink);
       }
-      .move-scene .cap p {
-        margin: 0 auto;
+      [data-actor="you"] .who {
+        background: var(--ink);
+        color: var(--you);
+      }
+      [data-actor="symphony"],
+      [data-actor="codex"],
+      [data-actor="close"] {
+        color: var(--paper);
+      }
+      [data-actor="symphony"] .who {
+        background: var(--paper);
+        color: var(--symphony);
+      }
+      [data-actor="codex"] .who {
+        background: var(--paper);
+        color: var(--codex);
+      }
+      /* Each word rises out of its own clipped box. */
+      .word {
+        display: inline-block;
+        overflow: hidden;
+        vertical-align: top;
+        padding: 0 0.05em 0.14em;
+        margin: 0 -0.05em -0.14em;
+      }
+      .word > span {
+        display: inline-block;
       }
 
-      /* ---- Shared window chrome. ---- */
-      .win {
+      /* ---- Opening and closing posters. ---- */
+      .brand {
         position: absolute;
-        border-radius: 14px;
-        overflow: hidden;
-        background: #ffffff;
-        border: 1px solid rgba(8, 40, 58, 0.25);
-        box-shadow: 0 24px 70px rgba(8, 40, 58, 0.22);
-      }
-      .win-bar {
-        height: 44px;
-        background: #eef2f6;
-        border-bottom: 1px solid rgba(8, 40, 58, 0.08);
-        display: flex;
-        align-items: center;
-        padding: 0 16px;
-        gap: 8px;
-        position: relative;
-      }
-      .win-bar i {
-        width: 13px;
-        height: 13px;
-        border-radius: 50%;
-        display: block;
-      }
-      .win-bar i:nth-child(1) {
-        background: #ff5f56;
-      }
-      .win-bar i:nth-child(2) {
-        background: #ffbd2e;
-      }
-      .win-bar i:nth-child(3) {
-        background: #27c93f;
-      }
-      .win-title {
-        position: absolute;
-        left: 50%;
-        translate: -50% 0;
-        font-size: 21px;
+        left: 96px;
+        top: 76px;
+        font-size: 46px;
         font-weight: 700;
-        color: #5b6b7a;
+        letter-spacing: -0.02em;
       }
-      .win-body {
-        position: relative;
-        overflow: hidden;
+      .poster-title {
+        position: absolute;
+        left: 88px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        white-space: nowrap;
+      }
+      #intro-title {
+        bottom: 76px;
+        font-size: 148px;
+        line-height: 1.06;
+      }
+      #hero-head {
+        top: 214px;
+        font-size: 142px;
+        line-height: 1.14;
+      }
+      .facts {
+        position: absolute;
+        left: 96px;
+        top: 792px;
+        font-size: 52px;
+        font-weight: 600;
+        line-height: 1.45;
+        letter-spacing: -0.015em;
       }
 
-      /* ---- Trello board scenes. ---- */
-      .board-win {
-        left: 80px;
-        top: 290px;
-        width: 1762px;
-        height: 624px;
+      /* ---- The Trello board, drawn in code.
+         Geometry and colors are measured from the captures of the real board and multiplied by
+         BOARD_UNIT, so the lists stay sharp when the camera is close. ---- */
+      #camera {
+        perspective: 2600px;
+        perspective-origin: 960px 540px;
       }
-      .board-win .win-body {
-        height: 580px;
-        background: #0079c0;
-      }
-      /* Fit the 1920px-wide capture into the 1762px window body; the
-         camera then zooms this space so the involved columns fill the view. */
-      .board-fit {
+      #world,
+      #board {
         position: absolute;
         left: 0;
         top: 0;
-        width: 1920px;
-        height: 822px;
-        transform: scale(0.9167);
+        width: 0;
+        height: 0;
         transform-origin: 0 0;
+        transform-style: preserve-3d;
       }
-      .board-zoom {
+      .surface {
         position: absolute;
-        inset: 0;
-        width: 1920px;
-        height: 822px;
-        transform-origin: 0 0;
+        background: var(--trello);
+        border-radius: 40px;
+        overflow: hidden;
+        box-shadow: 0 60px 120px rgba(21, 18, 31, 0.45);
       }
-      .board-img {
-        position: absolute;
-        inset: 0;
-        width: 1920px;
-        height: 822px;
+      .surface-bar {
+        height: 153px;
+        padding: 0 58px;
+        display: flex;
+        align-items: center;
+        background: var(--trello-bar);
+        color: #ffffff;
+        font-size: 50px;
+        font-weight: 700;
       }
-      .overlay {
+      .ripple {
         position: absolute;
-        inset: 0;
-      }
-
-      /* ---- Code-rendered Trello lists.
-         Lists that change during a scene are drawn entirely in code over the
-         capture (a blue eraser hides the captured list first), so growing,
-         shrinking, placeholders, and counters animate smoothly instead of
-         being patched between still frames. Geometry mirrors the captures:
-         list top 8px, width 322px, header 51px, cards 306px wide with 8px
-         gaps. ---- */
-      /* Hides a captured list so the code-rendered list replaces it. The
-         background is a pure-blue slice of the same capture (taken from
-         below the lists) so JPEG texture matches and no flat-color edge
-         shows; the color is the fallback beyond the capture's right edge,
-         and the bottom edge is feathered so no seam line is visible. */
-      .lane-eraser {
-        position: absolute;
-        background-color: #0079c0;
-        background-repeat: no-repeat;
-        -webkit-mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
-        mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
+        width: 1200px;
+        height: 1200px;
+        margin: -600px 0 0 -600px;
+        border-radius: 50%;
+        border: 26px solid #ffffff;
+        opacity: 0;
       }
       .lane {
         position: absolute;
-        top: 8px;
-        width: 322px;
+        width: 773px;
         background: #f1f2f4;
-        border-radius: 12px;
-        padding: 0 8px 9px;
-        box-shadow: 0 1px 1px rgba(9, 30, 66, 0.25);
+        border-radius: 29px;
+        box-shadow: 0 3px 3px rgba(9, 30, 66, 0.25);
       }
-      .lane-head {
-        height: 43px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 8px 6px 0;
-        font-size: 16px;
+      .lane-title,
+      .lane-count {
+        position: absolute;
+        top: 31px;
+        font-size: 40px;
+        line-height: 56px;
+      }
+      .lane-title {
+        left: 55px;
         font-weight: 600;
         color: #172b4d;
       }
       .lane-count {
-        position: relative;
-        font-size: 17px;
-        font-weight: 400;
-        color: #5a6b7e;
-        padding-right: 8px;
+        right: 38px;
+        color: #44546f;
       }
-      .lane-count .alt {
+      .slot {
         position: absolute;
-        right: 8px;
-        top: 0;
+        width: 734px;
+        border-radius: 20px;
+        background: #cfd3da;
         opacity: 0;
       }
-      .lane-card {
-        background: #ffffff;
-        border-radius: 8px;
-        box-shadow: 0 1px 2px rgba(9, 30, 66, 0.2);
-        margin-top: 8px;
-        font-size: 15px;
-        line-height: 20px;
-        color: #172b4d;
-        overflow: hidden;
-      }
-      .lane-card.one {
-        height: 44px;
-        padding: 12px 12px;
-      }
-      .lane-card.two {
-        height: 68px;
-        padding: 14px 12px;
-      }
-      .lane-card.badged {
-        height: 78px;
-        padding: 10px 12px 8px;
-      }
-      .lane-slot {
-        border-radius: 8px;
-        height: 78px;
-        margin-top: 8px;
-      }
-      .lane-slot.placeholder {
-        background: #dcdfe4;
-      }
-
-      /* The moving card is a pixel-matched replica that flies between the
-         code-rendered lists. */
-      .card-replica {
+      .card {
         position: absolute;
-        width: 306px;
-        height: 78px;
+        left: 0;
+        top: 0;
+        width: 734px;
         background: #ffffff;
-        border-radius: 8px;
-        box-shadow: 0 1px 2px rgba(9, 30, 66, 0.2);
-        padding: 10px 12px 8px;
-      }
-      .card-replica .card-title,
-      .lane-card .card-title {
-        font-size: 15px;
-        line-height: 20px;
+        border-radius: 20px;
+        padding: 0 34px;
         color: #172b4d;
+        font-size: 39px;
+        letter-spacing: -0.01em;
+        transform-origin: 50% 50%;
       }
-      .card-replica .card-badges,
-      .lane-card .card-badges {
-        margin-top: 10px;
+      .card-title {
+        line-height: 50px;
+        padding-top: 27px;
+        white-space: nowrap;
+      }
+      .card-draft {
+        position: absolute;
+        left: 34px;
+        top: 0;
+      }
+      .card-badges {
+        margin-top: 22px;
         display: flex;
         align-items: center;
-        gap: 14px;
-        color: #626f86;
-        font-size: 13px;
+        gap: 34px;
+        color: #44546f;
+        font-size: 33px;
+      }
+      .card-badges span {
+        display: flex;
+        align-items: center;
+        gap: 12px;
       }
       .card-badges svg {
-        display: block;
+        width: 40px;
+        height: 40px;
       }
-      .auto-badge {
+      .merged-tag {
         position: absolute;
-        right: -10px;
-        bottom: -36px;
-        background: #5e4db2;
-        color: #ffffff;
-        font-size: 16px;
-        font-weight: 700;
-        padding: 5px 14px;
+        right: 30px;
+        bottom: 26px;
+        padding: 8px 32px 10px;
         border-radius: 999px;
-        box-shadow: 0 4px 14px rgba(94, 77, 178, 0.45);
+        background: var(--symphony);
+        color: #ffffff;
+        font-size: 40px;
+        font-weight: 700;
+      }
+      .claim {
+        position: absolute;
+        inset: -9px;
+        border: 9px solid var(--mover);
+        border-radius: 28px;
         opacity: 0;
+      }
+      .claim b {
+        position: absolute;
+        right: 26px;
+        bottom: -40px;
+        padding: 8px 28px 10px;
+        border-radius: 999px;
+        background: var(--mover);
+        color: #ffffff;
+        font-size: 38px;
+        font-weight: 700;
+      }
+      .selection {
+        position: absolute;
+        inset: 0;
+        border: 8px solid #0c66e4;
+        border-radius: 20px;
       }
       .cursor {
         position: absolute;
-        left: 200px;
-        top: 26px;
-        width: 30px;
-        height: 38px;
-        opacity: 0;
-        filter: drop-shadow(0 3px 6px rgba(8, 40, 58, 0.4));
-      }
-      .focus-ring {
-        position: absolute;
-        border: 4px solid #0a5dcf;
-        border-radius: 11px;
+        left: 0;
+        top: 0;
+        width: 74px;
+        height: 96px;
         opacity: 0;
       }
 
-      /* ---- Intro and hero. ---- */
-      .center-stack {
+      /* ---- Windows with the real captures. ---- */
+      #stage {
+        perspective: 2400px;
+        perspective-origin: 960px 700px;
+      }
+      .win {
         position: absolute;
-        inset: 0;
-        display: grid;
-        place-content: center;
-        justify-items: center;
-        text-align: center;
-        gap: 26px;
-        padding: 0 160px;
-      }
-      [data-intro-block] {
-        transform-origin: center;
-        backface-visibility: hidden;
-        will-change: transform;
-      }
-      .brand-pill {
-        border: 1px solid rgba(8, 40, 58, 0.18);
-        border-radius: 12px;
-        padding: 12px 28px;
-        font-size: 30px;
-        font-weight: 700;
+        left: 96px;
+        width: 1728px;
+        border-radius: 28px;
+        overflow: hidden;
         background: #ffffff;
-        box-shadow: 0 4px 12px rgba(8, 40, 58, 0.06);
+        box-shadow: 0 50px 110px rgba(21, 18, 31, 0.4);
+        opacity: 0;
       }
-      .intro-title {
-        font-size: 96px;
-        line-height: 1.06;
-        letter-spacing: -0.02em;
-        font-weight: 700;
-        max-width: 1560px;
-      }
-      .intro-sub {
-        font-size: 38px;
-        line-height: 1.35;
-        color: #3d5565;
-        max-width: 1360px;
-      }
-      .hero-head {
-        font-size: 60px;
-        line-height: 1.16;
-        letter-spacing: -0.02em;
-        font-weight: 700;
-        max-width: 1640px;
-        margin: 58px auto 0;
-        text-align: center;
-      }
-      .hero-sub {
-        margin: 22px auto 0;
-        font-size: 36px;
-        line-height: 1.35;
-        color: #3d5565;
-        text-align: center;
-      }
-      .hero-sub strong {
-        color: #1a6e4b;
-      }
-      .hero-media {
-        position: absolute;
-        left: 150px;
-        right: 150px;
-        top: 424px;
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 40px;
-      }
-      .hero-tile .win {
+      .win-bar {
         position: relative;
-        width: 100%;
-      }
-      .hero-tile .win-body {
-        height: 400px;
-        background: #0079bf;
-      }
-      .hero-tile img {
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-      }
-      /* The hero Trello tile shows the Done side of the board; the Done list
-         itself is code-rendered so it is complete instead of cut off at the
-         capture edge. */
-      .hero-board {
-        position: absolute;
-        left: -880px;
-        top: 0;
-        width: 2100px;
-        height: 822px;
-        transform: scale(0.8125);
-        transform-origin: 0 0;
-      }
-      .hero-board img {
-        width: 1920px;
-      }
-      .hero-tile-label {
-        margin-top: 14px;
-        text-align: center;
-        font-size: 30px;
-        font-weight: 700;
-        color: #3d5565;
-      }
-
-      /* ---- Card detail scene. ---- */
-      .task-win {
-        left: 210px;
-        top: 300px;
-        width: 1500px;
-        height: 592px;
-      }
-      .task-win .win-body {
-        height: 547px;
-        background: #ffffff;
-      }
-      .task-win img {
-        position: absolute;
-        left: 0;
-        top: 32px;
-        width: 1500px;
-      }
-
-      /* ---- Workpad scenes (Trello comment styling). ---- */
-      .comment-panel {
-        position: absolute;
-        left: 220px;
-        top: 286px;
-        width: 1480px;
-        border-radius: 16px;
-        background: #ffffff;
-        border: 1px solid rgba(8, 40, 58, 0.14);
-        box-shadow: 0 20px 60px rgba(8, 40, 58, 0.14);
-        padding: 46px 60px 50px;
-      }
-      .comment-author {
+        z-index: 1;
+        height: 76px;
+        padding: 0 36px;
         display: flex;
         align-items: center;
-        gap: 20px;
-      }
-      .comment-avatar {
-        width: 62px;
-        height: 62px;
-        border-radius: 50%;
-        background: #5e4db2;
+        justify-content: space-between;
+        background: var(--ink);
         color: #ffffff;
-        display: grid;
-        place-items: center;
-        font-size: 29px;
-        font-weight: 700;
-      }
-      .comment-author-name {
         font-size: 32px;
+        font-weight: 600;
+      }
+      .win-bar span + span {
+        color: #d9d5e8;
+        font-weight: 400;
+      }
+      .view {
+        position: relative;
+        overflow: hidden;
+      }
+      .capture {
+        position: absolute;
+        left: 0;
+        top: 0;
+        transform-origin: 0 0;
+      }
+      .capture img {
+        display: block;
+      }
+      .cover {
+        position: absolute;
+        background: #ffffff;
+      }
+      .marker {
+        position: absolute;
+        background: var(--you);
+        mix-blend-mode: multiply;
+        transform-origin: 0 50%;
+      }
+      #review-cover {
+        position: absolute;
+        left: 0;
+        top: 0;
+      }
+      .thread-end {
+        position: absolute;
+        left: 126px;
+        width: 1058px;
+        height: 16px;
+        border: solid #d1d9e0;
+        border-width: 0 1.5px 1.5px;
+        border-radius: 0 0 8px 8px;
+        background: #ffffff;
+      }
+
+      /* ---- Codex Workpad, set from the text of the real run. ---- */
+      #workpad {
+        top: 372px;
+        height: 640px;
+        padding: 40px 60px;
+        overflow: visible;
+      }
+      .workpad-head {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        font-size: 50px;
         font-weight: 700;
         color: #172b4d;
+        letter-spacing: -0.02em;
       }
-      .comment-author-sub {
-        font-size: 26px;
-        color: #626f86;
-      }
-      .workpad-title {
-        margin-top: 30px;
-        font-size: 44px;
-        font-weight: 700;
-        color: #172b4d;
-      }
-      .workpad-section {
-        margin-top: 28px;
-        font-size: 26px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: #626f86;
+      .workpad-head span {
+        margin-left: auto;
+        font-size: 34px;
+        font-weight: 400;
+        letter-spacing: 0;
+        color: #44546f;
       }
       .workpad-list {
-        margin-top: 12px;
         list-style: none;
+        margin-top: 22px;
       }
       .workpad-list li {
-        font-size: 32px;
-        line-height: 1.45;
-        color: #172b4d;
-        padding-left: 38px;
         position: relative;
-        margin-top: 14px;
-        opacity: 0;
-      }
-      .workpad-list li::before {
-        content: "";
-        position: absolute;
-        left: 8px;
-        top: 18px;
-        width: 11px;
-        height: 11px;
-        border-radius: 50%;
-        background: #1a6e4b;
+        height: 112px;
+        padding-left: 92px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-size: 42px;
+        letter-spacing: -0.01em;
+        color: #172b4d;
+        border-top: 2px solid #dcdfe4;
+        white-space: nowrap;
       }
       .workpad-list code {
         font-family: "JetBrains Mono", monospace;
-        font-size: 28px;
-        background: #f1f2f4;
-        border-radius: 5px;
-        padding: 2px 10px;
+        font-size: 37px;
+        background: #ebecf0;
+        border-radius: 10px;
+        padding: 6px 14px;
+      }
+      .tick {
+        position: absolute;
+        left: 4px;
+        top: 27px;
+        width: 56px;
+        height: 56px;
       }
 
-      /* ---- GitHub scenes. ---- */
-      /* The pan/zoom container intentionally overflows the clipped window
-         body; that is the camera move, not a layout defect. */
-      .gh-win {
-        left: 235px;
-        top: 282px;
-        width: 1450px;
-        height: 774px;
-      }
-      .gh-win .win-body {
-        height: 730px;
-        background: #ffffff;
-      }
-      .gh-fit {
-        position: absolute;
+      /* ---- The open card. It starts as large as the card on the board. ---- */
+      #task {
         left: 0;
         top: 0;
-        width: 1600px;
-        transform: scale(0.90625);
         transform-origin: 0 0;
-      }
-      .gh-pan {
-        position: relative;
-        width: 1600px;
-        transform-origin: 0 0;
-      }
-      .gh-pan img {
-        display: block;
-        width: 1600px;
-      }
-      /* White mask over the capture's second, redundant Codex reply so the
-         answered-thread scene shows one comment and one response. */
-      .gh-mask {
-        position: absolute;
-        background: #ffffff;
-      }
-      /* Callout box around the Codex response. */
-      .gh-highlight {
-        position: absolute;
-        border: 3px solid #1a6e4b;
-        border-radius: 10px;
+        color: #172b4d;
         opacity: 0;
       }
-
-      /* ---- Anywhere scene. ---- */
-      .anywhere-board {
-        left: 80px;
-        top: 300px;
-        width: 1130px;
-        height: 484px;
-      }
-      .anywhere-board .win-body {
-        height: 439px;
-        background: #0079bf;
-      }
-      .anywhere-board-media {
+      #task > * {
         position: absolute;
-        left: 0;
-        top: 0;
-        width: 1920px;
-        height: 822px;
-        transform: scale(0.8125);
-        transform-origin: 0 0;
+        left: 70px;
+        white-space: nowrap;
       }
-      .anywhere-board-media img {
-        position: absolute;
-        inset: 0;
-        width: 1920px;
-        height: 822px;
+      .task-title {
+        top: 55px;
+        font-size: 80px;
+        font-weight: 700;
+        line-height: 102px;
+        letter-spacing: -0.025em;
       }
-      .phone {
-        position: absolute;
-        left: 1300px;
-        top: 300px;
-        width: 548px;
-        height: 900px;
-        border-radius: 56px 56px 0 0;
-        background: #10243a;
-        padding: 18px 18px 0;
-        box-shadow: 0 24px 70px rgba(8, 40, 58, 0.3);
+      .task-title.is-card {
+        font-weight: 400;
+        letter-spacing: -0.01em;
       }
-      .phone-screen {
-        width: 512px;
-        height: 762px;
-        border-radius: 40px 40px 0 0;
-        overflow: hidden;
-        background: #0079bf;
+      .task-label {
+        top: 196px;
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        font-size: 46px;
+        font-weight: 600;
+        line-height: 60px;
+      }
+      .task-label svg {
+        width: 50px;
+        height: 50px;
+      }
+      #task-text {
+        top: 280px;
+        font-size: 54px;
+        line-height: 80px;
+        letter-spacing: -0.012em;
+      }
+      .key {
         position: relative;
       }
-      .phone-screen img {
+      .caret {
         position: absolute;
-        left: 0;
-        top: 0;
-        width: 512px;
+        right: -0.1em;
+        top: 0.06em;
+        width: 0.065em;
+        height: 1.12em;
+        background: #0c66e4;
       }
-      .anywhere-note {
+
+      /* ---- Phone, drawn in code with the look of the mobile capture. ---- */
+      #phone {
         position: absolute;
-        left: 80px;
-        top: 826px;
-        width: 1150px;
-        font-size: 36px;
-        line-height: 1.4;
-        color: #3d5565;
+        left: 964px;
+        top: 70px;
+        width: 860px;
+        height: 1400px;
+        border-radius: 108px;
+        background: var(--ink);
+        padding: 28px;
+        box-shadow: 0 60px 120px rgba(21, 18, 31, 0.4);
+        opacity: 0;
+      }
+      .phone-screen {
+        position: relative;
+        width: 804px;
+        height: 1344px;
+        border-radius: 82px;
+        overflow: hidden;
+        background: var(--trello);
+      }
+      .phone-bar {
+        height: 158px;
+        padding: 56px 56px 0;
+        background: var(--trello-bar);
+        color: #ffffff;
+        font-size: 50px;
+        font-weight: 700;
+        line-height: 70px;
+        letter-spacing: -0.02em;
+      }
+      .phone-list {
+        position: absolute;
+        top: 190px;
+        width: 664px;
+        border-radius: 32px;
+        background: #f1f2f4;
+        box-shadow: 0 3px 3px rgba(9, 30, 66, 0.25);
+        color: #172b4d;
+      }
+      .phone-list-title,
+      .phone-count {
+        position: absolute;
+        top: 24px;
+        font-size: 44px;
+        font-weight: 600;
+        line-height: 60px;
+        white-space: nowrap;
+      }
+      .phone-list-title {
+        left: 44px;
+      }
+      .phone-count {
+        right: 40px;
+        color: #44546f;
+        font-weight: 400;
+      }
+      .phone-card {
+        position: absolute;
+        left: 18px;
+        width: 628px;
+        height: 112px;
+        padding-left: 28px;
+        border-radius: 22px;
+        background: #ffffff;
+        font-size: 43px;
+        line-height: 112px;
+        letter-spacing: -0.015em;
+        white-space: nowrap;
+      }
+      .phone-focus {
+        position: absolute;
+        inset: 0;
+        border: 5px solid #0c66e4;
+        border-radius: 22px;
+      }
+      .phone-add {
+        position: absolute;
+        left: 44px;
+        top: 0;
+        font-size: 42px;
+        line-height: 84px;
+        color: #44546f;
+        white-space: nowrap;
+      }
+      .phone-tap {
+        position: absolute;
+        left: 110px;
+        top: -16px;
+        width: 116px;
+        height: 116px;
+        border-radius: 50%;
+        background: #0c66e4;
+      }
+      #s13 h2 {
+        font-size: 140px;
+        line-height: 1.14;
       }
     </style>
   </head>
@@ -658,1417 +639,1608 @@
       data-width="1920"
       data-height="1080"
     >
-      <!-- Scene durations below are fixed visual-action durations. By default,
-           the calculated reading hold precedes that action. data-action-lead
-           lets ambient motion overlap reading after a short declared lead.
-           Manual card drags add their separate post-action settle hold. -->
+      <!-- Persistent layers, back to front. The script below moves them through the whole film. -->
+      <div id="fields" class="fill" data-layout-ignore></div>
+      <svg id="poster-arcs" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
+      <div id="camera" class="fill">
+        <div id="world"><div id="board"></div></div>
+      </div>
+      <div id="stage" class="fill">
+        <div class="win" id="task">
+          <div class="task-title is-card">Clarify missing Trello token error</div>
+          <div class="task-title is-open">Clarify missing Trello token error</div>
+          <div class="task-label">
+            <svg viewBox="0 0 16 16" fill="none"><path d="M2 4h12M2 8h12M2 12h8" stroke="#172b4d" stroke-width="1.8" stroke-linecap="round" /></svg>
+            Description
+          </div>
+          <div id="task-text"></div>
+        </div>
 
+        <div class="win" id="workpad">
+          <div class="workpad-head">Codex Workpad<span>Trello comment on the card</span></div>
+          <ul class="workpad-list">
+            <li>Repository selected from the Trello card.</li>
+            <li>Created task branch <code>clarify-missing-trello-token-error</code></li>
+            <li>Updated <code>src/config.ts</code> with a clearer status-check error.</li>
+            <li>Passed: <code>npm run typecheck</code> and <code>npm test</code></li>
+          </ul>
+        </div>
+
+        <div class="win" id="review" style="top: 340px">
+          <div class="win-bar">
+            <span>GitHub pull request #1</span><span>Captured from a real run</span>
+          </div>
+          <div class="view" style="height: 604px">
+            <div class="capture" id="review-capture">
+              <img src="assets/captures/github-review-diff.webp" width="1600" alt="" />
+              <div class="cover" style="left: 188px; top: 800px; width: 940px; height: 31px"></div>
+              <div class="cover" style="left: 188px; top: 831px; width: 980px; height: 30px"></div>
+              <div class="cover" style="left: 188px; top: 861px; width: 160px; height: 32px"></div>
+              <div class="marker" style="left: 536px; top: 831px; width: 622px; height: 30px"></div>
+              <div class="marker" style="left: 188px; top: 861px; width: 145px; height: 30px"></div>
+              <div id="review-cover">
+                <div class="cover" style="left: 0; top: 14px; width: 1600px; height: 700px"></div>
+                <div class="thread-end" style="top: 0"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="win" id="fix" style="top: 296px">
+          <div class="win-bar">
+            <span>GitHub pull request #1</span><span>Captured from a real run</span>
+          </div>
+          <div class="view" style="height: 684px">
+            <div class="capture" id="fix-capture">
+              <img src="assets/captures/github-review-diff.webp" width="1600" alt="" />
+              <div class="cover" style="left: 188px; top: 980px; width: 970px; height: 31px"></div>
+              <div class="cover" style="left: 188px; top: 1010px; width: 910px; height: 30px"></div>
+              <div class="cover" style="left: 188px; top: 1040px; width: 470px; height: 32px"></div>
+              <div class="marker" style="left: 188px; top: 981px; width: 206px; height: 30px"></div>
+              <div class="marker" style="left: 653px; top: 1010px; width: 430px; height: 30px"></div>
+              <div class="cover" style="left: 0; top: 1096px; width: 1600px; height: 200px"></div>
+              <div class="thread-end" style="top: 1082px"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="win" id="merged" style="top: 296px">
+          <div class="win-bar">
+            <span>GitHub pull request #1</span><span>Captured from a real run</span>
+          </div>
+          <div class="view" style="height: 684px">
+            <div class="capture" id="merged-capture">
+              <img src="assets/captures/github-pr-merged.webp" width="1600" alt="" />
+              <div class="cover" style="left: 34px; top: 121px; width: 137px; height: 50px"></div>
+              <div id="merged-badge"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="phone">
+          <div class="phone-screen">
+            <div class="phone-bar">Trello</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scenes hold only the words. data-actor picks the field color, and data-duration is the
+           designed length; a scene grows when its words need more reading time. data-extra-words
+           counts the words to read outside the scene: on cards, in windows, and in the marked
+           parts of captures. -->
       <section
         id="s01"
         class="clip"
         data-start="0"
-        data-duration="3.5"
+        data-duration="3.8"
         data-reading-pace="normal"
-        data-action-lead="0"
+        data-actor="you"
         data-track-index="1"
       >
-        <header class="center-stack" data-reading-copy>
-          <div class="brand-pill" data-intro-block>Symphony for Trello</div>
-          <h1 id="intro-title" class="intro-title" data-intro-block>
-            From Trello card to merged pull request
-          </h1>
-          <p class="intro-sub" data-intro-block>
-            A real run: you plan work in Trello, Codex implements it, and Symphony keeps the
-            handoff moving.
-          </p>
-        </header>
+        <div class="brand" data-brand>Symphony for Trello</div>
+        <h1 id="intro-title" class="poster-title" data-reading-copy>
+          Trello card in.<br />Merged pull<br />request out.
+        </h1>
       </section>
 
       <section
         id="s02"
         class="clip"
         data-start="s01"
-        data-duration="5"
+        data-duration="8.3"
+        data-extra-words="24"
         data-reading-pace="normal"
-        data-action-lead="1"
+        data-actor="you"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-you">You</span>
-          <h2>Plan work where your team already plans work.</h2>
-          <p>A task starts as an ordinary card on a real Trello board.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">You</span>
+          <h2>Write the task on a card.</h2>
         </header>
-        <div class="win board-win">
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">Trello — Symphony for Trello — Demo</span>
-          </div>
-          <div class="win-body">
-            <div class="board-fit">
-              <div class="board-zoom" data-board="s02">
-                <img class="board-img" src="assets/captures/trello-board-inbox.webp" alt="" />
-                <div class="overlay"></div>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section
         id="s03"
         class="clip"
         data-start="s02"
-        data-duration="4.5"
-        data-reading-pace="reflective"
-        data-action-lead="1"
+        data-duration="3.4"
+        data-reading-pace="normal"
+        data-actor="you"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-you">You</span>
-          <h2>Describe the task like you would for a teammate.</h2>
-          <p>The card title and description define the task.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">You</span>
+          <h2>Drag it to Ready for Codex.</h2>
         </header>
-        <div class="win task-win">
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">Trello card</span>
-          </div>
-          <div class="win-body">
-            <img id="s03-card" src="assets/captures/trello-card-task.webp" alt="" />
-          </div>
-        </div>
       </section>
 
       <section
         id="s04"
-        class="clip move-scene"
+        class="clip"
         data-start="s03"
-        data-duration="4.8"
+        data-duration="3.6"
         data-reading-pace="normal"
-        data-post-action-hold="manual-drag"
+        data-actor="symphony"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-you">You</span>
-          <h2>Move the card to Ready for Codex.</h2>
-          <p>One drag tells Symphony this task is ready to start.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">Symphony</span>
+          <h2>Symphony picks it up.</h2>
         </header>
-        <div class="win board-win">
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">Trello — Symphony for Trello — Demo</span>
-          </div>
-          <div class="win-body">
-            <div class="board-fit">
-              <div class="board-zoom" data-board="s04">
-                <img class="board-img" src="assets/captures/trello-board-inbox.webp" alt="" />
-                <div class="overlay"></div>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section
         id="s05"
-        class="clip move-scene"
+        class="clip"
         data-start="s04"
-        data-duration="4.6"
+        data-duration="7.6"
+        data-extra-words="16"
         data-reading-pace="normal"
+        data-actor="codex"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-symphony">Symphony</span>
-          <h2>Symphony picks it up automatically.</h2>
-          <p>No human dragged this one: the worker claims the card and starts Codex.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">Codex</span>
+          <h2>Codex writes the code.</h2>
+          <p>You see the progress on the card.</p>
         </header>
-        <div class="win board-win">
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">Trello — Symphony for Trello — Demo</span>
-          </div>
-          <div class="win-body">
-            <div class="board-fit">
-              <div class="board-zoom" data-board="s05">
-                <img class="board-img" src="assets/captures/trello-board-in-progress.webp" alt="" />
-                <div class="overlay"></div>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section
         id="s06"
         class="clip"
         data-start="s05"
-        data-duration="7.5"
+        data-duration="3.2"
         data-reading-pace="normal"
-        data-action-lead="1"
+        data-actor="codex"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-codex">Codex</span>
-          <h2>Progress stays visible on the Trello card.</h2>
-          <p>Codex keeps one workpad comment current while it implements the task.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">Codex</span>
+          <h2>Your pull request is ready.</h2>
         </header>
-        <article class="comment-panel">
-          <div class="comment-author">
-            <div class="comment-avatar">S</div>
-            <div>
-              <div class="comment-author-name">Symphony for Trello</div>
-              <div class="comment-author-sub">Trello comment on the card</div>
-            </div>
-          </div>
-          <div class="workpad-title">Codex Workpad</div>
-          <div class="workpad-section">Progress</div>
-          <ul class="workpad-list" data-stagger>
-            <li>Repository selected from the Trello card.</li>
-            <li>Created task branch <code>clarify-missing-trello-token-error</code>.</li>
-            <li>Updated <code>src/config.ts</code> with a clearer status-check error.</li>
-          </ul>
-          <div class="workpad-section">Validation</div>
-          <ul class="workpad-list" data-stagger data-stagger-offset="3">
-            <li>Passed: <code>npm run typecheck</code> and <code>npm test</code>.</li>
-          </ul>
-        </article>
       </section>
 
       <section
         id="s07"
-        class="clip move-scene"
+        class="clip"
         data-start="s06"
-        data-duration="4.6"
+        data-duration="6.8"
+        data-extra-words="13"
         data-reading-pace="normal"
+        data-actor="you"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-symphony">Symphony</span>
-          <h2>The PR is ready for review.</h2>
-          <p>Symphony moves the card to Human Review and links the pull request.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">You</span>
+          <h2>Review it on GitHub.</h2>
+          <p>Comment like you would for a teammate.</p>
         </header>
-        <div class="win board-win">
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">Trello — Symphony for Trello — Demo</span>
-          </div>
-          <div class="win-body">
-            <div class="board-fit">
-              <div class="board-zoom" data-board="s07">
-                <img
-                  class="board-img"
-                  src="assets/captures/trello-board-human-review-staged.webp"
-                  alt=""
-                />
-                <div class="overlay"></div>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section
         id="s08"
         class="clip"
         data-start="s07"
-        data-duration="8"
-        data-reading-pace="reflective"
-        data-action-lead="1"
+        data-duration="4.6"
+        data-reading-pace="normal"
+        data-actor="you"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-you">You</span>
-          <h2>Review the PR just like you normally would.</h2>
-          <p>Read the diff on GitHub and leave a comment for Codex.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">You</span>
+          <h2>Hand your feedback to Codex.</h2>
+          <p>Drag the card back to Ready for Codex.</p>
         </header>
-        <div class="win gh-win">
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">GitHub — fix: clarify missing Trello token error #1</span>
-          </div>
-          <div class="win-body">
-            <div class="gh-fit">
-              <div class="gh-pan" data-gh="s08">
-                <img src="assets/captures/github-review-diff.webp" alt="" />
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section
         id="s09"
-        class="clip move-scene"
+        class="clip"
         data-start="s08"
-        data-duration="4.4"
+        data-duration="8.6"
+        data-extra-words="10"
         data-reading-pace="normal"
-        data-post-action-hold="manual-drag"
+        data-actor="codex"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-you">You</span>
-          <h2>Move the card back and Codex continues.</h2>
-          <p>Your review comment becomes the next Codex task on the same card.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">Codex</span>
+          <h2>Codex fixes it and replies.</h2>
         </header>
-        <div class="win board-win">
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">Trello — Symphony for Trello — Demo</span>
-          </div>
-          <div class="win-body">
-            <div class="board-fit">
-              <div class="board-zoom" data-board="s09">
-                <img
-                  class="board-img"
-                  src="assets/captures/trello-board-human-review-staged.webp"
-                  alt=""
-                />
-                <div class="overlay"></div>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section
         id="s10"
         class="clip"
         data-start="s09"
-        data-duration="6"
-        data-reading-pace="normal"
-        data-action-lead="1"
+        data-duration="3.4"
+        data-reading-pace="reflective"
+        data-actor="you"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-codex">Codex</span>
-          <h2>Codex addresses the review comment in code.</h2>
-          <p>The workpad on the Trello card records the rework.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">You</span>
+          <h2>Happy? Drag it to Merging.</h2>
         </header>
-        <article class="comment-panel">
-          <div class="comment-author">
-            <div class="comment-avatar">S</div>
-            <div>
-              <div class="comment-author-name">Symphony for Trello</div>
-              <div class="comment-author-sub">Trello comment on the card</div>
-            </div>
-          </div>
-          <div class="workpad-title">Codex Workpad</div>
-          <div class="workpad-section">Rework</div>
-          <ul class="workpad-list" data-stagger>
-            <li>Review feedback: report whichever credential is actually missing.</li>
-            <li>Updated <code>src/config.ts</code> for missing API key, token, or both.</li>
-            <li>Added tests for every missing-credential case.</li>
-          </ul>
-          <div class="workpad-section">Validation</div>
-          <ul class="workpad-list" data-stagger data-stagger-offset="3">
-            <li>Passed: <code>npm run typecheck</code> and <code>npm test</code>.</li>
-          </ul>
-        </article>
       </section>
 
       <section
         id="s11"
         class="clip"
         data-start="s10"
-        data-duration="7"
-        data-reading-pace="reflective"
-        data-action-lead="1"
+        data-duration="3.8"
+        data-reading-pace="normal"
+        data-actor="codex"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-codex">Codex</span>
-          <h2>Back in review: comment answered on the PR.</h2>
-          <p>Codex updated the code and replied on the same GitHub review thread.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">Codex</span>
+          <h2>Codex merges it.</h2>
         </header>
-        <div class="win gh-win">
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">GitHub — fix: clarify missing Trello token error #1</span>
-          </div>
-          <div class="win-body">
-            <div class="gh-fit">
-              <div class="gh-pan" data-gh="s11">
-                <img src="assets/captures/github-review-diff.webp" alt="" />
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section
         id="s12"
-        class="clip move-scene"
+        class="clip"
         data-start="s11"
-        data-duration="4.4"
-        data-reading-pace="reflective"
-        data-post-action-hold="manual-drag"
+        data-duration="3.2"
+        data-reading-pace="normal"
+        data-actor="codex"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-you">You</span>
-          <h2>Happy with the PR? Move the card to Merging.</h2>
-          <p>Dropping the card here tells Symphony to merge the pull request.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">Codex</span>
+          <h2>Card in Done. Code on main.</h2>
         </header>
-        <div class="win board-win">
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">Trello — Symphony for Trello — Demo</span>
-          </div>
-          <div class="win-body">
-            <div class="board-fit">
-              <div class="board-zoom" data-board="s12">
-                <img class="board-img" src="assets/captures/trello-board-merging.webp" alt="" />
-                <div class="overlay"></div>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section
         id="s13"
         class="clip"
         data-start="s12"
-        data-duration="4.5"
+        data-duration="7.2"
+        data-extra-words="15"
         data-reading-pace="normal"
-        data-action-lead="1"
+        data-actor="you"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-symphony">Symphony</span>
-          <h2>Symphony merges the pull request.</h2>
-          <p>No IDE, no terminal: the merge happens from the board.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">You</span>
+          <h2>Add tasks<br />from your<br />phone.</h2>
         </header>
-        <div class="win gh-win">
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">GitHub — fix: clarify missing Trello token error #1</span>
-          </div>
-          <div class="win-body">
-            <div class="gh-fit">
-              <div class="gh-pan" data-gh="s13">
-                <img src="assets/captures/github-pr-merged.webp" alt="" />
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section
         id="s14"
-        class="clip move-scene"
+        class="clip"
         data-start="s13"
-        data-duration="4.6"
+        data-duration="2.8"
         data-reading-pace="normal"
+        data-actor="you"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-symphony">Symphony</span>
-          <h2>The card lands in Done.</h2>
-          <p>The board shows the task as merged and finished.</p>
+        <header class="cap" data-reading-copy>
+          <span class="who">You</span>
+          <h2>Drag them to Ready for Codex.</h2>
+          <p>On your phone or your computer.</p>
         </header>
-        <div class="win board-win">
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">Trello — Symphony for Trello — Demo</span>
-          </div>
-          <div class="win-body">
-            <div class="board-fit">
-              <div class="board-zoom" data-board="s14">
-                <img class="board-img" src="assets/captures/trello-board-done.webp" alt="" />
-                <div class="overlay"></div>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section
         id="s15"
         class="clip"
         data-start="s14"
-        data-duration="6.5"
+        data-duration="7.2"
         data-reading-pace="normal"
-        data-action-lead="1"
+        data-actor="symphony"
         data-track-index="1"
       >
-        <header class="cap" data-enter data-reading-copy>
-          <span class="who who-you">Anywhere</span>
-          <h2>Start from your phone. Review from your laptop.</h2>
+        <header class="cap" data-reading-copy>
+          <span class="who">Symphony</span>
+          <h2>It works through your list.</h2>
         </header>
-        <div class="win anywhere-board" data-enter data-enter-with-action data-enter-sync>
-          <div class="win-bar">
-            <i></i><i></i><i></i>
-            <span class="win-title">Trello — Symphony for Trello — Demo</span>
-          </div>
-          <div class="win-body">
-            <div id="s15-board-media" class="anywhere-board-media">
-              <img src="assets/captures/trello-board-done.webp" alt="" />
-              <div class="overlay" id="s15-board-overlay"></div>
-            </div>
-          </div>
-        </div>
-        <p
-          class="anywhere-note"
-          data-enter
-          data-reading-copy
-          data-enter-with-action
-          data-enter-sync
-        >
-          It is the same Trello board everywhere, so planning a Codex task from a phone is just
-          adding a card.
-        </p>
-        <div id="s15-phone" class="phone">
-          <div class="phone-screen">
-            <img src="assets/captures/trello-mobile-card.jpg" alt="" />
-          </div>
-        </div>
       </section>
 
       <section
         id="s16"
         class="clip"
         data-start="s15"
-        data-duration="6"
-        data-reading-pace="reflective"
-        data-action-lead="1"
+        data-duration="6.8"
+        data-reading-pace="normal"
+        data-actor="close"
         data-track-index="1"
       >
-        <h2 id="hero-head" class="hero-head" data-enter data-reading-copy>
-          You plan work in Trello. Codex implements it.<br />
-          Symphony keeps everything moving.
+        <div class="brand" data-brand>Symphony for Trello</div>
+        <h2 id="hero-head" class="poster-title" data-reading-copy>
+          You plan.<br />Codex builds.<br />You approve.
         </h2>
-        <p class="hero-sub" data-enter data-reading-copy>
-          From phone to laptop, from card to merged PR.
-          <strong>No IDE required. No CLI babysitting.</strong>
+        <p class="facts" id="facts" data-reading-copy>
+          Free and open source. Works with Trello’s Free plan.<br />Install it with one command. See Quick Start in the README.
         </p>
-        <div class="hero-media" id="hero-media">
-          <div class="hero-tile" data-enter>
-            <div class="win">
-              <div class="win-bar">
-                <i></i><i></i><i></i>
-                <span class="win-title">Trello — Symphony for Trello — Demo</span>
-              </div>
-              <div class="win-body">
-                <div class="hero-board">
-                  <img src="assets/captures/trello-board-done.webp" alt="" />
-                  <div class="overlay" id="hero-board-overlay"></div>
-                </div>
-              </div>
-            </div>
-            <div class="hero-tile-label">Trello: Done</div>
-          </div>
-          <div class="hero-tile" data-enter>
-            <div class="win">
-              <div class="win-bar">
-                <i></i><i></i><i></i>
-                <span class="win-title">GitHub — pull request</span>
-              </div>
-              <div class="win-body">
-                <img src="assets/captures/github-pr-merged.webp" alt="" />
-              </div>
-            </div>
-            <div class="hero-tile-label">Pull request: Merged</div>
-          </div>
-        </div>
       </section>
     </div>
 
     <script>
-      // Deterministic Web Animations API build. Every animation is created
-      // synchronously with a finite duration and an absolute delay, then
-      // paused, so the HyperFrames `waapi` adapter can seek any frame from
-      // its time value alone.
+      // Every animation is one Web Animations API animation that spans the whole film and is
+      // paused, so the HyperFrames `waapi` adapter can seek any frame from its time alone.
       "use strict";
 
-      const EASE = "cubic-bezier(0.2, 0, 0, 1)";
-
-      // ---- Board capture geometry (raw pixels of the 1920x822 captures). ----
-      const LANE_PITCH = 341;
-      const LANE_LEFT = 15;
-      const LANE_W = 322;
-      const LANE_TOP = 8;
-      const LANE_HEAD_H = 43;
-      const CARD_W = 306;
-      const CARD_GAP = 8;
-      const CARD_H = { one: 44, two: 68, badged: 78 };
-      const LANES = {
-        inbox: 0,
-        ready: 1,
-        inProgress: 2,
-        humanReview: 3,
-        merging: 4,
-        done: 5,
-      };
-      const LANE_TITLES = {
-        inbox: "Inbox",
-        ready: "Ready for Codex",
-        inProgress: "In Progress",
-        humanReview: "Human Review",
-        merging: "Merging",
-        done: "Done",
-      };
-      // The Done list is cut off at the capture's right edge; the two
-      // background card titles below complete the truncated captured text
-      // ("Retry Trello polling on", "Add status page for ru") so the
-      // code-rendered list can show them in full.
-      const DONE_BACKGROUND_CARDS = [
-        { height: "one", text: "Retry Trello polling on errors" },
-        { height: "one", text: "Add status page for runs" },
-      ];
-      const OUR_CARD = { height: "badged", text: "Clarify missing Trello token error" };
-
-      const laneLeft = (lane) => LANE_LEFT + LANES[lane] * LANE_PITCH;
-      // Capture-pixel y of a card slot that sits below the given cards.
-      const slotTop = (cardsBefore) =>
-        LANE_TOP +
-        LANE_HEAD_H +
-        CARD_GAP +
-        cardsBefore.reduce((sum, card) => sum + CARD_H[card.height] + CARD_GAP, 0);
-
-      // The window body width expressed in capture pixels at the fit scale.
-      const BOARD_VIEW_W = 1922;
-      const GH_VIEW_W = 1600;
-
+      // ---- Reading time. scripts/readme-demo-timing.ts reads these two constants and applies
+      // the same rule before a render: a scene is never shorter than its words need. ----
       const NORMAL_READING_WORDS_PER_MINUTE = 240;
       const REFLECTIVE_READING_WORDS_PER_MINUTE = 160;
-      const MANUAL_DRAG_SETTLE_SECONDS = 1;
-      const READING_WORDS_PER_MINUTE = Object.freeze({
-        normal: NORMAL_READING_WORDS_PER_MINUTE,
-        reflective: REFLECTIVE_READING_WORDS_PER_MINUTE,
-      });
-      const MOVE_SCENE_LIFT_PX = 380;
-      const CAPTION_LIFT_DURATION = 0.7;
-      // The lifting caption crosses the board's place. By this time it is above
-      // the board, so the two are never drawn over each other.
-      const BOARD_REVEAL_DELAY = 0.3;
-      const BOARD_REVEAL_DURATION = 0.5;
-      const INTRO_ZOOM_DELAY = 0.9;
-      const INTRO_ZOOM_SCALE = 1.08;
-
-      const readingHoldSeconds = (scene) => {
-        const readingPace = scene.dataset.readingPace;
-        const wordsPerMinute = READING_WORDS_PER_MINUTE[readingPace];
-        if (wordsPerMinute === undefined) {
-          throw new Error(`${scene.id} must use the normal or reflective reading pace`);
-        }
-        const readingCopy = [...scene.querySelectorAll("[data-reading-copy]")];
-        if (readingCopy.length === 0) {
-          throw new Error(`${scene.id} must declare the text used to calculate its reading hold`);
-        }
-        const words = readingCopy.flatMap(
-          (copy) => copy.textContent.trim().match(/\b[\w’'-]+\b/g) ?? [],
-        );
-        return Math.ceil((words.length * 60 * 10) / wordsPerMinute) / 10;
-      };
-
-      const actionLeadSeconds = (scene) => {
-        if (scene.dataset.actionLead === undefined) {
-          return readingHoldSeconds(scene);
-        }
-        const actionLead = Number(scene.dataset.actionLead);
-        if (!Number.isFinite(actionLead) || actionLead < 0) {
-          throw new Error(`${scene.id} must declare a non-negative data-action-lead`);
-        }
-        return actionLead;
-      };
-
-      const postActionHoldSeconds = (scene) => {
-        const hold = scene.dataset.postActionHold;
-        if (hold === undefined) {
-          return 0;
-        }
-        if (hold !== "manual-drag") {
-          throw new Error(`${scene.id} declares an unknown post-action hold`);
-        }
-        return MANUAL_DRAG_SETTLE_SECONDS;
-      };
 
       const root = document.getElementById("root");
+      const sections = [...root.querySelectorAll(":scope > section")];
       if (!root.hasAttribute("data-timing-resolved")) {
+        const wordsPerMinute = {
+          normal: NORMAL_READING_WORDS_PER_MINUTE,
+          reflective: REFLECTIVE_READING_WORDS_PER_MINUTE,
+        };
         let nextStart = 0;
-        for (const scene of root.querySelectorAll(":scope > section")) {
-          const visualDuration = Number(scene.dataset.duration);
-          if (!Number.isFinite(visualDuration) || visualDuration <= 0) {
-            throw new Error(`${scene.id} must declare a positive duration`);
-          }
-          const readingHold = readingHoldSeconds(scene);
-          const actionLead = actionLeadSeconds(scene);
-          const postActionHold = postActionHoldSeconds(scene);
-          const duration =
-            Math.round(
-              Math.max(readingHold, actionLead + visualDuration + postActionHold) * 10,
-            ) / 10;
-          scene.dataset.visualDuration = visualDuration.toFixed(1).replace(/\.0$/, "");
-          scene.dataset.start = nextStart.toFixed(1).replace(/\.0$/, "");
-          scene.dataset.duration = duration.toFixed(1).replace(/\.0$/, "");
+        for (const section of sections) {
+          const captionWords = [...section.querySelectorAll("[data-reading-copy]")].flatMap(
+            (copy) => copy.textContent.match(/\b[\w’'-]+\b/g) ?? [],
+          );
+          const pace = wordsPerMinute[section.dataset.readingPace];
+          const words = captionWords.length + Number(section.dataset.extraWords ?? 0);
+          const hold = Math.ceil((words * 60 * 10) / pace) / 10;
+          const duration = Math.max(hold, Number(section.dataset.duration));
+          section.dataset.start = nextStart.toFixed(1);
+          section.dataset.duration = duration.toFixed(1);
           nextStart = Math.round((nextStart + duration) * 10) / 10;
         }
-        root.dataset.duration = nextStart.toFixed(1).replace(/\.0$/, "");
+        root.dataset.duration = nextStart.toFixed(1);
+      }
+      const FILM = Number(root.dataset.duration);
+      const scenes = Object.fromEntries(
+        sections.map((section) => {
+          const start = Number(section.dataset.start);
+          return [
+            section.id,
+            { section, start, end: start + Number(section.dataset.duration) },
+          ];
+        }),
+      );
+      const startOf = (id) => scenes[id].start;
+      const endOf = (id) => scenes[id].end;
+
+      // ---- Animation helpers. ----
+      const OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
+      const IN = "cubic-bezier(0.6, 0, 0.9, 0.4)";
+      const IN_OUT = "cubic-bezier(0.7, 0, 0.2, 1)";
+      const HOLD = "steps(1, end)";
+      // A damped spring as a linear() easing: one soft overshoot, then rest.
+      const SPRING = (() => {
+        const damping = 0.62;
+        const frequency = 11;
+        const damped = frequency * Math.sqrt(1 - damping ** 2);
+        const points = Array.from({ length: 41 }, (_, i) => {
+          const t = i / 40;
+          const decay = Math.exp(-damping * frequency * t);
+          const wave =
+            Math.cos(damped * t) + ((damping * frequency) / damped) * Math.sin(damped * t);
+          return i === 40 ? 1 : 1 - decay * wave;
+        });
+        return `linear(${points.map((point) => point.toFixed(4)).join(", ")})`;
+      })();
+
+      // Animates an element with keys at absolute film times. `ease` shapes the way from that key
+      // to the next one. The first and last key hold to both ends of the film.
+      const track = (element, keys, toStyle = (style) => style) => {
+        const sorted = [...keys].sort((a, b) => a.t - b.t);
+        const frames = sorted.map(({ t, ease, ...value }) => ({
+          ...toStyle(value),
+          offset: Math.min(Math.max(t / FILM, 0), 1),
+          easing: ease ?? "linear",
+        }));
+        frames.unshift({ ...frames[0], offset: 0, easing: "linear" });
+        frames.push({ ...frames.at(-1), offset: 1, easing: "linear" });
+        element
+          .animate(frames, { duration: FILM * 1000, fill: "both", easing: "linear" })
+          .pause();
+      };
+
+      // Shows an element only between two film times.
+      const showBetween = (element, from, to) =>
+        track(element, [
+          { t: 0, opacity: from <= 0 ? 1 : 0, ease: HOLD },
+          { t: from, opacity: 1, ease: HOLD },
+          { t: to, opacity: to >= FILM ? 1 : 0, ease: HOLD },
+        ]);
+
+      const add = (parent, className, style = {}, html = "") => {
+        const element = document.createElement("div");
+        element.className = className;
+        element.innerHTML = html;
+        Object.assign(element.style, style);
+        parent.appendChild(element);
+        return element;
+      };
+      const px = (value) => `${value}px`;
+
+      // What happens when, for soundtrack/soundtrack.py. The README says how to export it.
+      const soundCues = { typing: [], windows: [], highlights: [], writtenLines: [] };
+
+      // Types `lines` into an element, key by key, with a caret. The short pauses after a word give it
+      // the rhythm of a person. Returns the time of the last key.
+      const typeInto = (element, lines, from, secondsPerKey, caretUntil) => {
+        const keys = [];
+        const addKey = (line, text) => {
+          const key = document.createElement("span");
+          key.className = "key";
+          key.textContent = text;
+          line.appendChild(key);
+          keys.push(key);
+        };
+        for (const text of lines) {
+          const line = add(element, "typed-line");
+          // Neighboring letters of a word touch, like in any text.
+          line.setAttribute("data-layout-allow-overlap", "");
+          for (const character of text) {
+            addKey(line, character);
+          }
+        }
+        const weights = keys.map((key, i) => (key.textContent === " " ? 1.7 : 0.75 + ((i * 7) % 5) * 0.1));
+        const average = weights.reduce((sum, weight) => sum + weight, 0) / weights.length;
+        let t = from;
+        const times = weights.map((weight) => {
+          const at = t;
+          t += (weight / average) * secondsPerKey;
+          return at;
+        });
+        soundCues.typing.push({ text: lines.join(""), keys: times });
+        keys.forEach((key, i) => {
+          showBetween(key, times[i], FILM);
+          const caret = document.createElement("i");
+          caret.className = "caret";
+          key.appendChild(caret);
+          showBetween(caret, times[i], times[i + 1] ?? caretUntil);
+        });
+        return times.at(-1);
+      };
+
+      // ---- Board geometry in pixels of the 1920px wide board captures. ----
+      const BOARD_UNIT = 2.4;
+      const BAR_HEIGHT = 64;
+      const LANE_PITCH = 341;
+      const LANE_LEFT = 15;
+      const LANE_TOP = BAR_HEIGHT + 14;
+      const LANE_HEAD = 50;
+      const LANE_FOOT = 9;
+      const CARD_WIDTH = 306;
+      const CARD_GAP = 8;
+      const LANES = ["Inbox", "Ready for Codex", "In Progress", "Human Review", "Merging", "Done"];
+      const [INBOX, READY, PROGRESS, REVIEW, MERGING, DONE] = LANES.keys();
+      const BOARD_WIDTH = LANES.length * LANE_PITCH + 11;
+      const BOARD_HEIGHT = 300;
+
+      // The capture cuts the two titles in Done off at its right edge; they are completed here.
+      // The queued cards are illustrative and appear only in the scene about a longer list.
+      const CARDS = {
+        task: { title: "Clarify missing Trello token error", height: 78, comments: 8 },
+        polling: { title: "Retry Trello polling on errors", height: 44 },
+        status: { title: "Add status page for runs", height: 44 },
+        boards: { title: "Support multiple boards", height: 44 },
+        retries: { title: "Show retries on status page", height: 44 },
+        docs: { title: "Document token setup", height: 44 },
+        lists: { title: "Warn about renamed lists", height: 44 },
+      };
+      const QUEUE = ["boards", "retries", "docs", "lists"];
+
+      const laneX = (lane) => LANE_LEFT + lane * LANE_PITCH;
+      const cardX = (lane) => laneX(lane) + CARD_GAP;
+      const cardY = (cardsAbove) =>
+        LANE_TOP +
+        LANE_HEAD +
+        cardsAbove.reduce((sum, name) => sum + CARDS[name].height + CARD_GAP, 0);
+      const laneHeight = (cards) => cardY(cards) - LANE_TOP - (cards.length ? CARD_GAP : 0) + LANE_FOOT;
+
+      // ---- The score: every card move of the film. `drag` shows a cursor, `auto` shows
+      // the outline and name of whoever moves it. `at` is the pick-up time and `drop` the landing time. ----
+      const moves = [
+        { card: "task", to: READY, mode: "drag", at: endOf("s03") - 1.5, drop: endOf("s03") - 0.2 },
+        { card: "task", to: PROGRESS, mode: "auto", at: endOf("s04") - 1.5, drop: endOf("s04") - 0.2 },
+        { card: "task", to: REVIEW, mode: "auto", at: endOf("s06") - 1.6, drop: endOf("s06") - 0.3 },
+        { card: "task", to: READY, mode: "drag", at: endOf("s08") - 1.6, drop: endOf("s08") - 0.2 },
+        // Hidden behind the window of s09: Codex has worked and the card is back in review.
+        { card: "task", to: REVIEW, mode: "hidden", at: startOf("s09") + 3, drop: startOf("s09") + 3.5 },
+        { card: "task", to: MERGING, mode: "drag", at: endOf("s10") - 1.4, drop: endOf("s10") - 0.2 },
+        { card: "task", to: DONE, mode: "auto", at: startOf("s12") + 0.7, drop: startOf("s12") + 1.9 },
+      ];
+      // The tasks from the phone go over together. In Trello, a click on the first card and a
+      // Shift-click on the last one select all of them, and dragging one then moves the selection.
+      const HANDOVER = {
+        cards: QUEUE,
+        to: READY,
+        mode: "drag",
+        at: endOf("s14") - 1.3,
+        drop: endOf("s14") - 0.3,
+      };
+      const SELECT_FIRST = HANDOVER.at - 0.6;
+      const SELECT_ALL = HANDOVER.at - 0.2;
+      moves.push(HANDOVER);
+      // One card at a time, which is Symphony's default.
+      const QUEUE_START = startOf("s15") + 0.95;
+      const QUEUE_BEAT = 0.72;
+      QUEUE.forEach((card, i) => {
+        const claim = QUEUE_START + i * 2 * QUEUE_BEAT;
+        moves.push(
+          { card, to: PROGRESS, mode: "auto", at: claim, drop: claim + QUEUE_BEAT },
+          {
+            card,
+            to: REVIEW,
+            mode: "auto",
+            at: claim + QUEUE_BEAT * 1.05,
+            drop: claim + QUEUE_BEAT * 2,
+          },
+        );
+      });
+      moves.sort((a, b) => a.at - b.at);
+      for (const move of moves) {
+        move.cards ??= [move.card];
+        move.height =
+          move.cards.reduce((sum, name) => sum + CARDS[name].height + CARD_GAP, 0) - CARD_GAP;
       }
 
-      const sceneStart = (sceneId) => Number(document.getElementById(sceneId).dataset.start);
-      const sceneDuration = (sceneId) =>
-        Number(document.getElementById(sceneId).dataset.duration);
-      const sceneActionLead = (sceneId) =>
-        actionLeadSeconds(document.getElementById(sceneId));
-      const sceneActionStart = (sceneId) => sceneStart(sceneId) + sceneActionLead(sceneId);
-      const sceneActionDuration = (sceneId) =>
-        Number(document.getElementById(sceneId).dataset.visualDuration);
+      // Windows cover the board in these stretches, so it sinks out of the frame.
+      const away = [
+        [0, endOf("s01") - 0.4],
+        [startOf("s05") + 0.5, endOf("s05") - 0.55],
+        [startOf("s07") + 0.1, endOf("s07") - 0.55],
+        [startOf("s09") + 0.4, endOf("s09") - 0.55],
+        [startOf("s11") + 0.5, endOf("s11") - 0.55],
+        [startOf("s13"), startOf("s14") - 0.1],
+        [endOf("s15") - 0.1, FILM],
+      ];
 
-      const animate = (el, keyframes, startSec, durationSec, options = {}) => {
-        const animation = el.animate(keyframes, {
-          duration: durationSec * 1000,
-          delay: startSec * 1000,
-          easing: options.easing ?? EASE,
-          fill: options.fill ?? "both",
-          iterations: options.iterations ?? 1,
+      // ---- Camera. A pose puts board point (x, y) at screen point (sx, sy), `zoom` screen pixels
+      // per board pixel, turned by the three angles. ----
+      const taskCenter = (lane, above = []) => ({
+        x: cardX(lane) + CARD_WIDTH / 2,
+        y: cardY(above) + 39,
+      });
+      const POSTER_POSE = { sx: 1430, sy: 500, zoom: 2.4, rx: 0, ry: 0, rz: -7 };
+      const lanesPose = (firstLane, lanes, extra = {}) => ({
+        firstLane,
+        x: laneX(firstLane) + (lanes * LANE_PITCH) / 2,
+        y: LANE_TOP - 6,
+        sx: 960,
+        sy: 460,
+        zoom: 1920 / (lanes * LANE_PITCH + 60),
+        rx: 12,
+        ry: 0,
+        rz: 0,
+        ...extra,
+      });
+      const drift = (pose, change) => ({
+        ...pose,
+        ...Object.fromEntries(Object.entries(change).map(([key, by]) => [key, pose[key] + by])),
+      });
+      const cameraKeys = [];
+      const nameKeys = [{ t: 0, lane: 0, ease: HOLD }];
+      // Glides into `pose` during the first `settle` seconds, then drifts until the scene ends.
+      const shoot = (from, to, { firstLane, ...pose }, change, settle = 1.1) => {
+        // While the board is out of the frame the camera jumps, just before the board returns.
+        const returning = away.find(([begin, end]) => begin > 0 && Math.abs(from - end) < 0.2);
+        const isHidden = returning !== undefined;
+        const begin = returning?.[1] ?? from;
+        if (firstLane !== undefined) {
+          nameKeys.push(
+            { t: begin, lane: nameKeys.at(-1).lane, ease: isHidden ? HOLD : IN_OUT },
+            { t: begin + (isHidden ? 0.001 : settle), lane: firstLane, ease: HOLD },
+          );
+        }
+        cameraKeys.push(
+          { ...cameraKeys.at(-1), t: begin, ease: isHidden ? HOLD : IN_OUT },
+          ...(isHidden ? [{ t: begin + 0.001, ...drift(pose, { rx: 14 }), ease: OUT }] : []),
+          { t: begin + settle, ...pose, ease: "linear" },
+          { t: to, ...drift(pose, change), ease: "linear" },
+        );
+      };
+
+      const posterStart = { ...taskCenter(INBOX), ...POSTER_POSE };
+      cameraKeys.push(
+        { t: 0, ...posterStart, ease: "linear" },
+        { t: endOf("s01") - 0.5, ...drift(posterStart, { rz: 4, zoom: 0.12 }) },
+      );
+      shoot(endOf("s01") - 0.5, endOf("s02") - 0.35, lanesPose(INBOX, 1.85, { ry: 4, rz: -1 }), {
+        ry: -3,
+        zoom: 0.05,
+      });
+      shoot(endOf("s02") - 0.35, endOf("s03"), lanesPose(INBOX, 2.05, { ry: -4, rz: 0.4 }), {
+        ry: 5,
+        zoom: 0.08,
+      });
+      shoot(startOf("s04"), endOf("s04"), lanesPose(READY, 2.05, { ry: 5, rz: -0.8 }), {
+        ry: -6,
+        zoom: 0.1,
+      });
+      shoot(endOf("s05") - 0.55, endOf("s06"), lanesPose(PROGRESS, 2.05, { ry: -4, rz: 0.4 }), {
+        ry: 6,
+        zoom: 0.08,
+      });
+      shoot(endOf("s07") - 0.5, endOf("s08"), lanesPose(READY, 3.05, { ry: 4, rz: -0.6 }), {
+        ry: -5,
+        zoom: 0.06,
+      });
+      shoot(endOf("s09") - 0.5, endOf("s10"), lanesPose(REVIEW, 2.05, { ry: -4, rz: 0.4 }), {
+        ry: 6,
+        zoom: 0.08,
+      });
+      shoot(endOf("s11") - 0.5, endOf("s12"), lanesPose(MERGING, 2.25, { ry: 6, rz: -1 }), {
+        ry: -7,
+        zoom: 0.06,
+      });
+      shoot(startOf("s14") - 0.1, startOf("s15"), lanesPose(INBOX, 2.7, { ry: 4, rz: -0.6, sx: 1000, sy: 500 }), {
+        ry: -5,
+        zoom: 0.06,
+      });
+      shoot(startOf("s15"), endOf("s15") - 0.2, lanesPose(READY, 3.05, { ry: -4, rz: 0.4 }), {
+        ry: 8,
+        rz: -0.8,
+        zoom: 0.06,
+      });
+      const posterEnd = {
+        ...taskCenter(DONE, ["polling", "status"]),
+        ...POSTER_POSE,
+        sx: 1450,
+        sy: 400,
+        zoom: 2.1,
+        rz: 6,
+      };
+      shoot(endOf("s15") - 0.2, FILM, posterEnd, { rz: -5, zoom: 0.08 }, 1.2);
+
+      const world = document.getElementById("world");
+      track(world, cameraKeys, ({ x, y, sx, sy, zoom, rx, ry, rz }) => ({
+        transform:
+          `translate3d(${sx}px, ${sy}px, 0px) rotateX(${rx}deg) rotateY(${ry}deg) ` +
+          `rotateZ(${rz}deg) scale3d(${zoom / BOARD_UNIT}, ${zoom / BOARD_UNIT}, ${zoom / BOARD_UNIT}) ` +
+          `translate3d(${-x * BOARD_UNIT}px, ${-y * BOARD_UNIT}px, 0px)`,
+      }));
+
+      // Where a board point is on screen when the camera rests at the pose that ends at `t`.
+      const toScreen = (t, x, y) => {
+        const pose = cameraKeys.filter((key) => key.t <= t + 0.6).at(-1);
+        const point = new DOMMatrix()
+          .translate(pose.sx, pose.sy)
+          .rotateAxisAngle(1, 0, 0, pose.rx)
+          .rotateAxisAngle(0, 1, 0, pose.ry)
+          .rotateAxisAngle(0, 0, 1, pose.rz)
+          .scale(pose.zoom)
+          .translate(-pose.x, -pose.y)
+          .transformPoint(new DOMPoint(x, y));
+        const depth = 2600 / (2600 - point.z);
+        return { x: 960 + (point.x - 960) * depth, y: 540 + (point.y - 540) * depth };
+      };
+
+      // ---- Board. `#board` holds everything except the task card, which stays in frame while
+      // the board rises around it in the opening and sinks away at the end. ----
+      const board = document.getElementById("board");
+      const surface = add(board, "surface", {
+        width: px(BOARD_WIDTH * BOARD_UNIT),
+      });
+      // The board grows while it is out of the frame, before the scenes with fuller lists.
+      track(
+        surface,
+        [
+          { t: startOf("s11") + 1.5, height: BOARD_HEIGHT, ease: HOLD },
+          { t: startOf("s11") + 1.6, height: 350, ease: HOLD },
+          { t: startOf("s13") + 1, height: 372, ease: HOLD },
+        ],
+        ({ height }) => ({ height: px(height * BOARD_UNIT) }),
+      );
+      // Like in Trello, the name of the board stays put while the lists scroll sideways.
+      const boardName = add(add(surface, "surface-bar"), "surface-name");
+      boardName.textContent = "Trello";
+      track(boardName, nameKeys, ({ lane }) => ({
+        translate: px(lane * LANE_PITCH * BOARD_UNIT),
+      }));
+
+      const sinkKeys = away.flatMap(([from, to], i) => [
+        ...(i === 0 ? [] : [{ t: from, y: 0, ease: IN }]),
+        { t: i === 0 ? 0 : from + 0.45, y: 2600, ease: "linear" },
+        ...(to >= FILM ? [] : [{ t: to, y: 2600, ease: OUT }, { t: to + 1, y: 0 }]),
+      ]);
+      track(board, sinkKeys, ({ y }) => ({ transform: `translate3d(0px, ${y}px, 0px)` }));
+
+      // Replays the moves once to learn the content of every list after every move.
+      let content = LANES.map(() => []);
+      content[INBOX] = ["task"];
+      content[DONE] = ["polling", "status"];
+      // The new tasks reach the board while the phone covers it.
+      const QUEUE_ARRIVAL = startOf("s13") + 1.2;
+      const states = [{ at: 0, drop: 0, content }];
+      const isQueued = (name) => QUEUE.includes(name);
+      let queued = false;
+      for (const move of moves) {
+        if (!queued && move.cards.some(isQueued)) {
+          queued = true;
+          content = content.map((cards, lane) => (lane === INBOX ? [...QUEUE] : cards));
+          states.push({ at: QUEUE_ARRIVAL, drop: QUEUE_ARRIVAL, content });
+        }
+        const [top] = move.cards;
+        move.from = content.findIndex((cards) => cards.includes(top));
+        move.fromY = cardY(content[move.from].slice(0, content[move.from].indexOf(top)));
+        content = content.map((cards, lane) => {
+          const rest = cards.filter((name) => !move.cards.includes(name));
+          return lane === move.to ? [...rest, ...move.cards] : rest;
         });
-        animation.pause();
-        return animation;
-      };
+        move.toY = cardY(content[move.to].slice(0, -move.cards.length));
+        states.push({ at: move.at, drop: move.drop, content, move });
+      }
 
-      // Camera: one animation spanning the whole scene, moving between view
-      // stops. A stop shows the capture region starting at (left, top) that
-      // is `width` capture pixels wide. The camera never fully rests so the
-      // frame stays alive during holds.
-      const camera = (el, viewW, t0, sceneDur, stops) => {
-        const frames = stops.map((stop) => {
-          const scale = viewW / stop.width;
-          return {
-            offset: Math.min(stop.at / sceneDur, 1),
-            translate: `${-scale * stop.left}px ${-scale * (stop.top ?? 0)}px`,
-            scale: String(scale),
-            easing: stop.easing ?? EASE,
-          };
+      for (const [lane, title] of LANES.entries()) {
+        const list = add(board, "lane", {
+          left: px(laneX(lane) * BOARD_UNIT),
+          top: px(LANE_TOP * BOARD_UNIT),
+          transform: "translateZ(2px)",
         });
-        const last = frames[frames.length - 1];
-        if (last.offset < 1) {
-          frames.push({ ...last, offset: 1 });
-        }
-        animate(el, frames, t0, sceneDur, { easing: "linear" });
-      };
+        add(list, "lane-title").textContent = title;
 
-      // Discrete visibility over one scene: exactly one animation per
-      // element (two fill-both animations on the same property would
-      // backfill each other), flipping opacity at the given scene-relative
-      // times. Undefined onAt means "visible from scene start"; undefined
-      // offAt means "stays visible".
-      const stepVisibility = (target, t0, sceneDur, onAt, offAt) => {
-        const startsVisible = onAt === undefined || onAt <= 0;
-        const frames = [{ opacity: startsVisible ? 1 : 0, offset: 0 }];
-        if (!startsVisible) {
-          const at = Math.min(onAt / sceneDur, 1);
-          frames.push({ opacity: 0, offset: at }, { opacity: 1, offset: at });
+        const heightKeys = [];
+        const counts = [];
+        for (const state of states) {
+          const cards = state.content[lane];
+          const height = laneHeight(cards);
+          const middle = (state.at + state.drop) / 2;
+          if (heightKeys.at(-1)?.height !== height) {
+            const previous = heightKeys.at(-1)?.height ?? height;
+            heightKeys.push(
+              { t: middle - 0.15, height: previous, ease: OUT },
+              { t: middle + 0.2, height },
+            );
+          }
+          if (counts.at(-1)?.value !== cards.length) {
+            counts.push({ value: cards.length, from: state.drop });
+          }
         }
-        if (offAt !== undefined) {
-          const at = Math.min(offAt / sceneDur, 1);
-          frames.push({ opacity: 1, offset: at }, { opacity: 0, offset: at });
-        }
-        frames.push({ opacity: frames[frames.length - 1].opacity, offset: 1 });
-        animate(target, frames, t0, sceneDur, { easing: "linear" });
-      };
+        track(list, heightKeys, ({ height }) => ({ height: px(height * BOARD_UNIT) }));
+        counts.forEach(({ value, from }, i) => {
+          const count = add(list, "lane-count");
+          count.textContent = value;
+          showBetween(count, from, counts[i + 1]?.from ?? FILM);
+        });
+      }
 
-      const el = (tag, className, parent) => {
-        const node = document.createElement(tag);
-        node.className = className;
-        parent.appendChild(node);
-        return node;
-      };
+      // Writing the task: the title on the card, then the description in the open card.
+      const TASK_TITLE_FROM = startOf("s02") + 0.75;
+      const TASK_OPENS = TASK_TITLE_FROM + 1.45;
+      const TASK_TYPED = TASK_OPENS - 0.05;
+      const TASK_CLOSES = endOf("s02") - 0.8;
 
       const DESCRIPTION_ICON =
-        '<svg width="16" height="16" viewBox="0 0 16 16" fill="none">' +
-        '<path d="M2 4h12M2 8h12M2 12h8" stroke="#626f86" stroke-width="1.8" stroke-linecap="round"/></svg>';
+        '<svg viewBox="0 0 16 16" fill="none"><path d="M2 4h12M2 8h12M2 12h8" ' +
+        'stroke="#44546f" stroke-width="1.8" stroke-linecap="round"/></svg>';
       const COMMENT_ICON =
-        '<svg width="16" height="16" viewBox="0 0 16 16" fill="none">' +
-        '<path d="M2.5 3.5h11v8h-6l-3 2.5v-2.5h-2z" stroke="#626f86" stroke-width="1.5" stroke-linejoin="round"/></svg>';
-      const CURSOR_SVG =
-        '<svg width="30" height="38" viewBox="0 0 26 34" fill="none">' +
-        '<path d="M4 2L4 26L9.7 20.3L13.2 29.3L17.4 27.6L13.8 18.8L21.5 18.8Z" ' +
-        'fill="#111827" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+        '<svg viewBox="0 0 16 16" fill="none"><path d="M2.5 3.5h11v8h-6l-3 2.5v-2.5h-2z" ' +
+        'stroke="#44546f" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+      const REST_SHADOW = "0 3px 5px rgba(9, 30, 66, 0.25)";
+      const LIFT_SHADOW = "0 60px 70px rgba(9, 30, 66, 0.4)";
+      const LIFT = 130;
 
-      const cardInnerHtml = (card) => {
-        let html = '<div class="card-title">' + card.text + "</div>";
-        if (card.height === "badged") {
-          html +=
-            '<div class="card-badges">' +
-            DESCRIPTION_ICON +
-            '<span style="display:flex;align-items:center;gap:5px">' +
-            COMMENT_ICON +
-            "8</span></div>";
+      const dropRipples = (t, x, y) => {
+        for (const delay of [0, 0.14, 0.28]) {
+          const ring = add(surface, "ripple", { left: px(x * BOARD_UNIT), top: px(y * BOARD_UNIT) });
+          track(
+            ring,
+            [
+              { t: t + delay - 0.01, scale: 0.15, opacity: 0, ease: HOLD },
+              { t: t + delay, scale: 0.15, opacity: 0.55, ease: OUT },
+              { t: t + delay + 1.1, scale: 1.7, opacity: 0 },
+            ],
+          );
         }
-        return html;
       };
 
-      // ---- Code-rendered Trello list. ----
-      // cards entries: {height: 'one'|'two'|'badged', text, maxWidth?} or
-      // {slot: 'rest'|'grow', placeholder?, at} where `at` is the
-      // action-relative time the slot collapses (rest) or grows (grow).
-      // count: static string, or {from, to, at} for a discrete change.
-      const buildLane = (overlay, lane, spec) => {
-        const timeOffset = spec.timeOffset ?? 0;
-        const eraser = el("div", "lane-eraser", overlay);
-        eraser.style.left = laneLeft(lane) - 6 + "px";
-        eraser.style.top = "2px";
-        eraser.style.width = LANE_W + 12 + "px";
-        eraser.style.height = "340px";
-        const capture = overlay.parentElement.querySelector("img");
-        eraser.style.backgroundImage = "url('" + capture.getAttribute("src") + "')";
-        // Show an all-blue region of the same capture (board background
-        // below the lists) so the JPEG texture matches seamlessly.
-        eraser.style.backgroundPosition = "-600px -420px";
+      for (const [name, card] of Object.entries(CARDS)) {
+        const isTask = name === "task";
+        const element = add(isTask ? world : board, "card", { height: px(card.height * BOARD_UNIT) });
+        const badges = card.comments
+          ? `<div class="card-badges">${DESCRIPTION_ICON}<span class="comments">${COMMENT_ICON}${card.comments}</span></div>`
+          : "";
+        // The tilted card's title and badge do not touch, but their unrotated boxes do.
+        element.setAttribute("data-layout-allow-overlap", "");
+        element.innerHTML = `<div class="card-title">${card.title}</div>${badges}`;
 
-        const laneEl = el("div", "lane", overlay);
-        laneEl.style.left = laneLeft(lane) + "px";
-        laneEl.style.width = LANE_W + "px";
-
-        const head = el("div", "lane-head", laneEl);
-        const title = el("span", "", head);
-        title.textContent = LANE_TITLES[lane];
-        const count = el("span", "lane-count", head);
-        if (typeof spec.count === "string") {
-          count.textContent = spec.count;
-        } else {
-          const from = el("span", "", count);
-          from.textContent = spec.count.from;
-          const to = el("span", "alt", count);
-          to.textContent = spec.count.to;
-          const countAt = timeOffset + spec.count.at;
-          stepVisibility(from, spec.t0, spec.sceneDur, undefined, countAt);
-          stepVisibility(to, spec.t0, spec.sceneDur, countAt, undefined);
+        const position = (state) => {
+          const lane = state.content.findIndex((cards) => cards.includes(name));
+          const above = state.content[lane]?.slice(0, state.content[lane].indexOf(name)) ?? [];
+          // Upper cards rest slightly in front, so a claim tag covers the card below.
+          return { x: cardX(lane), y: cardY(above), z: 5 - above.length * 0.5, r: 0 };
+        };
+        const firstState = states.find((state) => state.content.flat().includes(name));
+        const keys = [];
+        const shadowKeys = [{ t: 0, boxShadow: isTask ? LIFT_SHADOW : REST_SHADOW }];
+        const claims = [];
+        let rest = position(firstState);
+        if (isQueued(name)) {
+          showBetween(element, QUEUE_ARRIVAL, FILM);
+          const selectedAt = name === QUEUE[0] ? SELECT_FIRST : SELECT_ALL;
+          track(add(element, "selection"), [
+            { t: selectedAt, opacity: 0, scale: 1.05, ease: OUT },
+            { t: selectedAt + 0.12, opacity: 1, scale: 1 },
+            { t: HANDOVER.drop + 0.1, opacity: 1, scale: 1 },
+            { t: HANDOVER.drop + 0.35, opacity: 0, scale: 1 },
+          ]);
         }
-
-        for (const card of spec.cards) {
-          if (card.slot === undefined) {
-            const cardEl = el("div", "lane-card " + card.height, laneEl);
-            cardEl.innerHTML = cardInnerHtml(card);
-            if (card.maxWidth !== undefined) {
-              cardEl.querySelector(".card-title").style.maxWidth = card.maxWidth + "px";
+        keys.push({ t: 0, ...rest });
+        for (const state of states.slice(states.indexOf(firstState) + 1)) {
+          const next = position(state);
+          const { move } = state;
+          if (move?.cards.includes(name)) {
+            const flight = move.drop - move.at;
+            const lifted = Math.min(0.22, flight * 0.3);
+            const tilt = move.mode === "drag" ? Math.sign(next.x - rest.x) * 4 : 0;
+            // Cards that move together tilt like one block.
+            const fromCenter = next.y + card.height / 2 - move.toY - move.height / 2;
+            const tilted = ({ x, y }, r) => ({
+              x: x - fromCenter * Math.sin((r * Math.PI) / 180),
+              y,
+              z: LIFT,
+              r,
+            });
+            keys.push(
+              { t: move.at, ...rest, ease: OUT },
+              { t: move.at + lifted, ...tilted(rest, tilt / 2), ease: IN_OUT },
+              { t: move.drop - lifted * 0.7, ...tilted(next, tilt), ease: IN },
+              { t: move.drop, ...next },
+            );
+            shadowKeys.push(
+              { t: move.at, boxShadow: REST_SHADOW, ease: OUT },
+              { t: move.at + lifted, boxShadow: LIFT_SHADOW },
+              { t: move.drop - lifted * 0.7, boxShadow: LIFT_SHADOW, ease: IN },
+              { t: move.drop, boxShadow: REST_SHADOW },
+            );
+            if (move.mode === "auto") {
+              claims.push(move);
             }
-            continue;
+            if (move.mode !== "hidden" && name === move.cards[0]) {
+              dropRipples(move.drop, next.x + CARD_WIDTH / 2, move.toY + move.height / 2);
+            }
+          } else if (next.x !== rest.x || next.y !== rest.y) {
+            const middle = (state.at + state.drop) / 2;
+            keys.push({ t: middle - 0.15, ...rest, ease: OUT }, { t: middle + 0.2, ...next });
           }
-          const slot = el("div", "lane-slot", laneEl);
-          if (card.placeholder === true) {
-            slot.classList.add("placeholder");
-          }
-          if (card.at !== undefined) {
-            const open = { height: "78px", marginTop: "8px" };
-            const closed = { height: "0px", marginTop: "0px" };
-            const [fromState, toState] = card.slot === "rest" ? [open, closed] : [closed, open];
-            const at = (timeOffset + card.at) / spec.sceneDur;
-            animate(
-              slot,
-              [
-                { ...fromState, offset: 0 },
-                { ...fromState, offset: at, easing: EASE },
-                { ...toState, offset: Math.min(at + 0.35 / spec.sceneDur, 1) },
-                { ...toState, offset: 1 },
-              ],
-              spec.t0,
-              spec.sceneDur,
-              { easing: "linear" },
-            );
-          }
+          rest = next;
         }
-        return laneEl;
-      };
+        if (isTask) {
+          // On its way to the board the card turns over and is blank. Then the title is typed.
+          const flip = endOf("s01") - 0.45;
+          const title = element.querySelector(".card-title");
+          track(title, [
+            { t: flip + 0.29, opacity: 1, ease: HOLD },
+            { t: flip + 0.3, opacity: 0, ease: HOLD },
+            { t: TASK_TYPED, opacity: 1 },
+          ]);
+          const draft = add(element, "card-title card-draft");
+          typeInto(draft, [card.title], TASK_TITLE_FROM, 0.034, TASK_OPENS);
+          showBetween(draft, TASK_TITLE_FROM, TASK_TYPED);
+          Object.assign(keys[0], { flip: -360 });
+          keys.push(
+            { ...keys[0], t: flip, ease: IN },
+            { ...keys[0], t: flip + 0.3, flip: -270, z: 150 },
+            { ...keys[0], t: flip + 0.75, flip: -60, z: 115, ease: OUT },
+            { ...keys[0], t: flip + 1.1, flip: 0 },
+          );
+          const description = element.querySelector(".card-badges > svg");
+          track(description, [
+            { t: flip + 0.29, opacity: 1, ease: HOLD },
+            { t: flip + 0.3, opacity: 0, ease: HOLD },
+            { t: TASK_CLOSES + 0.4, opacity: 0, scale: 0.4, ease: SPRING },
+            { t: TASK_CLOSES + 1, opacity: 1, scale: 1 },
+          ]);
+          // While the card is open, the window stands in for it.
+          track(element, [
+            { t: TASK_OPENS, opacity: 1, ease: HOLD },
+            { t: TASK_OPENS + 0.03, opacity: 0, ease: HOLD },
+            { t: TASK_CLOSES + 0.42, opacity: 1 },
+          ]);
+          // Before Codex reports on it, the card has no comments.
+          showBetween(element.querySelector(".comments"), startOf("s05") + 1, FILM);
+          // The card floats in both posters and settles when the board arrives below it.
+          shadowKeys.push(
+            { t: startOf("s02") + 0.2, boxShadow: LIFT_SHADOW, ease: OUT },
+            { t: startOf("s02") + 0.8, boxShadow: REST_SHADOW },
+            { t: endOf("s15") - 0.1, boxShadow: REST_SHADOW, ease: OUT },
+            { t: endOf("s15") + 0.6, boxShadow: LIFT_SHADOW },
+          );
+          const hiddenKeys = away.slice(1, -1).flatMap(([from, to]) => [
+            { t: from, y: 0, ease: IN },
+            { t: from + 0.45, y: 2600 },
+            { t: to, y: 2600, ease: OUT },
+            { t: to + 1, y: 0 },
+          ]);
+          // The closing poster answers the opening one: the same card, now merged.
+          const merged = add(element, "merged-tag");
+          merged.textContent = "Merged";
+          track(merged, [
+            { t: startOf("s16") + 0.9, opacity: 0, scale: 0.3, ease: HOLD },
+            { t: startOf("s16") + 0.91, opacity: 1, scale: 0.3, ease: SPRING },
+            { t: startOf("s16") + 1.6, opacity: 1, scale: 1 },
+          ]);
+          track(element, [{ t: 0, y: 0 }, ...hiddenKeys], ({ y }) => ({ translate: `0px ${y}px` }));
+        }
+        track(element, keys, ({ x, y, z, r, flip = 0 }) => ({
+          transform:
+            `translate3d(${x * BOARD_UNIT}px, ${y * BOARD_UNIT}px, ${z}px) rotateZ(${r}deg) ` +
+            `rotateX(${flip}deg)`,
+        }));
+        track(element, shadowKeys);
 
-      const buildFlyingCard = (overlay) => {
-        const card = el("div", "card-replica", overlay);
-        card.innerHTML = cardInnerHtml(OUR_CARD);
-        return card;
-      };
+        for (const move of claims) {
+          // Symphony only starts the work. Codex reports back, merges, and moves the card itself.
+          const [mover, color] =
+            move.to === PROGRESS ? ["Symphony", "var(--symphony)"] : ["Codex", "var(--codex)"];
+          const claim = add(element, "claim", {}, `<b>${mover}</b>`);
+          claim.style.setProperty("--mover", color);
+          const quick = isQueued(name);
+          const lead = quick ? 0.05 : 0.5;
+          // In the queue the next name follows at once, so the old one is gone when it appears.
+          const tail = quick ? -0.03 : 0.6;
+          track(claim, [
+            { t: move.at - lead, opacity: 0, scale: 1.12, ease: OUT },
+            { t: move.at - lead + (quick ? 0.05 : 0.35), opacity: 1, scale: 1 },
+            { t: move.drop + tail, opacity: 1, scale: 1 },
+            { t: move.drop + tail + (quick ? 0.04 : 0.15), opacity: 0, scale: 1 },
+          ]);
+        }
+      }
 
-      // One board movement scene: the real capture is the background, the
-      // two involved lists are re-rendered in code so they can animate the
-      // way Trello animates (placeholder in the source list, the target
-      // list growing to make room, counters changing on drop), and a
-      // pixel-matched replica card performs the move.
-      //
-      // move.mode "drag" shows a cursor grabbing the card (human action);
-      // "auto" glides the card with a Symphony badge (automated action).
-      const buildBoardScene = (config) => {
-        const scene = document.getElementById(config.scene);
-        const zoomEl = scene.querySelector('[data-board="' + config.scene + '"]');
-        const overlay = zoomEl.querySelector(".overlay");
-        const t0 = sceneStart(config.scene);
-        const sceneDur = sceneDuration(config.scene);
-        const move = config.move;
-        const actionLead = actionLeadSeconds(scene);
-        const actionDuration = sceneActionDuration(config.scene);
-        const cameraStops = config.cameraStops.map((stop) =>
-          stop.at === "end" ? { ...stop, at: actionDuration } : stop,
+      // The cursor grabs the card, rides with it, and leaves. To move several cards it first clicks
+      // the top one, then the bottom one, and drags them from there.
+      for (const move of moves.filter(({ mode }) => mode === "drag")) {
+        const cursor = add(
+          world,
+          "cursor",
+          {},
+          '<svg viewBox="0 0 26 34" fill="none"><path d="M4 2L4 26L9.7 20.3L13.2 29.3L17.4 27.6L13.8 ' +
+            '18.8L21.5 18.8Z" fill="#15121f" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/></svg>',
         );
-
-        if (move) {
-          const tailDuration = move.begin + move.flight + (move.mode === "drag" ? 1 : 1.2);
-          if (actionLead + tailDuration > sceneDur) {
-            throw new Error(
-              `${config.scene} needs at least ${(actionLead + tailDuration).toFixed(1)}s ` +
-              `for its ${actionLead.toFixed(1)}s action lead and card move`,
-            );
-          }
-
-          // Give the explanation undivided attention, then lift it into its
-          // caption position before the board arrives. Only after that reveal
-          // can the cursor or Symphony badge begin moving toward the card.
-          animate(
-            scene.querySelector(".cap"),
-            [
-              { translate: `0px ${MOVE_SCENE_LIFT_PX}px` },
-              { translate: "0px 0px" },
-            ],
-            t0 + actionLead,
-            CAPTION_LIFT_DURATION,
+        const { height: bottomCard } = CARDS[move.cards.at(-1)];
+        const grip = { x: 212, y: bottomCard / 2 };
+        const toBottomCard = move.height - bottomCard;
+        const top = { x: cardX(move.from) + grip.x, y: move.fromY + grip.y };
+        const from = { ...top, y: top.y + toBottomCard };
+        const to = { x: cardX(move.to) + grip.x, y: move.toY + toBottomCard + grip.y };
+        const lifted = Math.min(0.22, (move.drop - move.at) * 0.3);
+        const selects = move.cards.length > 1;
+        const arrival = selects ? SELECT_FIRST : move.at;
+        const pressed = { z: 40, s: 0.86, opacity: 1 };
+        const free = { z: 40, s: 1, opacity: 1 };
+        track(
+          cursor,
+          [
+            { t: arrival - (selects ? 0.55 : 0.85), ...free, x: top.x + 150, y: top.y + 210, opacity: 0, ease: OUT },
+            { t: arrival - 0.12, ...free, ...top, ease: OUT },
+            ...(selects
+              ? [
+                  { t: SELECT_FIRST, ...pressed, ...top, ease: OUT },
+                  { t: SELECT_FIRST + 0.08, ...free, ...top, ease: IN_OUT },
+                  { t: SELECT_ALL - 0.06, ...free, ...from, ease: OUT },
+                  { t: SELECT_ALL, ...pressed, ...from, ease: OUT },
+                  { t: SELECT_ALL + 0.08, ...free, ...from, ease: OUT },
+                ]
+              : []),
+            { t: move.at, ...pressed, ...from, ease: OUT },
+            { t: move.at + lifted, ...pressed, ...from, z: LIFT + 40, ease: IN_OUT },
+            { t: move.drop - lifted * 0.7, ...pressed, ...to, z: LIFT + 40, ease: IN },
+            { t: move.drop, ...free, ...to, ease: IN_OUT },
+            { t: move.drop + 0.6, ...free, x: to.x + 60, y: to.y + 150, opacity: 0 },
+          ],
+          ({ x, y, z, s, opacity }) => ({
+            opacity,
+            transform: `translate3d(${x * BOARD_UNIT}px, ${y * BOARD_UNIT}px, ${z}px) scale(${s})`,
+          }),
+        );
+        const crossing = (move.at + move.drop) / 2;
+        const slotAt = (lane, y, begin, end) =>
+          showBetween(
+            add(board, "slot", {
+              left: px(cardX(lane) * BOARD_UNIT),
+              top: px(y * BOARD_UNIT),
+              height: px(move.height * BOARD_UNIT),
+              transform: "translateZ(3px)",
+            }),
+            begin,
+            end,
           );
-          animate(
-            scene.querySelector(".board-win"),
-            [
-              { opacity: 0, translate: "0px 30px" },
-              { opacity: 1, translate: "0px 0px" },
-            ],
-            t0 + actionLead + BOARD_REVEAL_DELAY,
-            BOARD_REVEAL_DURATION,
-          );
+        slotAt(move.from, move.fromY, move.at, crossing - 0.15);
+        slotAt(move.to, move.toY, crossing + 0.12, move.drop);
+      }
+
+      // ---- Fields: each change of actor floods the frame with the next color, starting where
+      // the card was just dropped. ----
+      const FIELD_COLORS = {
+        you: ["var(--you)", "var(--you-tone)"],
+        symphony: ["var(--symphony)", "var(--symphony-tone)"],
+        codex: ["var(--codex)", "var(--codex-tone)"],
+        close: ["var(--ink)", "var(--ink-tone)"],
+      };
+      const FLOOD = 0.75;
+      const fields = document.getElementById("fields");
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      // An arc is a dashed circle with a path length of 360, so sweep and turn are in degrees. It
+      // turns by its dash offset, because a rotated SVG layer gets jagged edges.
+      const addArc = (svg, { cx, cy, r, width, sweep, color }) => {
+        const arc = document.createElementNS(SVG_NS, "circle");
+        for (const [key, value] of Object.entries({
+          cx,
+          cy,
+          r,
+          "stroke-width": width,
+          stroke: color,
+          pathLength: 360,
+          "stroke-dasharray": `${sweep} ${360 - sweep}`,
+        })) {
+          arc.setAttribute(key, value);
         }
-
-        camera(zoomEl, BOARD_VIEW_W, t0 + actionLead, actionDuration, cameraStops);
-
-        for (const lane of config.lanes ?? []) {
-          buildLane(overlay, lane.lane, { ...lane, t0, sceneDur, timeOffset: actionLead });
-        }
-
-        if (config.highlight) {
-          const ring = el("div", "focus-ring", overlay);
-          ring.style.left = laneLeft(config.highlight.lane) + 1 + "px";
-          ring.style.top = slotTop([]) - 7 + "px";
-          ring.style.width = CARD_W + 14 + "px";
-          ring.style.height = CARD_H.badged + 14 + "px";
-          // Fade in at its final size and stay for the rest of the scene.
-          animate(ring, [{ opacity: 0 }, { opacity: 1 }], t0 + actionLead + config.highlight.at, 0.35, {
-            easing: "linear",
-          });
-        }
-
-        if (!move) {
+        svg.appendChild(arc);
+        return arc;
+      };
+      const changes = sections.filter(
+        (section, i) => section.dataset.actor !== sections[i - 1]?.dataset.actor,
+      );
+      changes.forEach((section, i) => {
+        const [color, tone] = FIELD_COLORS[section.dataset.actor];
+        const start = startOf(section.id);
+        const field = add(fields, "fill field", { background: color });
+        const svg = document.createElementNS(SVG_NS, "svg");
+        svg.setAttribute("viewBox", "0 0 1920 1080");
+        field.appendChild(svg);
+        [
+          { r: 420, width: 90, sweep: 200, turn: 6, from: 20 },
+          { r: 640, width: 130, sweep: 150, turn: -4, from: 190 },
+          { r: 930, width: 190, sweep: 210, turn: 3, from: 80 },
+          { r: 1330, width: 270, sweep: 170, turn: -2, from: 150 },
+        ].forEach(({ turn, from, ...arc }) => {
+          const element = addArc(svg, { cx: 1560, cy: 760, color: tone, ...arc });
+          track(element, [
+            { t: 0, strokeDashoffset: -from },
+            { t: FILM, strokeDashoffset: -from - turn * FILM },
+          ]);
+        });
+        const until = changes[i + 1] ? startOf(changes[i + 1].id) + FLOOD : FILM;
+        showBetween(field, start - 0.2, until);
+        if (i === 0) {
           return;
         }
-
-        const moveStart = t0 + actionLead + move.begin;
-
-        const card = buildFlyingCard(overlay);
-        const fromX = laneLeft(move.from) + CARD_GAP;
-        const fromY = slotTop(move.fromCardsBefore ?? []);
-        const toX = laneLeft(move.to) + CARD_GAP;
-        const toY = slotTop(move.toCardsBefore ?? []);
-        card.style.left = fromX + "px";
-        card.style.top = fromY + "px";
-
-        const dx = toX - fromX;
-        const dy = toY - fromY;
-        const lift = move.mode === "drag" ? -14 : -8;
-        const tilt = move.mode === "drag" ? (dx > 0 ? 2.5 : -2.5) : 0;
-
-        animate(
-          card,
-          [
-            { translate: "0px 0px", rotate: "0deg", scale: 1 },
-            {
-              translate: `${dx * 0.18}px ${dy * 0.18 + lift}px`,
-              rotate: `${tilt}deg`,
-              scale: 1.04,
-              offset: 0.22,
-            },
-            {
-              translate: `${dx * 0.82}px ${dy * 0.82 + lift}px`,
-              rotate: `${tilt}deg`,
-              scale: 1.04,
-              offset: 0.82,
-            },
-            { translate: `${dx}px ${dy}px`, rotate: "0deg", scale: 1 },
-          ],
-          moveStart,
-          move.flight,
+        const drop = moves.filter(({ drop: t, mode }) => t <= start && mode !== "hidden").at(-1);
+        const origin = toScreen(
+          drop.drop,
+          cardX(drop.to) + CARD_WIDTH / 2,
+          drop.toY + drop.height / 2,
         );
-        animate(
-          card,
-          [
-            { boxShadow: "0 1px 2px rgba(9, 30, 66, 0.2)" },
-            { boxShadow: "0 14px 30px rgba(9, 30, 66, 0.35)", offset: 0.2 },
-            { boxShadow: "0 14px 30px rgba(9, 30, 66, 0.35)", offset: 0.8 },
-            { boxShadow: "0 1px 2px rgba(9, 30, 66, 0.2)" },
-          ],
-          moveStart,
-          move.flight,
-          { easing: "linear" },
-        );
+        // A polygon instead of circle(): Chrome skips painting the field behind a circle() clip in
+        // some frames, which leaves transparent corners in the video.
+        const disc = (radius) => {
+          const points = Array.from({ length: 120 }, (_, corner) => {
+            const angle = (corner / 120) * 2 * Math.PI;
+            const x = origin.x + radius * Math.cos(angle);
+            const y = origin.y + radius * Math.sin(angle);
+            return `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+          });
+          return `polygon(${points.join(", ")})`;
+        };
+        track(field, [
+          { t: start - 0.2, clipPath: disc(0), ease: "cubic-bezier(0.5, 0, 0.3, 1)" },
+          { t: start - 0.2 + FLOOD, clipPath: disc(2300) },
+        ]);
+      });
 
-        if (move.mode === "drag") {
-          const cursor = document.createElement("div");
-          cursor.className = "cursor";
-          cursor.innerHTML = CURSOR_SVG;
-          card.appendChild(cursor);
-          // The pointer approaches the card, grabs it, rides the drag
-          // (the cursor is a child of the card), and leaves after the drop.
-          animate(
-            cursor,
-            [
-              { opacity: 0, translate: "170px 230px" },
-              { opacity: 1, translate: "0px 0px" },
-            ],
-            moveStart - 0.9,
-            0.8,
-          );
-          animate(
-            cursor,
-            [
-              { opacity: 1, translate: "0px 0px" },
-              { opacity: 0, translate: "60px 130px" },
-            ],
-            moveStart + move.flight + 0.4,
-            0.6,
-            { fill: "forwards" },
-          );
-        } else {
-          const badge = el("div", "auto-badge", card);
-          badge.textContent = "Symphony";
-          animate(
-            badge,
-            [
-              { opacity: 0, translate: "0px 8px" },
-              { opacity: 1, translate: "0px 0px" },
-            ],
-            moveStart - 0.55,
-            0.45,
-          );
-          animate(
-            badge,
-            [
-              { opacity: 1, translate: "0px 0px" },
-              { opacity: 0, translate: "0px -8px" },
-            ],
-            moveStart + move.flight + 0.7,
-            0.5,
-            { fill: "forwards" },
-          );
-        }
-      };
-
-      // ---- Scene-by-scene build. ----
-
-      for (const scene of document.querySelectorAll(".clip")) {
-        const t0 = Number(scene.dataset.start);
-        const actionLead = actionLeadSeconds(scene);
-        const actionDuration = Number(scene.dataset.visualDuration);
-
-        // Caption and panel entrances.
-        for (const [i, entering] of scene.querySelectorAll("[data-enter]").entries()) {
-          const isReadingCopy = entering.closest("[data-reading-copy]") !== null;
-          const entersWithAction = entering.hasAttribute("data-enter-with-action");
-          const entranceLead = isReadingCopy && !entersWithAction ? 0 : actionLead;
-          const stagger = entering.hasAttribute("data-enter-sync") ? 0 : i * 0.12;
-          animate(
-            entering,
-            [
-              { opacity: 0, translate: "0px 26px" },
-              { opacity: 1, translate: "0px 0px" },
-            ],
-            t0 + entranceLead + 0.08 + stagger,
-            0.55,
-          );
-        }
-        // Workpad panels enter, then drift very slowly for the rest of the
-        // scene so the frame never freezes while the viewer reads the list.
-        for (const panel of scene.querySelectorAll(".comment-panel")) {
-          animate(
-            panel,
-            [
-              { translate: "0px 40px", opacity: 0, easing: EASE },
-              {
-                translate: "0px 10px",
-                opacity: 1,
-                offset: 0.6 / actionDuration,
-                easing: "linear",
-              },
-              { translate: "0px -10px", opacity: 1 },
-            ],
-            t0 + actionLead + 0.1,
-            actionDuration - 0.1,
-          );
-        }
-        for (const list of scene.querySelectorAll("[data-stagger]")) {
-          const offset = Number(list.dataset.staggerOffset ?? 0);
-          for (const [i, item] of list.querySelectorAll("li").entries()) {
-            animate(
-              item,
-              [
-                { opacity: 0, translate: "0px 16px" },
-                { opacity: 1, translate: "0px 0px" },
-              ],
-              t0 + actionLead + 1.0 + (offset + i) * 0.75,
-              0.5,
+      // ---- Poster arcs: a concert poster for the first and the last frame. They turn in
+      // quarter beats like a conductor's gesture. ----
+      const posterArcs = document.getElementById("poster-arcs");
+      const drawPoster = (center, enter, exit, arcs) => {
+        arcs.forEach(({ from, step, ...arc }, i) => {
+          const element = addArc(posterArcs, { cx: center.x, cy: center.y, ...arc });
+          const closed = `0 360`;
+          const open = `${arc.sweep} ${360 - arc.sweep}`;
+          const dash = [];
+          if (enter > 0) {
+            dash.push(
+              { t: enter + i * 0.07, strokeDasharray: closed, opacity: 0, ease: HOLD },
+              { t: enter + i * 0.07 + 0.01, strokeDasharray: closed, opacity: 1, ease: OUT },
             );
           }
+          dash.push({ t: enter + (enter > 0 ? 1.2 + i * 0.07 : 0), strokeDasharray: open, opacity: 1 });
+          if (exit < FILM) {
+            dash.push(
+              { t: exit - 0.5 + i * 0.04, strokeDasharray: open, opacity: 1, ease: IN_OUT },
+              { t: exit + 0.2 + i * 0.04, strokeDasharray: closed, opacity: 1, ease: HOLD },
+              { t: exit + 0.25 + i * 0.04, strokeDasharray: closed, opacity: 0 },
+            );
+          }
+          track(element, dash);
+
+          const turns = [];
+          const BEAT = 0.75;
+          for (let t = enter, angle = from; t < exit + 0.5; t += BEAT, angle += step) {
+            turns.push({ t: t + 0.15 + i * 0.03, strokeDashoffset: -angle, ease: IN_OUT });
+            turns.push({ t: t + BEAT + i * 0.03, strokeDashoffset: -angle - step });
+          }
+          track(element, turns.filter(({ t }) => t <= FILM));
+        });
+      };
+      drawPoster({ x: 1430, y: 500 }, 0, endOf("s01"), [
+        { r: 250, width: 64, sweep: 215, color: "#15121f", from: 60, step: 45 },
+        { r: 350, width: 84, sweep: 170, color: "#0079c0", from: 215, step: -30 },
+        { r: 470, width: 108, sweep: 130, color: "#4a2fd0", from: 285, step: -15 },
+        { r: 622, width: 140, sweep: 150, color: "#00573d", from: 262, step: 15 },
+        { r: 818, width: 180, sweep: 74, color: "#15121f", from: 296, step: 15 },
+      ]);
+      drawPoster({ x: 1450, y: 400 }, startOf("s16") + 0.1, FILM + 1, [
+        { r: 250, width: 64, sweep: 225, color: "#ffc629", from: 40, step: 45 },
+        { r: 350, width: 84, sweep: 180, color: "#0079c0", from: 200, step: -30 },
+        { r: 470, width: 108, sweep: 140, color: "#4a2fd0", from: 290, step: -7.5 },
+        { r: 622, width: 140, sweep: 120, color: "#00573d", from: 260, step: 7.5 },
+        { r: 818, width: 180, sweep: 80, color: "#ffc629", from: 290, step: 7.5 },
+      ]);
+
+      // ---- Words. ----
+      const splitWords = (element) => {
+        for (const node of [...element.childNodes]) {
+          if (node.nodeType !== Node.TEXT_NODE) {
+            continue;
+          }
+          const parts = node.textContent.trim().split(/\s+/).filter(Boolean);
+          node.replaceWith(
+            ...parts.flatMap((part) => {
+              const word = document.createElement("span");
+              word.className = "word";
+              const inner = document.createElement("span");
+              inner.textContent = part;
+              word.appendChild(inner);
+              return [word, document.createTextNode(" ")];
+            }),
+          );
         }
+        return [...element.querySelectorAll(".word > span")];
+      };
+      sections.forEach((section, i) => {
+        const { start, end } = scenes[section.id];
+        const isFirst = i === 0;
+        const isLast = i === sections.length - 1;
+        const floods = changes.includes(section) && !isFirst;
+        const enter = start + (floods ? 0.22 : 0.08);
+        // The first title is gone before the arcs close and the board rises over its place.
+        const leave = end - (isFirst ? 0.7 : 0.32);
+        const lines = [...section.querySelectorAll("h1, h2, .cap p, .facts")];
+        let order = 0;
+        for (const line of lines) {
+          // The facts wait until the title has landed.
+          const lineEnter = line.matches(".facts") ? start + 1.5 : enter;
+          for (const word of splitWords(line)) {
+            const t = lineEnter + order * 0.045;
+            order += 1;
+            track(word, [
+              // Frame 0 is what the README shows before playback, so the title starts complete.
+              ...(isFirst
+                ? [{ t: 0, translate: "0 0%" }]
+                : [
+                    { t, translate: "0 125%", ease: OUT },
+                    { t: t + 0.6, translate: "0 0%" },
+                  ]),
+              ...(isLast
+                ? []
+                : [
+                    { t: leave, translate: "0 0%", ease: IN },
+                    { t: leave + 0.24, translate: "0 -125%" },
+                  ]),
+            ]);
+          }
+        }
+        for (const label of section.querySelectorAll(".who, [data-brand]")) {
+          const sameBefore = !isFirst && sections[i - 1].dataset.actor === section.dataset.actor;
+          const sameAfter = !isLast && sections[i + 1].dataset.actor === section.dataset.actor;
+          const keepsBefore = sameBefore && label.matches(".who") && i > 1;
+          const keepsAfter = sameAfter && label.matches(".who");
+          track(label, [
+            ...(isFirst || keepsBefore
+              ? [{ t: start, opacity: 1, scale: 1 }]
+              : [
+                  { t: enter - 0.02, opacity: 0, scale: 0.6, ease: SPRING },
+                  { t: enter + 0.5, opacity: 1, scale: 1 },
+                ]),
+            ...(isLast || keepsAfter
+              ? []
+              : [
+                  { t: leave, opacity: 1, scale: 1, ease: IN },
+                  { t: leave + 0.2, opacity: 0, scale: 0.8 },
+                ]),
+          ]);
+        }
+      });
+
+      // ---- Windows. ----
+      // Swings up from below, tilts slightly for as long as it is read, and falls away.
+      const showWindow = (id, from, to) => {
+        soundCues.windows.push({ id, from, to });
+        track(
+          document.getElementById(id),
+          [
+            { t: from - 0.01, y: 1000, r: 38, opacity: 0, ease: HOLD },
+            { t: from, y: 1000, r: 38, opacity: 1, ease: OUT },
+            { t: from + 0.95, y: 0, r: 3, opacity: 1 },
+            { t: to - 0.5, y: -8, r: 0, opacity: 1, ease: IN },
+            { t: to, y: 1000, r: -24, opacity: 1, ease: HOLD },
+            { t: to + 0.01, y: 1000, r: -24, opacity: 0 },
+          ],
+          ({ y, r, opacity }) => ({ opacity, transform: `translateY(${y}px) rotateX(${r}deg)` }),
+        );
+      };
+      // Shows the capture region that starts at (left, top) and is `width` pixels wide.
+      const panCapture = (id, keys, viewWidth = 1728) =>
+        track(document.getElementById(id), keys, ({ left, top, width }) => {
+          const scale = viewWidth / width;
+          return {
+            transform: `translate(${-left * scale}px, ${-top * scale}px) scale(${scale})`,
+          };
+        });
+
+      // The card opens, gets its description, and closes again. The window begins and ends exactly
+      // over the card on the board.
+      {
+        const card = CARDS.task;
+        // The title is 39px on the card and 80px in the window.
+        const GROWTH = 80 / 39;
+        // Projects the window onto the card, with the tilt that the camera has at `t`.
+        const overCard = (t) => {
+          const next = cameraKeys.findIndex((key) => key.t >= t);
+          const [a, b] = [cameraKeys[next - 1], cameraKeys[next]];
+          const at = (key) => a[key] + ((b[key] - a[key]) * (t - a.t)) / (b.t - a.t);
+          const unit = at("zoom") / BOARD_UNIT;
+          const matrix = new DOMMatrix()
+            .translate(960, 540)
+            .multiply(new DOMMatrix("perspective(2600px)"))
+            .translate(at("sx") - 960, at("sy") - 540)
+            .rotateAxisAngle(1, 0, 0, at("rx"))
+            .rotateAxisAngle(0, 1, 0, at("ry"))
+            .rotateAxisAngle(0, 0, 1, at("rz"))
+            .scale(unit, unit, unit)
+            .translate(
+              (cardX(INBOX) - at("x")) * BOARD_UNIT,
+              (cardY([]) - at("y")) * BOARD_UNIT,
+              5,
+            )
+            .scale(1 / GROWTH);
+          // The picture is final, so the window needs no depth of its own.
+          Object.assign(matrix, { m13: 0, m23: 0, m33: 1, m43: 0 });
+          return {
+            transform: matrix.toString(),
+            width: CARD_WIDTH * BOARD_UNIT * GROWTH,
+            height: card.height * BOARD_UNIT * GROWTH,
+            radius: 20 * GROWTH,
+          };
+        };
+        const open = {
+          transform: new DOMMatrix().translate(96, 300, 0).scale3d(1).toString(),
+          width: 1728,
+          radius: 28,
+        };
+        const LINE = 80;
+        const lines = [
+          "In the symphony-trello repository, improve the error shown",
+          "when the Trello token is missing to say what failed and",
+          "which command to run next.",
+        ];
+        const textFrom = TASK_OPENS + 0.75;
+        const SECONDS_PER_KEY = 0.0195;
+        const lineAt = lines.map(
+          (_, i) => textFrom + lines.slice(0, i).join("").length * SECONDS_PER_KEY,
+        );
+        const heightFor = (count) => 280 + count * LINE + 52;
+        const frame = document.getElementById("task");
+        track(
+          frame,
+          [
+            { t: TASK_OPENS, ...overCard(TASK_OPENS), ease: IN_OUT },
+            { t: TASK_OPENS + 0.6, ...open, height: heightFor(1), ease: "linear" },
+            ...lineAt.slice(1).flatMap((t, i) => [
+              { t: t - 0.12, ...open, height: heightFor(i + 1), ease: OUT },
+              { t: t + 0.2, ...open, height: heightFor(i + 2), ease: "linear" },
+            ]),
+            { t: TASK_CLOSES, ...open, height: heightFor(lines.length), ease: IN_OUT },
+            { t: TASK_CLOSES + 0.45, ...overCard(TASK_CLOSES + 0.45) },
+          ],
+          ({ transform, width, height, radius }) => ({
+            transform,
+            width: px(width),
+            height: px(height),
+            borderRadius: px(radius),
+          }),
+        );
+        showBetween(frame, TASK_OPENS, TASK_CLOSES + 0.45);
+        // The title gets bold while the card grows.
+        const boldKeys = [
+          { t: TASK_OPENS + 0.12, bold: 0, ease: "linear" },
+          { t: TASK_OPENS + 0.34, bold: 1, ease: "linear" },
+          { t: TASK_CLOSES + 0.12, bold: 1, ease: "linear" },
+          { t: TASK_CLOSES + 0.34, bold: 0 },
+        ];
+        track(frame.querySelector(".is-card"), boldKeys, ({ bold }) => ({ opacity: 1 - bold }));
+        track(frame.querySelector(".is-open"), boldKeys, ({ bold }) => ({ opacity: bold }));
+        track(frame.querySelector(".task-label"), [
+          { t: TASK_OPENS + 0.3, opacity: 0, translate: "0 30px", ease: OUT },
+          { t: TASK_OPENS + 0.8, opacity: 1, translate: "0 0px", ease: "linear" },
+          { t: TASK_CLOSES, opacity: 1, translate: "0 0px", ease: OUT },
+          { t: TASK_CLOSES + 0.18, opacity: 0, translate: "0 0px" },
+        ]);
+        const text = document.getElementById("task-text");
+        typeInto(text, lines, textFrom, SECONDS_PER_KEY, TASK_CLOSES);
+        track(text, [
+          { t: TASK_CLOSES, opacity: 1, ease: OUT },
+          { t: TASK_CLOSES + 0.18, opacity: 0 },
+        ]);
       }
 
-      // The intro is on screen from frame 0, because the README player shows that
-      // frame until someone presses play. After a short still, scale each block around its own center
-      // at a steady rate until the scene changes. Scaling the full stack also
-      // moves the blocks apart, which makes the text appear to wobble.
-      for (const introBlock of document.querySelectorAll("[data-intro-block]")) {
-        animate(
-          introBlock,
-          [{ scale: 1 }, { scale: INTRO_ZOOM_SCALE }],
-          sceneStart("s01") + INTRO_ZOOM_DELAY,
-          sceneDuration("s01") - INTRO_ZOOM_DELAY,
-          { easing: "linear" },
+      // Workpad: each line starts as open work and gets its check mark.
+      {
+        const from = startOf("s05") + 0.55;
+        showWindow("workpad", from, endOf("s05") - 0.1);
+        document.querySelectorAll("#workpad li").forEach((item, i) => {
+          const at = from + 0.55 + i * 1.15;
+          soundCues.workpadTicks = [...(soundCues.workpadTicks ?? []), at + 0.7];
+          const tick = add(
+            item,
+            "tick",
+            {},
+            '<svg viewBox="0 0 56 56" fill="none"><circle cx="28" cy="28" r="23" stroke="#8590a2" ' +
+              'stroke-width="5"/><g><circle cx="28" cy="28" r="26" fill="#00573d"/><path d="M16 29l8.5 ' +
+              '8.5L41 20" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" ' +
+              'pathLength="1" stroke-dasharray="1"/></g></svg>',
+          );
+          track(item, [
+            { t: at, opacity: 0, translate: "0 40px", ease: OUT },
+            { t: at + 0.5, opacity: 1, translate: "0 0px" },
+          ]);
+          const done = tick.querySelector("g");
+          done.style.transformOrigin = "28px 28px";
+          track(done, [
+            { t: at + 0.6, scale: 0, ease: SPRING },
+            { t: at + 1.1, scale: 1 },
+          ]);
+          track(tick.querySelector("path"), [
+            { t: at + 0.7, strokeDashoffset: 1, ease: OUT },
+            { t: at + 1.05, strokeDashoffset: 0 },
+          ]);
+        });
+      }
+
+      const wipe = (marker, at, duration) => {
+        soundCues.highlights.push({ window: marker.closest(".win").id, at, duration });
+        track(marker, [
+          { t: at, scale: "0 1", ease: IN_OUT },
+          { t: at + duration, scale: "1 1" },
+        ]);
+      };
+
+      // Uncovers the text lines of a capture from left to right, like somebody writes them.
+      const writeLines = (selector, from, durations) => {
+        const { id } = document.querySelector(selector).closest(".win");
+        soundCues.writtenLines.push({ window: id, at: from, durations });
+        let t = from;
+        document.querySelectorAll(selector).forEach((cover, i) => {
+          cover.style.transformOrigin = "100% 50%";
+          track(cover, [
+            { t, transform: "scaleX(1)", ease: "linear" },
+            { t: t + durations[i], transform: "scaleX(0)" },
+          ]);
+          t += durations[i];
+        });
+      };
+
+      // Review: the comment unfolds below the code it is about. Codex's answers further down in
+      // the same capture stay covered, because they belong to a later scene.
+      {
+        const from = startOf("s07") + 0.3;
+        showWindow("review", from, endOf("s07") - 0.1);
+        panCapture("review-capture", [
+          { t: from, left: 108, top: 508, width: 1130, ease: "linear" },
+          { t: from + 0.8, left: 108, top: 512, width: 1120, ease: IN_OUT },
+          { t: from + 1.6, left: 112, top: 560, width: 1084, ease: "linear" },
+          { t: endOf("s07"), left: 138, top: 582, width: 1032 },
+        ]);
+        track(document.getElementById("review-cover"), [
+          { t: from + 0.8, transform: "translateY(706px)", ease: OUT },
+          { t: from + 1.5, transform: "translateY(912px)" },
+        ]);
+        writeLines("#review-capture > .cover", from + 1.15, [0.6, 0.65, 0.12]);
+        const [first, second] = document.querySelectorAll("#review .marker");
+        wipe(first, from + 2.65, 0.6);
+        wipe(second, from + 3.25, 0.2);
+      }
+
+      // Fix: the real diff is uncovered line by line, then the camera goes down to the reply.
+      {
+        const from = startOf("s09") + 0.55;
+        const capture = document.getElementById("fix-capture");
+        showWindow("fix", from, endOf("s09") - 0.1);
+        panCapture("fix-capture", [
+          { t: from, left: 108, top: 118, width: 1130, ease: "linear" },
+          { t: from + 3, left: 108, top: 126, width: 1110, ease: IN_OUT },
+          { t: from + 4.1, left: 112, top: 694, width: 1090, ease: "linear" },
+          { t: endOf("s09"), left: 138, top: 716, width: 1034 },
+        ]);
+        const reply = [...capture.querySelectorAll(":scope > .cover")].slice(0, 3);
+        reply.forEach((cover) => cover.classList.add("reply-line"));
+        writeLines(".reply-line", from + 3.6, [0.55, 0.55, 0.25]);
+        const LINE = 27.1;
+        for (let line = 0; line < 9; line += 1) {
+          const cover = add(capture, "cover", {
+            left: "115px",
+            top: px(261.5 + line * LINE),
+            width: "1485px",
+            height: px(LINE + 0.6),
+            transformOrigin: "100% 50%",
+          });
+          track(cover, [
+            { t: from + 0.75 + line * 0.2, transform: "scaleX(1)", ease: "linear" },
+            { t: from + 1.1 + line * 0.2, transform: "scaleX(0)" },
+          ]);
+        }
+        const [commit, tests] = document.querySelectorAll("#fix .marker");
+        wipe(commit, from + 5, 0.3);
+        wipe(tests, from + 5.3, 0.45);
+      }
+
+      // Merge: GitHub's own badge is stamped onto the pull request.
+      {
+        const from = startOf("s11") + 0.45;
+        const stamp = from + 1.15;
+        soundCues.mergedStampHits = stamp;
+        showWindow("merged", from, endOf("s11") - 0.1);
+        panCapture("merged-capture", [
+          { t: from, left: 14, top: 40, width: 1100, ease: "linear" },
+          { t: stamp, left: 16, top: 42, width: 1080, ease: OUT },
+          { t: stamp + 0.5, left: 18, top: 44, width: 1040, ease: "linear" },
+          { t: endOf("s11"), left: 18, top: 44, width: 1026 },
+        ]);
+        const badge = document.getElementById("merged-badge");
+        Object.assign(badge.style, {
+          position: "absolute",
+          left: "37px",
+          top: "124px",
+          width: "131px",
+          height: "44px",
+          borderRadius: "22px",
+          background: "url(assets/captures/github-pr-merged.webp) -37px -124px / 1600px auto",
+        });
+        track(badge, [
+          { t: stamp - 0.3, opacity: 0, transform: "scale(4.5) rotate(-12deg)", ease: HOLD },
+          { t: stamp - 0.29, opacity: 1, transform: "scale(4.5) rotate(-12deg)", ease: IN },
+          { t: stamp, opacity: 1, transform: "scale(0.94) rotate(0deg)", ease: OUT },
+          { t: stamp + 0.25, opacity: 1, transform: "scale(1) rotate(0deg)" },
+        ]);
+      }
+
+      // Phone: the same board in the mobile capture.
+      {
+        const from = startOf("s13") + 0.15;
+        const to = endOf("s13") - 0.05;
+        track(
+          document.getElementById("phone"),
+          [
+            { t: from - 0.01, y: 900, ry: -50, rz: 10, opacity: 0, ease: HOLD },
+            { t: from, y: 900, ry: -50, rz: 10, opacity: 1, ease: OUT },
+            { t: from + 1.1, y: 0, ry: -16, rz: 4, opacity: 1 },
+            { t: to - 0.45, y: -16, ry: -8, rz: 2, opacity: 1, ease: IN },
+            { t: to, y: 900, ry: 20, rz: -6, opacity: 1, ease: HOLD },
+            { t: to + 0.01, y: 900, ry: 20, rz: -6, opacity: 0 },
+          ],
+          ({ y, ry, rz, opacity }) => ({
+            opacity,
+            transform: `translateY(${y}px) rotateY(${ry}deg) rotateZ(${rz}deg)`,
+          }),
         );
       }
 
-      // s02 — the task waits in Inbox on the real board.
-      buildBoardScene({
-        scene: "s02",
-        cameraStops: [
-          { at: 0, left: 0, width: 1500 },
-          { at: 1.3, left: 0, width: 1280 },
-          { at: 5, left: 0, width: 1230 },
-        ],
-        lanes: [
-          {
-            lane: "humanReview",
-            count: "0",
-            cards: [],
-          },
-        ],
-        highlight: { lane: "inbox", at: 1.6 },
-      });
-
-      // s03 — slow push-in on the open card.
-      animate(
-        document.getElementById("s03-card"),
-        [{ scale: 1 }, { scale: 1.05 }],
-        sceneActionStart("s03") + 0.2,
-        4.1,
-        { easing: "linear" },
-      );
-
-      // s04 — you drag the card from Inbox to Ready for Codex. The source
-      // list keeps a placeholder until the pointer crosses lists, then it
-      // shrinks while Ready for Codex grows to make room.
-      buildBoardScene({
-        scene: "s04",
-        cameraStops: [
-          { at: 0, left: 0, width: 1300 },
-          { at: 1.3, left: 0, width: 1040 },
-          { at: "end", left: 0, width: 1010 },
-        ],
-        lanes: [
-          {
-            lane: "inbox",
-            count: { from: "1", to: "0", at: 3.6 },
-            cards: [{ slot: "rest", placeholder: true, at: 2.72 }],
-          },
-          {
-            lane: "ready",
-            count: { from: "0", to: "1", at: 3.6 },
-            cards: [{ slot: "grow", placeholder: true, at: 2.72 }],
-          },
-          {
-            lane: "humanReview",
-            count: "0",
-            cards: [],
-          },
-        ],
-        move: {
-          mode: "drag",
-          from: "inbox",
-          to: "ready",
-          begin: 2.0,
-          flight: 1.6,
-        },
-      });
-
-      // s05 — Symphony claims the card: Ready -> In Progress, no cursor.
-      buildBoardScene({
-        scene: "s05",
-        cameraStops: [
-          { at: 0, left: 60, width: 1300 },
-          { at: 1.3, left: 172, width: 1040 },
-          { at: "end", left: 187, width: 1010 },
-        ],
-        lanes: [
-          {
-            lane: "ready",
-            count: { from: "1", to: "0", at: 3.0 },
-            cards: [{ slot: "rest", at: 2.09 }],
-          },
-          {
-            lane: "inProgress",
-            count: { from: "0", to: "1", at: 3.0 },
-            cards: [{ slot: "grow", at: 2.72 }],
-          },
-          {
-            lane: "humanReview",
-            count: "0",
-            cards: [],
-          },
-        ],
-        move: {
-          mode: "auto",
-          from: "ready",
-          to: "inProgress",
-          begin: 1.6,
-          flight: 1.4,
-        },
-      });
-
-      // s07 — Symphony hands the card to the empty Human Review list.
-      buildBoardScene({
-        scene: "s07",
-        cameraStops: [
-          { at: 0, left: 380, width: 1300 },
-          { at: 1.2, left: 513, width: 1040 },
-          { at: "end", left: 528, width: 1010 },
-        ],
-        lanes: [
-          {
-            lane: "inProgress",
-            count: { from: "1", to: "0", at: 2.8 },
-            cards: [{ slot: "rest", at: 1.89 }],
-          },
-          {
-            lane: "humanReview",
-            count: { from: "0", to: "1", at: 2.8 },
-            cards: [{ slot: "grow", at: 2.52 }],
-          },
-        ],
-        move: {
-          mode: "auto",
-          from: "inProgress",
-          to: "humanReview",
-          begin: 1.4,
-          flight: 1.4,
-        },
-      });
-
-      // s09 — you drag the card back to Ready for Codex for rework.
-      buildBoardScene({
-        scene: "s09",
-        cameraStops: [
-          { at: 0, left: 150, width: 1440 },
-          { at: 1.3, left: 208, width: 1300 },
-          { at: "end", left: 228, width: 1260 },
-        ],
-        lanes: [
-          {
-            lane: "humanReview",
-            count: { from: "1", to: "0", at: 3.3 },
-            cards: [{ slot: "rest", placeholder: true, at: 2.48 }],
-          },
-          {
-            lane: "ready",
-            count: { from: "0", to: "1", at: 3.3 },
-            cards: [{ slot: "grow", placeholder: true, at: 2.48 }],
-          },
-        ],
-        move: {
-          mode: "drag",
-          from: "humanReview",
-          to: "ready",
-          begin: 1.8,
-          flight: 1.5,
-        },
-      });
-
-      // s12 — you approve by dragging the card to Merging. The complete
-      // Done list (cut off in the capture) is code-rendered on the right so
-      // the destination side of the board is fully visible.
-      buildBoardScene({
-        scene: "s12",
-        cameraStops: [
-          { at: 0, left: 900, width: 1300 },
-          { at: 1.3, left: 980, width: 1120 },
-          { at: "end", left: 1000, width: 1080 },
-        ],
-        lanes: [
-          {
-            lane: "humanReview",
-            count: { from: "1", to: "0", at: 3.3 },
-            cards: [{ slot: "rest", placeholder: true, at: 2.48 }],
-          },
-          {
-            lane: "merging",
-            count: { from: "0", to: "1", at: 3.3 },
-            cards: [{ slot: "grow", placeholder: true, at: 2.48 }],
-          },
-          {
-            lane: "done",
-            count: "2",
-            cards: DONE_BACKGROUND_CARDS,
-          },
-        ],
-        move: {
-          mode: "drag",
-          from: "humanReview",
-          to: "merging",
-          begin: 1.8,
-          flight: 1.5,
-        },
-      });
-
-      // s14 — Symphony finishes: Merging -> Done, with the complete Done
-      // list centered in view.
-      buildBoardScene({
-        scene: "s14",
-        cameraStops: [
-          { at: 0, left: 1080, width: 1220 },
-          { at: 1.2, left: 1170, width: 1040 },
-          { at: "end", left: 1190, width: 1000 },
-        ],
-        lanes: [
-          {
-            lane: "humanReview",
-            count: "0",
-            cards: [],
-          },
-          {
-            lane: "merging",
-            count: { from: "1", to: "0", at: 3.0 },
-            cards: [{ slot: "rest", at: 2.03 }],
-          },
-          {
-            lane: "done",
-            count: { from: "2", to: "3", at: 3.0 },
-            cards: [...DONE_BACKGROUND_CARDS, { slot: "grow", at: 2.7 }],
-          },
-        ],
-        move: {
-          mode: "auto",
-          from: "merging",
-          to: "done",
-          toCardsBefore: DONE_BACKGROUND_CARDS,
-          begin: 1.5,
-          flight: 1.5,
-        },
-      });
-
-      // ---- GitHub scenes. ----
-      // Measured regions of github-review-diff.jpg (1600x1288): the diff
-      // ends around y=660, the review thread box spans y=695..1283, the
-      // reviewer's comment ends around y=990, and the first Codex reply starts
-      // around y=1028. s08 masks everything below the reviewer's comment;
-      // s11 travels down to the kept Codex reply.
-      const ghCamera = (sceneId, stops) => {
-        const pan = document.querySelector('[data-gh="' + sceneId + '"]');
-        camera(pan, GH_VIEW_W, sceneActionStart(sceneId), sceneActionDuration(sceneId), stops);
-      };
-      ghCamera("s08", [
-        { at: 0, left: 100, top: 30, width: 1350 },
-        { at: 2.4, left: 100, top: 30, width: 1350 },
-        { at: 3.8, left: 100, top: 410, width: 1180 },
-        { at: 8, left: 104, top: 420, width: 1160 },
-      ]);
-      // Keep the response hidden until s11 even when the s08 camera reaches
-      // the bottom of the reviewer's comment.
+      // The new tasks are typed into the Inbox on the phone, one after the other.
       {
-        const pan = document.querySelector('[data-gh="s08"]');
-        const mask = el("div", "gh-mask", pan);
-        mask.style.left = "80px";
-        mask.style.top = "930px";
-        mask.style.width = "1440px";
-        mask.style.height = "360px";
-      }
-      ghCamera("s11", [
-        { at: 0, left: 50, top: 300, width: 1500 },
-        { at: 1.5, left: 50, top: 300, width: 1500 },
-        { at: 3.0, left: 114, top: 675, width: 1170 },
-        { at: 7, left: 118, top: 679, width: 1160 },
-      ]);
-      // The branded source capture carries two near-identical Codex replies;
-      // mask the full page width below the kept response (including the
-      // thread box borders), then draw a callout box as the camera lands.
-      {
-        const pan = document.querySelector('[data-gh="s11"]');
-        const mask = el("div", "gh-mask", pan);
-        mask.style.left = "80px";
-        mask.style.top = "1100px";
-        mask.style.width = "1440px";
-        mask.style.height = "190px";
-        const highlightBox = el("div", "gh-highlight", pan);
-        highlightBox.style.left = "130px";
-        highlightBox.style.top = "918px";
-        highlightBox.style.width = "1040px";
-        highlightBox.style.height = "167px";
-        animate(highlightBox, [{ opacity: 0 }, { opacity: 1 }], sceneActionStart("s11") + 3.05, 0.35, {
-          easing: "linear",
+        const HEAD = 96;
+        const STEP = 126;
+        const ADD_ROW = 88;
+        const BEAT = 1.15;
+        const screen = document.querySelector(".phone-screen");
+        const inbox = add(screen, "phone-list", { left: "28px" });
+        add(inbox, "phone-list-title").textContent = "Inbox";
+        const next = add(screen, "phone-list", { left: "720px", height: px(HEAD + ADD_ROW - 30) });
+        add(next, "phone-list-title").textContent = "Ready for Codex";
+        const from = startOf("s13") + 1.1;
+        const opensAt = (i) => from + i * BEAT;
+        const typedAt = (i) => opensAt(i) + 0.95;
+        const rowKeys = [{ t: 0, count: 0 }];
+        QUEUE.forEach((_, i) => {
+          rowKeys.push(
+            { t: opensAt(i), count: i, ease: OUT },
+            { t: opensAt(i) + 0.3, count: i + 1 },
+          );
+        });
+        track(inbox, rowKeys, ({ count }) => ({ height: px(HEAD + count * STEP + ADD_ROW) }));
+        const addRow = add(inbox, "phone-add");
+        track(addRow, rowKeys, ({ count }) => ({ translate: `0 ${HEAD + count * STEP - 4}px` }));
+        for (const i of QUEUE.keys()) {
+          track(add(addRow, "phone-tap"), [
+            { t: opensAt(i) - 0.2, opacity: 0, scale: 0.4, ease: OUT },
+            { t: opensAt(i) - 0.04, opacity: 0.35, scale: 0.8, ease: OUT },
+            { t: opensAt(i) + 0.2, opacity: 0, scale: 1.3 },
+          ]);
+        }
+        add(addRow, "phone-add-text").textContent = "+ Add a card";
+        const counts = [from - 2, ...QUEUE.map((_, i) => typedAt(i))];
+        counts.forEach((begin, value) => {
+          const count = add(inbox, "phone-count");
+          count.textContent = value;
+          showBetween(count, begin, counts[value + 1] ?? FILM);
+        });
+        QUEUE.forEach((name, i) => {
+          const task = add(inbox, "phone-card", { top: px(HEAD + i * STEP) });
+          const { title } = CARDS[name];
+          track(task, [
+            { t: opensAt(i) + 0.08, opacity: 0, scale: 0.94, boxShadow: "0 0 0 rgba(9, 30, 66, 0)", ease: OUT },
+            { t: opensAt(i) + 0.26, opacity: 1, scale: 1, boxShadow: "0 0 0 rgba(9, 30, 66, 0)", ease: "linear" },
+            { t: typedAt(i), opacity: 1, scale: 1, boxShadow: "0 0 0 rgba(9, 30, 66, 0)", ease: OUT },
+            { t: typedAt(i) + 0.08, opacity: 1, scale: 1.03, boxShadow: "0 6px 12px rgba(9, 30, 66, 0.3)", ease: OUT },
+            { t: typedAt(i) + 0.3, opacity: 1, scale: 1, boxShadow: "0 3px 5px rgba(9, 30, 66, 0.25)" },
+          ]);
+          showBetween(add(task, "phone-focus"), opensAt(i), typedAt(i));
+          typeInto(task, [title], opensAt(i) + 0.22, 0.63 / title.length, typedAt(i));
         });
       }
-      ghCamera("s13", [
-        { at: 0, left: 0, top: 0, width: 1400 },
-        { at: 0.5, left: 0, top: 0, width: 1400 },
-        { at: 1.8, left: 18, top: 18, width: 1040 },
-        { at: 4.5, left: 24, top: 22, width: 980 },
-      ]);
 
-      // The camera containers deliberately overflow their clipped window bodies
-      // while panning, and the hero tiles show the top of a longer page like a
-      // browser window does; opt them out of the overflow audit.
-      for (const fit of document.querySelectorAll(
-        ".gh-fit, .board-fit, .hero-board, .hero-tile img",
-      )) {
-        fit.setAttribute("data-layout-allow-overflow", "");
-      }
-
-      // s15 — the phone slides up next to the laptop board, then drifts
-      // gently while the board keeps a slow push-in so the long hold never
-      // freezes.
-      animate(
-        document.getElementById("s15-phone"),
-        [
-          { opacity: 0, translate: "0px 260px", easing: EASE },
-          { opacity: 1, translate: "0px 0px", offset: 0.1, easing: "linear" },
-          { opacity: 1, translate: "0px -14px" },
-        ],
-        sceneActionStart("s15") + 0.08,
-        sceneActionDuration("s15") - 0.08,
-      );
-      buildLane(document.getElementById("s15-board-overlay"), "humanReview", {
-        count: "0",
-        cards: [],
-        t0: sceneActionStart("s15"),
-        sceneDur: sceneActionDuration("s15"),
-      });
-      document.getElementById("s15-board-media").style.transformOrigin = "170px 60px";
-      animate(
-        document.getElementById("s15-board-media"),
-        [{ scale: 1 }, { scale: 1.09 }],
-        sceneActionStart("s15") + 0.2,
-        sceneActionDuration("s15") - 0.2,
-        { easing: "linear" },
-      );
-
-      // s16 — hero: the complete Done list in the Trello tile, plus a slow
-      // breathing zoom that keeps the closing frame alive.
-      buildLane(document.getElementById("hero-board-overlay"), "humanReview", {
-        count: "0",
-        cards: [],
-        t0: sceneActionStart("s16"),
-        sceneDur: sceneActionDuration("s16"),
-      });
-      buildLane(document.getElementById("hero-board-overlay"), "done", {
-        count: "3",
-        cards: [...DONE_BACKGROUND_CARDS, OUR_CARD],
-        t0: sceneActionStart("s16"),
-        sceneDur: sceneActionDuration("s16"),
-      });
-      animate(
-        document.getElementById("hero-media"),
-        [{ scale: 1 }, { scale: 1.025 }],
-        sceneActionStart("s16") + 0.8,
-        5.2,
-        { easing: "linear" },
-      );
+      const movedBy = ({ mode, to }) => {
+        if (mode === "drag") {
+          return "You";
+        }
+        return to === PROGRESS ? "Symphony" : "Codex";
+      };
+      window.soundCues = {
+        ...soundCues,
+        moves: moves.map((move) => ({
+          cards: move.cards,
+          from: LANES[move.from],
+          to: LANES[move.to],
+          mode: move.mode,
+          by: movedBy(move),
+          pickUp: move.at,
+          drop: move.drop,
+        })),
+        select: [SELECT_FIRST, SELECT_ALL],
+        taskCard: {
+          landsOnBoard: endOf("s01") + 0.65,
+          opens: TASK_OPENS,
+          closes: TASK_CLOSES,
+          closed: TASK_CLOSES + 0.45,
+        },
+        FILM,
+        scenes: [...document.querySelectorAll("section")].map(({ id, dataset }) => ({
+          id,
+          actor: dataset.actor,
+          start: Number(dataset.start),
+          duration: Number(dataset.duration),
+        })),
+      };
     </script>
   </body>
 </html>

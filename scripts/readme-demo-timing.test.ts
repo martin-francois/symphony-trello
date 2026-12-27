@@ -38,7 +38,6 @@ function createDemoFixture(t: test.TestContext, normalWpm: number, reflectiveWpm
       <script>
         const NORMAL_READING_WORDS_PER_MINUTE = ${normalWpm};
         const REFLECTIVE_READING_WORDS_PER_MINUTE = ${reflectiveWpm};
-        const MANUAL_DRAG_SETTLE_SECONDS = 1;
       </script>
     `,
     "utf8",
@@ -54,12 +53,12 @@ test("materializes all demo timings from the two reading-rate constants", (t) =>
   const timing = materializeReadmeDemoTiming(demoDir);
 
   // then
-  assert.equal(timing.duration, 21.8);
-  assert.deepEqual([...timing.sceneStarts], [["s01", 0], ["s02", 6], ["s03", 13]]);
+  assert.equal(timing.duration, 12.8);
+  assert.deepEqual([...timing.sceneStarts], [["s01", 0], ["s02", 4], ["s03", 8]]);
   const html = readFileSync(join(demoDir, "index.html"), "utf8");
-  assert.match(html, /id="root" data-duration="21\.8" data-timing-resolved/);
-  assert.match(html, /id="s02"[\s\S]*?data-start="6"[\s\S]*?data-duration="7"/);
-  assert.match(html, /id="s03"[\s\S]*?data-start="13"[\s\S]*?data-duration="8\.8"/);
+  assert.match(html, /id="root" data-duration="12\.8" data-timing-resolved/);
+  assert.match(html, /id="s02"[\s\S]*?data-start="4"[\s\S]*?data-duration="4"/);
+  assert.match(html, /id="s03"[\s\S]*?data-start="8"[\s\S]*?data-duration="4\.8"/);
 });
 
 test("changing one reading-rate constant recalculates the complete timeline", (t) => {
@@ -70,8 +69,8 @@ test("changing one reading-rate constant recalculates the complete timeline", (t
   const timing = materializeReadmeDemoTiming(demoDir);
 
   // then
-  assert.equal(timing.duration, 33.8);
-  assert.equal(timing.sceneStarts.get("s03"), 25);
+  assert.equal(timing.duration, 24.8);
+  assert.equal(timing.sceneStarts.get("s03"), 20);
 });
 
 test("counts only explicitly marked authored copy", (t) => {
@@ -88,68 +87,35 @@ test("counts only explicitly marked authored copy", (t) => {
   const timing = materializeReadmeDemoTiming(demoDir);
 
   // then
-  assert.equal(timing.duration, 23);
+  assert.equal(timing.duration, 14);
 });
 
-test("overlaps reading with visual action after a declared lead", (t) => {
-  // given
-  const demoDir = createDemoFixture(t, 60, 60);
-  const htmlPath = join(demoDir, "index.html");
-  const html = readFileSync(htmlPath, "utf8").replace(
-    'id="s02"',
-    'id="s02" data-action-lead="1.5"',
-  );
-  writeFileSync(htmlPath, html, "utf8");
-
-  // when
-  const timing = materializeReadmeDemoTiming(demoDir);
-
-  // then
-  assert.equal(timing.duration, 20);
-  assert.equal(timing.sceneStarts.get("s03"), 12);
-  const resolvedHtml = readFileSync(htmlPath, "utf8");
-  assert.match(
-    resolvedHtml,
-    /id="s02"[\s\S]*?data-duration="5"[\s\S]*?data-visual-duration="3"/,
-  );
-});
-
-test("adds the manual drag settle hold after visual action", (t) => {
+test("a scene longer than its reading time keeps its designed length", (t) => {
   // given
   const demoDir = createDemoFixture(t, 75, 50);
   const htmlPath = join(demoDir, "index.html");
-  const html = readFileSync(htmlPath, "utf8").replace(
-    'id="s02"',
-    'id="s02" data-post-action-hold="manual-drag"',
-  );
+  const html = readFileSync(htmlPath, "utf8").replace('data-duration="3"', 'data-duration="9"');
   writeFileSync(htmlPath, html, "utf8");
 
   // when
   const timing = materializeReadmeDemoTiming(demoDir);
 
   // then
-  assert.equal(timing.duration, 22.8);
-  assert.equal(timing.sceneStarts.get("s03"), 14);
-  const resolvedHtml = readFileSync(htmlPath, "utf8");
-  assert.match(
-    resolvedHtml,
-    /id="s02"[\s\S]*?data-duration="8"[\s\S]*?data-visual-duration="3"/,
-  );
+  assert.equal(timing.duration, 17.8);
+  assert.equal(timing.sceneStarts.get("s03"), 13);
 });
 
-test("doubling both rates halves sequential reading time without changing visual time", (t) => {
+test("words outside the caption get reading time too", (t) => {
   // given
-  const slowDemoDir = createDemoFixture(t, 60, 60);
-  const fastDemoDir = createDemoFixture(t, 120, 120);
+  const demoDir = createDemoFixture(t, 60, 60);
+  const htmlPath = join(demoDir, "index.html");
+  const html = readFileSync(htmlPath, "utf8")
+    .replace('data-duration="3"', 'data-duration="3" data-extra-words="7"');
+  writeFileSync(htmlPath, html, "utf8");
 
   // when
-  const slowTiming = materializeReadmeDemoTiming(slowDemoDir);
-  const fastTiming = materializeReadmeDemoTiming(fastDemoDir);
+  const timing = materializeReadmeDemoTiming(demoDir);
 
   // then
-  const fixedVisualDuration = 9;
-  assert.equal(
-    slowTiming.duration - fixedVisualDuration,
-    2 * (fastTiming.duration - fixedVisualDuration),
-  );
+  assert.equal(timing.sceneStarts.get("s03"), 17);
 });

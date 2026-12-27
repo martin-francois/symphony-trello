@@ -57,14 +57,21 @@ function git(cwd: string, ...args: string[]): void {
   );
 }
 
-/** Encodes one second of a white 320x180 frame, optionally with a word-sized dark box. */
-function encodeFixtureVideo(path: string, {seconds = 1, box = false} = {}): string {
+/**
+ * Encodes one second of a white 320x180 frame, optionally with a word-sized dark box and with a tone
+ * of the given frequency.
+ */
+function encodeFixtureVideo(
+  path: string,
+  {seconds = 1, box = false, tone}: {seconds?: number; box?: boolean; tone?: number} = {},
+): string {
   const wordBox = "drawbox=x=150:y=40:w=60:h=14:color=black:t=fill";
   const filters = ["format=yuv420p", ...(box ? [wordBox] : [])];
   execFileSync("ffmpeg", [
     "-v", "error",
     "-f", "lavfi",
     "-i", `color=c=white:s=320x180:r=30:d=${seconds}`,
+    ...(tone === undefined ? [] : ["-f", "lavfi", "-i", `sine=frequency=${tone}:duration=${seconds}`]),
     "-vf", filters.join(","),
     path,
   ]);
@@ -150,6 +157,7 @@ test("only an unchanged comparison keeps the existing README attachment", () => 
     {kind: "no baseline video", revision: "HEAD"},
     {kind: "comparison failed", error: "ffprobe failed"},
     {kind: "different shape", baseline: SHAPE, rendered: {...SHAPE, frameCount: 4096}},
+    {kind: "different sound"},
     {kind: "visible change", lowest},
     {kind: "no visible change", lowest},
   ];
@@ -168,6 +176,7 @@ test("only an unchanged comparison keeps the existing README attachment", () => 
       {kind: "no baseline video", reupload: true},
       {kind: "comparison failed", reupload: true},
       {kind: "different shape", reupload: true},
+      {kind: "different sound", reupload: true},
       {kind: "visible change", reupload: true},
       {kind: "no visible change", reupload: false},
     ],
@@ -347,6 +356,45 @@ test("FFmpeg comparison keeps a re-encode and flags a word-sized change", NEEDS_
 
   // then
   assert.deepEqual(kinds, ["no visible change", "visible change", "different shape"]);
+});
+
+test("a changed soundtrack is reported although the picture is the same", NEEDS_FFMPEG, (t) => {
+  // given
+  const directory = temporaryDirectory(t, "readme-demo-sound-");
+  const silent = encodeFixtureVideo(join(directory, "silent.mp4"));
+  const baseline = encodeFixtureVideo(join(directory, "baseline.mp4"), {tone: 440});
+  const sameSound = encodeFixtureVideo(join(directory, "same.mp4"), {tone: 440});
+  const otherSound = encodeFixtureVideo(join(directory, "other.mp4"), {tone: 880});
+
+  // when
+  const kinds = [sameSound, otherSound, silent].map(
+    (rendered) => compareWithBaselineVideo({revision: "HEAD", path: baseline}, rendered, directory).kind,
+  );
+
+  // then
+  assert.deepEqual(kinds, ["no visible change", "different sound", "different sound"]);
+});
+
+test("the same soundtrack at another time against the picture is a different sound", NEEDS_FFMPEG, (t) => {
+  // given
+  const directory = temporaryDirectory(t, "readme-demo-sound-");
+  const video = encodeFixtureVideo(join(directory, "video.mp4"), {tone: 440});
+  const [baseline, sameDelay, longerDelay] = ["0.1", "0.1", "0.3"].map((delay, index) => {
+    const path = join(directory, `delayed-${index}.mp4`);
+    execFileSync("ffmpeg", [
+      "-v", "error", "-i", video, "-itsoffset", delay, "-i", video,
+      "-map", "0:v", "-map", "1:a", "-c", "copy", path,
+    ]);
+    return path;
+  }) as [string, string, string];
+
+  // when
+  const kinds = [sameDelay, longerDelay].map(
+    (rendered) => compareWithBaselineVideo({revision: "HEAD", path: baseline}, rendered, directory).kind,
+  );
+
+  // then
+  assert.deepEqual(kinds, ["no visible change", "different sound"]);
 });
 
 test("a render without a baseline video needs an upload", () => {

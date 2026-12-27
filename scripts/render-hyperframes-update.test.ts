@@ -211,7 +211,7 @@ test("a Renovate update fails on a visible change against the README attachment 
 
   assert.equal(status, 1);
   assert.equal(outputs["verdict"], "re-upload");
-  assert.match(stderr, new RegExp(`visible change against the README attachment\\s+at ${MAIN_URL}`));
+  assert.match(stderr, new RegExp(`looks or sounds different from the README attachment\\s+at ${MAIN_URL}`));
   assert.ok(stderr.includes(REUPLOAD));
   assert.match(stderr, /"What needs a person" under "Updating HyperFrames" in docs\/demo\/README\.md/);
   assert.doesNotMatch(stderr, /Also missing/);
@@ -301,7 +301,7 @@ test("a committed video that differs from the README attachment is incomplete wh
 
   assert.equal(status, 1);
   assert.equal(outputs["verdict"], "incomplete");
-  assert.match(outputs["detail"] ?? "", /demo embed still holds main's attachment URL, but the committed video differs visibly/);
+  assert.match(outputs["detail"] ?? "", /demo embed still holds main's attachment URL, but the committed video looks or sounds different/);
   assert.doesNotMatch(outputs["detail"] ?? "", /does not reproduce/);
   assert.match(stderr, /The README demo update is incomplete/);
 });
@@ -371,7 +371,7 @@ test("a comparison that failed fails the check as a failed render, never as a vi
     assert.equal(outcome.outputs["verdict"], "failed");
     assert.equal(outcome.outputs["detail"], undefined);
     assert.ok(outcome.stderr.includes(FAILED));
-    assert.doesNotMatch(outcome.stderr, /visible change against|does not reproduce/);
+    assert.doesNotMatch(outcome.stderr, /looks or sounds different|does not reproduce/);
   }
   assert.match(attachmentFailed.stderr, /comparison with the README attachment at \S+ failed, so CI cannot tell whether the demo changed/);
   assert.match(renderFailed.stderr, /comparison with the committed docs\/assets\/demo\.mp4 failed, so CI cannot tell whether it reproduces/);

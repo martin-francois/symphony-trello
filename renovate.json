@@ -293,7 +293,7 @@
       ]
     },
     {
-      "description": "HyperFrames renders the README demo video. The HyperFrames Renovate automation workflow re-renders the demo with the proposed version on the pull request and fails its readme-demo-render check when the result differs visibly from the README video attachment; nothing is committed for a clean render. platformAutomerge stays off until readme-demo-render is a required check, because GitHub's native auto-merge waits only for required checks. See ADR 0149.",
+      "description": "HyperFrames renders the README demo video. The HyperFrames Renovate automation workflow re-renders the demo with the proposed version on the pull request and fails its readme-demo-render check when the result looks or sounds different from the README video attachment; nothing is committed for a clean render. platformAutomerge stays off until readme-demo-render is a required check, because GitHub's native auto-merge waits only for required checks. See ADR 0149.",
       "matchDatasources": [
         "npm"
       ],
@@ -308,7 +308,7 @@
       ],
       "prBodyNotes": [
         "HyperFrames renders the README demo video. The `readme-demo-render` check of the HyperFrames Renovate automation workflow renders the demo with this version and compares it with the README video attachment. The committed `docs/assets/demo.mp4`, `docs/assets/readme-demo-poster.png` and `docs/demo/render-manifest.json` stay as they are: the manifest records the version they were rendered with, and a newer version alone does not make them stale.",
-        "If the render says `keep the existing README video attachment`, no frame differs visibly and the check passes. Renovate merges eligible updates once every check is green; major updates require manual merge. If it says `re-upload the README video attachment`, the check fails and the workflow labels this pull request `needs-maintainer-review`; a person then follows \"What needs a person\" under \"Updating HyperFrames\" in `docs/demo/README.md`."
+        "If the render says `keep the existing README video attachment`, the demo looks and sounds the same and the check passes. Renovate merges eligible updates once every check is green; major updates require manual merge. If it says `re-upload the README video attachment`, the check fails and the workflow labels this pull request `needs-maintainer-review`; a person then follows \"What needs a person\" under \"Updating HyperFrames\" in `docs/demo/README.md`."
       ]
     },
     {
