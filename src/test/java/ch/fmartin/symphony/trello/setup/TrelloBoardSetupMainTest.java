@@ -6264,6 +6264,12 @@ final class TrelloBoardSetupMainTest {
                 .stdoutDoesNotContain("Imported Trello board", "Wrote workflow");
         assertThat(workflow).doesNotExist();
         assertThat(manifest).doesNotExist();
+        assertThat(FailureReportEnvironment.stateHome(tempDir).resolve("troubleshooting"))
+                .as("the failure report stays in the temporary directory")
+                .isDirectoryContaining("glob:**/setup-failure-*.md");
+        assertThat(tempDir.resolve(DiagnosticsTokenHasher.KEY_FILE_NAME))
+                .as("the diagnostics key of the report stays in the temporary directory")
+                .exists();
     }
 
     @Test
@@ -8068,17 +8074,12 @@ final class TrelloBoardSetupMainTest {
     }
 
     private CliRunResult runCli(Map<String, String> properties, String... args) {
-        args = withIsolatedDirectCredentialEnv(args);
-        var stdout = new ByteArrayOutputStream();
-        var stderr = new ByteArrayOutputStream();
-        int exitCode = TrelloBoardSetupMain.run(
-                args,
-                new PrintStream(stdout, true, StandardCharsets.UTF_8),
-                new PrintStream(stderr, true, StandardCharsets.UTF_8),
-                TrelloBoardSetup.CodexModelDefaults.fallback(),
-                properties);
-        return new CliRunResult(
-                exitCode, stdout.toString(StandardCharsets.UTF_8), stderr.toString(StandardCharsets.UTF_8));
+        var result = new AtomicReference<CliRunResult>();
+        SetupSystemProperties.withLookup(properties::get, () -> {
+            result.set(runCli(args));
+            return result.get().exitCode();
+        });
+        return result.get();
     }
 
     private CliRunResult runNewBoardWithRuntimeEnv(Path workflow, Path env, boolean includeCredentials) {
@@ -8203,61 +8204,59 @@ final class TrelloBoardSetupMainTest {
     }
 
     private CliRunResult runCliWithEnvironment(Map<String, String> environment, String... args) {
-        var stdout = new ByteArrayOutputStream();
-        var stderr = new ByteArrayOutputStream();
         var setup = new TrelloBoardSetup(
                 new JsonMapper(), () -> CodexModelSelectionDefaults.of(TrelloBoardSetup.CodexModelDefaults.fallback()));
         var workerManager = new LocalWorkerManager(environment);
-        int exitCode = TrelloBoardSetupMain.run(
-                args,
+        return runMain(
                 new TrelloBoardSetupService(setup, workerManager, environment),
                 new LocalSetup(setup, new ProcessCommandRunner()),
                 workerManager,
-                new PrintStream(stdout, true, StandardCharsets.UTF_8),
-                new PrintStream(stderr, true, StandardCharsets.UTF_8));
-        return new CliRunResult(
-                exitCode, stdout.toString(StandardCharsets.UTF_8), stderr.toString(StandardCharsets.UTF_8));
+                args);
     }
 
     private CliRunResult runCli(TrelloBoardSetup setup, LocalWorkerManager workerManager, String... args) {
-        args = withIsolatedDirectCredentialEnv(args);
-        var stdout = new ByteArrayOutputStream();
-        var stderr = new ByteArrayOutputStream();
-        int exitCode = TrelloBoardSetupMain.run(
-                args,
+        return runMain(
                 new TrelloBoardSetupService(setup, workerManager, Map.of()),
                 new LocalSetup(setup, new ProcessCommandRunner(), Map.of(), new WorkflowConfigEditor(), workerManager),
                 workerManager,
-                new PrintStream(stdout, true, StandardCharsets.UTF_8),
-                new PrintStream(stderr, true, StandardCharsets.UTF_8));
-        return new CliRunResult(
-                exitCode, stdout.toString(StandardCharsets.UTF_8), stderr.toString(StandardCharsets.UTF_8));
+                withIsolatedDirectCredentialEnv(args));
     }
 
     private CliRunResult runCli(Supplier<TrelloBoardSetup.CodexModelDefaults> codexModelDefaults, String... args) {
-        args = withIsolatedDirectCredentialEnv(args);
-        var stdout = new ByteArrayOutputStream();
-        var stderr = new ByteArrayOutputStream();
-        int exitCode = TrelloBoardSetupMain.run(
-                args,
-                new PrintStream(stdout, true, StandardCharsets.UTF_8),
-                new PrintStream(stderr, true, StandardCharsets.UTF_8),
-                codexModelDefaults);
-        return new CliRunResult(
-                exitCode, stdout.toString(StandardCharsets.UTF_8), stderr.toString(StandardCharsets.UTF_8));
+        var setup =
+                new TrelloBoardSetup(new JsonMapper(), () -> CodexModelSelectionDefaults.of(codexModelDefaults.get()));
+        var workerManager = new LocalWorkerManager(System.getenv());
+        return runMain(
+                new TrelloBoardSetupService(setup, workerManager, System.getenv()),
+                new LocalSetup(setup, new ProcessCommandRunner()),
+                workerManager,
+                withIsolatedDirectCredentialEnv(args));
     }
 
     private CliRunResult runCliWithSelectionDefaults(
             CodexModelSelectionDefaults codexModelSelectionDefaults, String... args) {
-        args = withIsolatedDirectCredentialEnv(args);
-        var stdout = new ByteArrayOutputStream();
-        var stderr = new ByteArrayOutputStream();
         var setup = new TrelloBoardSetup(new JsonMapper(), codexModelSelectionDefaults);
-        int exitCode = TrelloBoardSetupMain.run(
-                args,
+        return runMain(
                 new TrelloBoardSetupService(setup),
                 new LocalSetup(setup, new ProcessCommandRunner()),
                 new LocalWorkerManager(System.getenv()),
+                withIsolatedDirectCredentialEnv(args));
+    }
+
+    private CliRunResult runMain(
+            TrelloBoardSetupService boardSetup,
+            LocalSetup localSetup,
+            LocalWorkerManager workerManager,
+            String... args) {
+        var stdout = new ByteArrayOutputStream();
+        var stderr = new ByteArrayOutputStream();
+        int exitCode = TrelloBoardSetupMain.run(
+                args,
+                boardSetup,
+                localSetup,
+                workerManager,
+                new CardHelperClient(System.getenv()),
+                FailureReportEnvironment.in(tempDir),
                 new PrintStream(stdout, true, StandardCharsets.UTF_8),
                 new PrintStream(stderr, true, StandardCharsets.UTF_8));
         return new CliRunResult(

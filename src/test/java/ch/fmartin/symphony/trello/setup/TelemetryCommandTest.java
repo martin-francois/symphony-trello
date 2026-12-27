@@ -353,6 +353,8 @@ final class TelemetryCommandTest {
                 new TrelloBoardSetupService(setup, workerManager, environment),
                 new LocalSetup(setup, new ProcessCommandRunner()),
                 workerManager,
+                new CardHelperClient(System.getenv()),
+                FailureReportEnvironment.in(tempDir),
                 new PrintStream(stdout, true, StandardCharsets.UTF_8),
                 new PrintStream(stderr, true, StandardCharsets.UTF_8));
         return new CliRunResult(

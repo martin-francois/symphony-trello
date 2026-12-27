@@ -31,7 +31,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Stack;
 import java.util.concurrent.Callable;
-import java.util.function.Supplier;
 import picocli.CommandLine;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
@@ -101,39 +100,8 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
 
     static int run(String[] args, PrintStream out, PrintStream err) {
         var json = new JsonMapper();
-        return runWithSelectionDefaults(
-                args, out, err, () -> new CodexModelDefaultsResolver(json).resolveSelectionDefaults());
-    }
-
-    static int run(
-            String[] args, PrintStream out, PrintStream err, TrelloBoardSetup.CodexModelDefaults codexModelDefaults) {
-        return runWithSelectionDefaults(args, out, err, () -> codexModelSelectionDefaults(codexModelDefaults));
-    }
-
-    static int run(
-            String[] args,
-            PrintStream out,
-            PrintStream err,
-            TrelloBoardSetup.CodexModelDefaults codexModelDefaults,
-            Map<String, String> properties) {
-        return SetupSystemProperties.withLookup(properties::get, () -> run(args, out, err, codexModelDefaults));
-    }
-
-    static int run(
-            String[] args,
-            PrintStream out,
-            PrintStream err,
-            Supplier<TrelloBoardSetup.CodexModelDefaults> codexModelDefaults) {
-        return runWithSelectionDefaults(args, out, err, () -> CodexModelSelectionDefaults.of(codexModelDefaults.get()));
-    }
-
-    private static int runWithSelectionDefaults(
-            String[] args,
-            PrintStream out,
-            PrintStream err,
-            Supplier<CodexModelSelectionDefaults> codexModelSelectionDefaults) {
-        var json = new JsonMapper();
-        var boardSetup = new TrelloBoardSetup(json, codexModelSelectionDefaults);
+        var boardSetup =
+                new TrelloBoardSetup(json, () -> new CodexModelDefaultsResolver(json).resolveSelectionDefaults());
         var workerManager = new LocalWorkerManager(System.getenv());
         return run(
                 args,
@@ -142,11 +110,6 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
                 workerManager,
                 out,
                 err);
-    }
-
-    private static CodexModelSelectionDefaults codexModelSelectionDefaults(
-            TrelloBoardSetup.CodexModelDefaults codexModelDefaults) {
-        return CodexModelSelectionDefaults.of(codexModelDefaults);
     }
 
     private static BufferedReader standardInputReader() {
@@ -173,6 +136,20 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
             CardCommandRunner cardCommands,
             PrintStream out,
             PrintStream err) {
+        return run(args, boardSetup, localSetup, workerManager, cardCommands, System.getenv(), out, err);
+    }
+
+    /// Tests pass their own environment for failure reports, so that a report never lands in the
+    /// state directory of the process.
+    static int run(
+            String[] args,
+            TrelloBoardSetupService boardSetup,
+            LocalSetup localSetup,
+            LocalWorkerManager workerManager,
+            CardCommandRunner cardCommands,
+            Map<String, String> reportEnvironment,
+            PrintStream out,
+            PrintStream err) {
         String[] effectiveArgs = InstalledCliDefaults.apply(args, System.getenv());
         BufferedReader input = standardInputReader(); // NOPMD - System.in is process-owned.
         CommandLine commandLine = new CommandLine(
@@ -187,7 +164,8 @@ public final class TrelloBoardSetupMain implements Callable<Integer> {
                 .setExecutionExceptionHandler((exception, ignored, parseResult) -> {
                     SetupLocalCommandFactory.printExecutionFailure(err, exception, errorCode(exception));
                     if (!(exception instanceof ParameterException)) {
-                        SetupDiagnosticReporter.reportFailure(exception, effectiveArgs, input, out, err);
+                        SetupDiagnosticReporter.reportFailure(
+                                exception, effectiveArgs, reportEnvironment, input, out, err);
                     }
                     return exitCode(errorCode(exception));
                 })

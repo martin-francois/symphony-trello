@@ -416,18 +416,24 @@ final class SetupDiagnosticReporter {
     }
 
     static Optional<Path> reportFailure(
-            Exception exception, String[] args, BufferedReader input, PrintStream out, PrintStream err) {
-        return reportFailure(exception, args, input, out, err, workflowPathResolution(List.of(args)));
+            Exception exception,
+            String[] args,
+            Map<String, String> environment,
+            BufferedReader input,
+            PrintStream out,
+            PrintStream err) {
+        return reportFailure(exception, args, environment, input, out, err, workflowPathResolution(List.of(args)));
     }
 
     static Optional<Path> reportSetupLocalFailure(
             Exception exception, String[] args, BufferedReader input, PrintStream out, PrintStream err) {
-        return reportFailure(exception, args, input, out, err, WorkflowPathResolution.CONFIG_DIR);
+        return reportFailure(exception, args, System.getenv(), input, out, err, WorkflowPathResolution.CONFIG_DIR);
     }
 
     private static Optional<Path> reportFailure(
             Exception exception,
             String[] args,
+            Map<String, String> environment,
             BufferedReader input,
             PrintStream out,
             PrintStream err,
@@ -435,7 +441,7 @@ final class SetupDiagnosticReporter {
         if (!shouldReport(exception)) {
             return Optional.empty();
         }
-        var reporter = new SetupDiagnosticReporter(System.getenv(), new ProcessCommandRunner());
+        var reporter = new SetupDiagnosticReporter(environment, new ProcessCommandRunner());
         List<String> arguments = List.of(args);
         if (arguments.contains("--dry-run")) {
             return Optional.empty();
