@@ -15,13 +15,13 @@ param(
   [Alias("-bin-dir", "bin-dir", "--bin-dir")]
   [string]$BinDir = $(Join-Path $(if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }) (Join-Path ".local" "bin")),
   [Alias("-version", "--version")]
-  [string]$Version = $(if ($env:SYMPHONY_TRELLO_VERSION) { $env:SYMPHONY_TRELLO_VERSION } else { "1.2.0" }), # x-release-please-version
+  [string]$Version = $(if ($env:SYMPHONY_TRELLO_VERSION) { $env:SYMPHONY_TRELLO_VERSION } else { "2.0.0" }), # x-release-please-version
   [Alias("-from-source", "from-source", "--from-source")]
   [switch]$FromSource,
   [Alias("-repo", "--repo")]
   [string]$Repo = $(if ($env:SYMPHONY_TRELLO_REPO_URL) { $env:SYMPHONY_TRELLO_REPO_URL } else { "https://github.com/martin-francois/symphony-trello.git" }),
   [Alias("-ref", "--ref")]
-  [string]$Ref = $(if ($env:SYMPHONY_TRELLO_REF) { $env:SYMPHONY_TRELLO_REF } else { "v1.2.0" }), # x-release-please-version
+  [string]$Ref = $(if ($env:SYMPHONY_TRELLO_REF) { $env:SYMPHONY_TRELLO_REF } else { "v2.0.0" }), # x-release-please-version
   [switch]$Help,
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$RemainingArgs = @()
@@ -65,7 +65,7 @@ trap {
 $ScriptBoundParameters = @{} + $PSBoundParameters
 $NamedTextParameters = @($ScriptBoundParameters.Keys | Where-Object { $ScriptBoundParameters[$_] -is [string] } | Sort-Object)
 $OriginalPath = $env:PATH
-$DefaultVersion = "1.2.0" # x-release-please-version
+$DefaultVersion = "2.0.0" # x-release-please-version
 # The signer identity pins the release workflow and branch, so a valid Sigstore bundle from another
 # workflow, branch, or repository still fails. ADR 0103 explains the choice.
 $ReleaseRepository = "martin-francois/symphony-trello"
