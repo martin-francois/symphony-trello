@@ -173,7 +173,8 @@ final class WorkflowMigrationFixture {
         try {
             return new MigrationRun(migration.run(request, terminal), terminal.stdout(), Optional.empty());
         } catch (TrelloBoardSetupException e) {
-            return new MigrationRun(CliExitCodes.SETUP_FAILURE, terminal.stdout(), Optional.of(e.code()));
+            return new MigrationRun(
+                    CliExitCodes.SETUP_FAILURE, terminal.stdout() + e.getMessage(), Optional.of(e.code()));
         }
     }
 

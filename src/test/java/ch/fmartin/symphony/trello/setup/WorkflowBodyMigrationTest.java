@@ -172,7 +172,7 @@ final class WorkflowBodyMigrationTest {
                         "Guide: https://github.com/martin-francois/symphony-trello/blob/v" + RUNNING_VERSION
                                 + "/README.md#migrate-generated-workflows",
                         direction.manualNote)
-                .doesNotContain("Replace the generated body");
+                .doesNotContain("Replace the generated body", "symphony-trello start");
         assertThat(workflow.path()).hasContent(workflow.content());
         assertThat(preview).hasContent(targetBody(GITHUB_INPUTS));
     }
@@ -503,11 +503,7 @@ final class WorkflowBodyMigrationTest {
         Path source = configDir.resolve("source.md");
         Files.writeString(source, managed.content());
         fixture.record(source, OLDER_VERSION, NON_GITHUB_INPUTS, otherVersionBody(NON_GITHUB_INPUTS));
-        Path manifest = configDir.resolve(ConnectedBoardManifest.FILE_NAME);
-        var json = ConnectedBoardRepository.jsonMapper();
-        var document = json.readTree(manifest.toFile());
-        ((ObjectNode) document.path("boards").get(0)).put("sourceWorkflowPath", source.toString());
-        json.writeValue(manifest.toFile(), document);
+        importedFrom(source);
 
         // when
         MigrationRun run = fixture.run(fixture.explicitWorkflow(source, false), "y");
@@ -516,6 +512,63 @@ final class WorkflowBodyMigrationTest {
         assertThat(run.exitCode()).as(run.output()).isZero();
         assertThat(managed.path()).hasContent(workflowFile(NON_GITHUB_INPUTS, targetBody(NON_GITHUB_INPUTS)));
         assertThat(source).hasContent(managed.content());
+    }
+
+    @Test
+    void markingAnEditedSourceIsRefusedUntilTheManagedCopyHasTheEdit() throws Exception {
+        // given
+        GeneratedWorkflow managed =
+                fixture.generatedBy(OLDER_VERSION, "Imported", GITHUB_INPUTS, body -> HAND_WRITTEN_BODY);
+        Path source = Files.createDirectories(configDir.resolve("project")).resolve("WORKFLOW.md");
+        Files.writeString(source, workflowFile(GITHUB_INPUTS, targetBody(GITHUB_INPUTS)));
+        importedFrom(source);
+
+        // when
+        MigrationRun refused = fixture.run(fixture.explicitWorkflow(source, true));
+        Optional<GeneratedWorkflowRecord> recordAfterRefusal = fixture.recorded(managed.path());
+        Files.copy(source, managed.path(), StandardCopyOption.REPLACE_EXISTING);
+        MigrationRun applied = fixture.run(fixture.explicitWorkflow(source, true));
+
+        // then
+        assertThat(refused.failureCode()).hasValue("setup_workflow_not_applied");
+        assertThat(refused.output())
+                .contains("symphony-trello start --config-dir '" + configDir + "' --workflow '" + source + "'");
+        assertThat(recordAfterRefusal)
+                .get()
+                .extracting(GeneratedWorkflowRecord::symphonyVersion)
+                .isEqualTo(OLDER_VERSION);
+        assertThat(applied.exitCode()).as(applied.output()).isZero();
+        assertThat(fixture.recorded(managed.path()))
+                .get()
+                .extracting(GeneratedWorkflowRecord::symphonyVersion)
+                .isEqualTo(RUNNING_VERSION);
+    }
+
+    @Test
+    void manualStepsForAWorkflowOutsideTheConfigDirectoryApplyItBeforeRecordingIt() throws Exception {
+        // given
+        Path workflow = Files.createDirectories(configDir.resolve("project")).resolve("WORKFLOW.md");
+        Files.writeString(workflow, workflowFile(GITHUB_INPUTS, HAND_WRITTEN_BODY));
+
+        // when
+        MigrationRun run = fixture.run(fixture.explicitWorkflow(workflow, false));
+
+        // then
+        String options = " --config-dir '" + configDir + "' --workflow '" + workflow + "'";
+        assertThat(run.output())
+                .containsSubsequence(
+                        "    3. ",
+                        "      symphony-trello start" + options,
+                        "    4. ",
+                        "      symphony-trello migrate-workflows" + options + " --mark-migrated");
+    }
+
+    private void importedFrom(Path source) throws IOException {
+        Path manifest = configDir.resolve(ConnectedBoardManifest.FILE_NAME);
+        var json = ConnectedBoardRepository.jsonMapper();
+        var document = json.readTree(manifest.toFile());
+        ((ObjectNode) document.path("boards").get(0)).put("sourceWorkflowPath", source.toString());
+        json.writeValue(manifest.toFile(), document);
     }
 
     @Test

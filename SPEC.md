@@ -1098,7 +1098,8 @@ This Java implementation provides:
   a pending deletion. Section 19.9 defines both.
 
 `start --workflow PATH` MUST validate and copy an external workflow into the active config directory,
-register its canonical board, and then start the managed copy. Relative credential and workspace
+register its canonical board, and then start the managed copy. The first import of a source MUST print
+the path of the managed copy and say that later edits of the source need another start. Relative credential and workspace
 paths retain their source-directory meaning. The original path remains a selector alias. Starting
 that original path again imports a fresh snapshot; starting the managed path does not reread the
 original. Starting a workflow file that already lies in the config directory, such as a managed
@@ -5770,7 +5771,12 @@ Interaction:
   workflow as `<workflow file>.symphony-<version>-body.txt` when an inputs record or
   metadata-derived inputs are available, explain how to compare and copy it, print a durable link to the matching release
   documentation for release versions, and explain `--mark-migrated`, which records the target
-  body as the workflow's provenance without changing the workflow.
+  body as the workflow's provenance without changing the workflow. For a workflow outside the config
+  directory, the explanation MUST first give the `start --workflow` command that applies the edited
+  file to the managed copy.
+- When `--mark-migrated` selects a connection by its external source and the body of the managed copy
+  differs from the source, the command MUST fail with `setup_workflow_not_applied` and MUST NOT
+  record anything.
 - `--dry-run` MUST show the same classifications and proposed actions without writing any file.
 - With `--non-interactive`, the command MUST NOT ask, MUST NOT change workflows, and MUST NOT write
   preview files. It reports the classifications and tells the operator to run the command in a
