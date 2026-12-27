@@ -28,6 +28,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -40,6 +41,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -2419,7 +2422,11 @@ final class InstallerScriptTest {
         assumeTrue(commandExists("bash"));
         Path home = temporaryDirectory.resolve(scenario.slug() + "-home");
         Files.createDirectories(home);
-        Map<String, String> environment = Map.of("HOME", home.toString(), scenario.environmentVariable(), "/etc");
+        Map<String, String> environment =
+                new HashMap<>(Map.of("HOME", home.toString(), scenario.environmentVariable(), scenario.directory()));
+        if (scenario.macOs()) {
+            environment.put("SYMPHONY_TRELLO_TEST_OS", "Darwin");
+        }
 
         // when
         ProcessResult install = run(environment, "bash", "install.sh", "--dry-run", "--no-onboard");
@@ -2434,20 +2441,66 @@ final class InstallerScriptTest {
                 .doesNotContain("Install:");
         assertThat(uninstall.output())
                 .contains("Symphony config, workspace, and state paths must point to dedicated directories.")
-                .doesNotContain("Will remove if present:", "WOULD REMOVE  /etc");
+                .doesNotContain("Will remove if present:", "WOULD REMOVE");
     }
 
     private static Stream<BroadLocalDataRootOverrideScenario> posixBroadLocalDataRootOverrideScenarios() {
         return Stream.of(
                 new BroadLocalDataRootOverrideScenario(
-                        "config override", "broad-config", "SYMPHONY_TRELLO_CONFIG_DIR", "--remove-config"),
+                        "config override",
+                        "broad-config",
+                        "SYMPHONY_TRELLO_CONFIG_DIR",
+                        "/etc",
+                        false,
+                        "--remove-config"),
                 new BroadLocalDataRootOverrideScenario(
                         "workspace override",
                         "broad-workspace",
                         "SYMPHONY_TRELLO_WORKSPACE_ROOT",
+                        "/etc",
+                        false,
                         "--remove-workspaces"),
                 new BroadLocalDataRootOverrideScenario(
-                        "state override", "broad-state", "SYMPHONY_TRELLO_STATE_HOME", "--remove-state"));
+                        "state override", "broad-state", "SYMPHONY_TRELLO_STATE_HOME", "/etc", false, "--remove-state"),
+                new BroadLocalDataRootOverrideScenario(
+                        "macOS target of /etc",
+                        "macos-etc",
+                        "SYMPHONY_TRELLO_CONFIG_DIR",
+                        "/private/etc",
+                        true,
+                        "--remove-config"),
+                new BroadLocalDataRootOverrideScenario(
+                        "macOS home directories",
+                        "macos-users",
+                        "SYMPHONY_TRELLO_WORKSPACE_ROOT",
+                        "/Users",
+                        true,
+                        "--remove-workspaces"),
+                new BroadLocalDataRootOverrideScenario(
+                        "macOS applications",
+                        "macos-applications",
+                        "SYMPHONY_TRELLO_STATE_HOME",
+                        "/Applications",
+                        true,
+                        "--remove-state"));
+    }
+
+    @EnabledOnOs(OS.MAC)
+    @ParameterizedTest
+    @ValueSource(strings = {"/users", "/System/Volumes/Data", "/System/Volumes/Data/Users"})
+    void uninstallRejectsOtherNamesOfMacOsSystemDirectories(String directory) throws Exception {
+        // given
+        assumeTrue(Files.isDirectory(Path.of(directory)));
+        Path home = Files.createDirectory(temporaryDirectory.resolve("other-names-home"));
+        Map<String, String> environment = Map.of("HOME", home.toString(), "SYMPHONY_TRELLO_WORKSPACE_ROOT", directory);
+
+        // when
+        ProcessResult uninstall = run(
+                environment, "bash", "uninstall.sh", "--dry-run", "--yes", "--yes-local-data", "--remove-workspaces");
+
+        // then
+        assertThat(uninstall.exitCode()).as(uninstall.output()).isEqualTo(2);
+        assertThat(uninstall.output()).doesNotContain("WOULD REMOVE");
     }
 
     /// The macOS system bash is 3.2. It expands quotes inside a replacement differently from later versions.
@@ -2470,7 +2523,7 @@ final class InstallerScriptTest {
     }
 
     private record BroadLocalDataRootOverrideScenario(
-            String name, String slug, String environmentVariable, String removeFlag) {
+            String name, String slug, String environmentVariable, String directory, boolean macOs, String removeFlag) {
         @Override
         public String toString() {
             return name;
