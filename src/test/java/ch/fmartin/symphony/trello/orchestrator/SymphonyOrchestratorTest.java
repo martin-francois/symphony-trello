@@ -849,6 +849,33 @@ final class SymphonyOrchestratorTest {
     }
 
     @Test
+    void candidateFetchCountPublishesCapturedCandidateList() throws Exception {
+        // given
+        var tracker = new FakeTracker(List.of());
+        Card lateCard = TestCards.card("card-1", "TRELLO-late", "Todo");
+        EffectiveConfig config = mock();
+        var countedFetch = new PausePoint("the counted candidate fetch");
+        tracker.candidateFetchCountedHook = countedFetch::pause;
+
+        // when
+        CompletableFuture<List<Card>> firstFetch =
+                CompletableFuture.supplyAsync(() -> tracker.fetchCandidateCards(config), OWN_PLATFORM_THREAD);
+        try {
+            countedFetch.awaitPaused();
+            assertThat(tracker.candidateFetches).hasValue(1);
+            tracker.setCandidates(List.of(lateCard));
+        } finally {
+            countedFetch.resume();
+        }
+
+        // then
+        assertThat(firstFetch.get(WAIT_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
+                .isEmpty();
+        assertThat(tracker.fetchCandidateCards(config)).containsExactly(lateCard);
+        assertThat(tracker.candidateFetches).hasValue(2);
+    }
+
+    @Test
     void refreshRequestedDuringActiveTickRunsImmediatelyAfterTickCompletes() throws Exception {
         // given
         Path workflow = tempDir.resolve("WORKFLOW.md");

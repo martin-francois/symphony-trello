@@ -980,6 +980,7 @@ final class SymphonyOrchestratorTestSupport {
         volatile Card preparedCard;
         volatile RuntimeException resolveBoardIdFailure;
         volatile RuntimeException prepareForDispatchFailure;
+        volatile Runnable candidateFetchCountedHook = () -> {};
         volatile Runnable stateFetchHook = () -> {};
         volatile boolean resolveConfiguredBoardId;
         final AtomicReference<RateLimitPressure> rateLimitPressure = new AtomicReference<>(RateLimitPressure.NONE);
@@ -1024,8 +1025,11 @@ final class SymphonyOrchestratorTestSupport {
 
         @Override
         public List<Card> fetchCandidateCards(EffectiveConfig config) {
+            // Publish the fetch count only after capturing the list observed by this fetch.
+            List<Card> fetchedCandidates = candidates;
             candidateFetches.incrementAndGet();
-            return candidates;
+            candidateFetchCountedHook.run();
+            return fetchedCandidates;
         }
 
         @Override
