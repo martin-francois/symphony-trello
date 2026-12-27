@@ -5,6 +5,7 @@ import static ch.fmartin.symphony.trello.TextCharacterMatchers.ISO_CONTROL_CHARA
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -203,8 +204,19 @@ final class CliInputValidation {
     }
 
     static void rejectExistingNonDirectoryPath(String optionName, Path value) {
-        if (Files.exists(value) && !Files.isDirectory(value)) {
+        if (isKnownNonDirectory(value)) {
             throw new TrelloBoardSetupException("setup_invalid_arguments", optionName + " must be a directory.");
+        }
+    }
+
+    /// A restricted agent runs card commands in a sandbox that denies the config and state
+    /// directories. On macOS that also hides their type, although the paths still exist, so only a
+    /// type that can be read counts against a path.
+    private static boolean isKnownNonDirectory(Path value) {
+        try {
+            return !Files.readAttributes(value, BasicFileAttributes.class).isDirectory();
+        } catch (IOException missingOrHidden) {
+            return false;
         }
     }
 

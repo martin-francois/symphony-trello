@@ -1,6 +1,7 @@
 package ch.fmartin.symphony.trello.setup;
 
 import static ch.fmartin.symphony.trello.setup.InstallerScriptFixture.directoryLink;
+import static ch.fmartin.symphony.trello.setup.InstallerScriptFixture.shellQuote;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import ch.fmartin.symphony.trello.CliExitCodes;
 import ch.fmartin.symphony.trello.process.PlatformEnvironment;
 import ch.fmartin.symphony.trello.testsupport.CliRunResult;
+import ch.fmartin.symphony.trello.testsupport.CodexSandbox;
 import ch.fmartin.symphony.trello.testsupport.CredentialSentinels;
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloBoard;
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
@@ -43,6 +45,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -176,6 +180,50 @@ final class CardHelperProcessTest {
                         .stderrContains("cannot resolve connected board")
                         .stderrDoesNotContain("card_helper_unavailable");
                 assertThat(CardHelperFiles.from(paths).ready()).isRegularFile();
+            } finally {
+                manager.stop(paths, out);
+            }
+        }
+    }
+
+    /// The sandboxes of the platforms hide a denied directory differently, so only the real one shows
+    /// whether the client still reaches the helper.
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    @Test
+    void cardCommandReachesTheHelperFromTheInstalledCodexSandbox() throws Exception {
+        // given
+        Path root = temporary.toRealPath();
+        var paths = new LocalWorkerPaths(
+                Files.createDirectory(root.resolve("app")),
+                Files.createDirectory(root.resolve("config")),
+                root.resolve("workspaces"),
+                root.resolve("state"));
+        Path workspace = Files.createDirectory(root.resolve("agent"));
+        String script = """
+                export SYMPHONY_TRELLO_APP_HOME=%s SYMPHONY_TRELLO_CONFIG_DIR=%s SYMPHONY_TRELLO_STATE_HOME=%s
+                unset SYMPHONY_TRELLO_MANIFEST
+                exec %s -cp %s %s card list
+                """.formatted(
+                        shellQuote(paths.appHome().toString()),
+                        shellQuote(paths.configDir().toString()),
+                        shellQuote(paths.stateHome().toString()),
+                        shellQuote(Path.of(System.getProperty("java.home"), "bin", "java")
+                                .toString()),
+                        shellQuote(System.getProperty("java.class.path")),
+                        TrelloBoardSetupMain.class.getName());
+        var manager = new CardHelperManager();
+        try (var out = new PrintStream(OutputStream.nullOutputStream())) {
+            manager.start(paths, out);
+            try {
+                String profile = CardHelperProfile.render(paths, workspace, Map.of());
+                String name =
+                        "symphony-cards-" + CardHelperFiles.from(paths).root().getFileName();
+
+                // when
+                CliRunResult card = CodexSandbox.run(profile, name, workspace, script);
+
+                // then
+                card.assertFailure(CliExitCodes.SETUP_FAILURE).stderrContains("cannot resolve connected board");
             } finally {
                 manager.stop(paths, out);
             }
