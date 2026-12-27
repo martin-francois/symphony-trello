@@ -1006,8 +1006,9 @@ validate_command_directory() {
 }
 
 shell_literal() {
-  local value="$1"
-  value="${value//\'/\'\\\'\'}"
+  # The bash 3.2 of macOS keeps backslashes from a replacement written inline.
+  local value="$1" quote="'\\''"
+  value=${value//\'/"$quote"}
   printf "'%s'" "$value"
 }
 
