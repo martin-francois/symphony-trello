@@ -2778,7 +2778,9 @@ User-input-required policy:
 
 Timeouts:
 
-- `codex.read_timeout_ms`: request/response timeout during startup and sync requests
+- `codex.read_timeout_ms`: request/response timeout during startup and sync requests. The
+  `thread/start` request of a sandboxed session MUST wait at least 60 seconds, because Codex checks
+  the protected paths in separate sandboxed processes before it answers
 - `codex.turn_timeout_ms`: maximum silence interval while a turn stream is active; each
   app-server output resets it, so it is not a total turn runtime cap
 - `codex.stall_timeout_ms`: enforced by orchestrator based on event inactivity

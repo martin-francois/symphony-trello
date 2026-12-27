@@ -1934,9 +1934,11 @@ installed Codex CLI/app-server default or `codex.command` configuration decides 
 `codex.turn_timeout_ms` is how long a running Codex turn may go without any app-server output. Every
 output line resets it, so a turn that keeps producing output isn't cut off after an hour; the
 timeout fires only when the app-server stays silent for that long. `codex.read_timeout_ms` limits
-app-server startup and request/response reads. `codex.stall_timeout_ms` controls how long Symphony
-waits without Codex events before killing the worker and scheduling a retry. Set `stall_timeout_ms`
-to `0` only when you intentionally want to disable stall detection for that workflow.
+app-server startup and request/response reads. Starting a sandboxed session gets at least 60
+seconds, even with a lower value, because Codex first checks the files it must protect.
+`codex.stall_timeout_ms` controls how long Symphony waits without Codex events before killing the
+worker and scheduling a retry. Set `stall_timeout_ms` to `0` only when you intentionally want to
+disable stall detection for that workflow.
 
 ### Workspace-Local Skills
 

@@ -40,6 +40,10 @@ import tools.jackson.databind.node.ObjectNode;
 public class CodexAppServerClient {
     private static final Logger LOG = Logger.getLogger(CodexAppServerClient.class);
 
+    /// With paths that the agent must not read, Codex 0.180.0 checks files in dozens of short sandboxed
+    /// processes before it answers `thread/start`. On a busy machine that took almost 5 seconds.
+    static final Duration MINIMUM_SANDBOXED_THREAD_START_TIMEOUT = Duration.ofMinutes(1);
+
     private final ObjectMapper json;
     private final TrelloHandoffToolHandler trelloTools;
     private final Clock clock;
@@ -112,7 +116,7 @@ public class CodexAppServerClient {
                     session,
                     "thread/start",
                     threadStartParams(config, workspace, permissions),
-                    config.codex().readTimeout());
+                    threadStartTimeout(config.codex()));
             permissions.requireSelected(thread);
             String threadId = thread.at("/thread/id").asString(null);
             if (threadId == null) {
@@ -177,6 +181,13 @@ public class CodexAppServerClient {
         } catch (Exception e) {
             return sessionFailure(e);
         }
+    }
+
+    static Duration threadStartTimeout(EffectiveConfig.CodexConfig codex) {
+        Duration configured = codex.readTimeout();
+        return codex.bypassesSandbox() || configured.compareTo(MINIMUM_SANDBOXED_THREAD_START_TIMEOUT) > 0
+                ? configured
+                : MINIMUM_SANDBOXED_THREAD_START_TIMEOUT;
     }
 
     static AgentRunResult sessionFailure(Exception failure) {
