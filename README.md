@@ -50,16 +50,6 @@ curl -fsSL https://symphony-trello.fmartin.ch/install.sh | bash
 For Windows, WSL2 is recommended. Run the Linux installer inside WSL2.
 Native Windows PowerShell is best effort; see [Installer Reference](#installer-reference).
 
-Installed copies send one small usage report per day while a worker runs: a random installation ID,
-the registration date, the app version, OS family, release and architecture, which install-location
-overrides were set (names only, never paths), and how many boards are connected, imported, and
-created. It goes to the maintainer's PostHog EU project and is used only
-to improve Symphony for Trello. The first report is sent at the earliest five minutes after the
-first worker starts; after `symphony-trello telemetry enable`, the next report follows at the next
-worker check. `symphony-trello telemetry disable` turns it off, and setting
-`SYMPHONY_TRELLO_TELEMETRY_DISABLED=1` before installing keeps it off from the start. See
-[docs/telemetry-privacy.md](docs/telemetry-privacy.md) for the exact fields and your choices.
-
 Follow the prompts. When setup finishes, create a Trello card and move it to `Ready for Codex`.
 Symphony should move the card to `In Progress`, add or update one `## Codex Workpad` Trello comment
 with what Codex is doing, then move the card to the next review, blocked, merge, or done list when
@@ -1048,8 +1038,8 @@ default context locations under `$HOME`, so future updates and uninstall can fin
 without the original flags. Durable data is config and state/logs. Large generated data is app
 files, workspaces, and cache/dependency stores.
 
-An update that introduces usage reporting (see [Quick Start](#quick-start)) shows the notice on the
-next setup run and in the first worker log; `symphony-trello telemetry disable` turns it off.
+An update that introduces usage reporting (see [Safety Posture](#safety-posture)) shows the notice on
+the next setup run and in the first worker log; `symphony-trello telemetry disable` turns it off.
 
 The installer writes the command to `$HOME/.local/bin/symphony-trello` on macOS, Linux, and WSL2, or
 `$HOME\.local\bin\symphony-trello.ps1` on native Windows PowerShell. If that directory is not on
@@ -2395,6 +2385,16 @@ credential reads and config writes. Generated workflows use `workspaceWrite` so 
 workspace, and they enable network access so Codex can clone selected repository URLs or publish
 pull requests without disabling the filesystem sandbox. User-input and unsupported dynamic tool requests
 are answered without waiting indefinitely.
+
+Installed copies send one small usage report per day while a worker runs: a random installation ID,
+the registration date, the app version, OS family, release and architecture, which install-location
+overrides were set (names only, never paths), and how many boards are connected, imported, and
+created. It goes to the maintainer's PostHog EU project and is used only
+to improve Symphony for Trello. The first report is sent at the earliest five minutes after the
+first worker starts; after `symphony-trello telemetry enable`, the next report follows at the next
+worker check. `symphony-trello telemetry disable` turns it off, and setting
+`SYMPHONY_TRELLO_TELEMETRY_DISABLED=1` before installing keeps it off from the start. See
+[docs/telemetry-privacy.md](docs/telemetry-privacy.md) for the exact fields and your choices.
 
 ## Building 1.0.0 by the Numbers
 
