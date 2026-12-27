@@ -200,11 +200,11 @@ if [ "$stdin" = true ]; then
   scan_stream_file "$label" "$stdin_file"
 fi
 
-for file in "${files[@]}"; do
+for file in ${files[@]+"${files[@]}"}; do
   scan_explicit_file "$file"
 done
 
-for range in "${git_ranges[@]}"; do
+for range in ${git_ranges[@]+"${git_ranges[@]}"}; do
   git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "--git-range requires a Git worktree"
   log_file="$(mktemp)"
   temporary_files+=("$log_file")
