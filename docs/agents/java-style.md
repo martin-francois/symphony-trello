@@ -377,7 +377,7 @@ skill's advice.
   values, and should still be named when they represent a sentinel, limit, exit code, protocol
   value, status code, timeout, retry count, size, or another domain contract. Extract such values to
   a named constant at the narrowest sensible scope. When fixing one magic number, search for the same
-  concept nearby and update matching occurrences; create or suggest a follow-up issue for broader
+  concept nearby and update matching occurrences; create a follow-up issue for broader
   unrelated magic-number cleanup.
 - One mechanism per concern across commands. When several commands share a concern, above all a
   security rule such as where credentials may be sent, they share one implementation and one

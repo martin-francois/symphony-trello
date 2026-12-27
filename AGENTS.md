@@ -29,6 +29,11 @@ Commit History in Main checkboxes after every push. Pull-request review checks t
 Before starting any task, open [docs/agents/default-workflow.md](docs/agents/default-workflow.md)
 and follow it.
 
+Before finishing any task, report every discovered problem you leave unfixed as a GitHub issue in this
+repository, without being asked and even if a comment, report, or pull request already mentions it,
+as [Reporting discovered problems](docs/agents/default-workflow.md#reporting-discovered-problems)
+says.
+
 When a user corrects a repeatable mistake or states a generally useful working preference, make the
 durable agent-doc update proactively in the same change; do not wait for the user to explicitly ask
 for persistence. If the right persistence scope is unclear, ask before finishing.
