@@ -8,6 +8,7 @@ import ch.fmartin.symphony.trello.config.ConfigResolver;
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.function.UnaryOperator;
@@ -35,6 +36,60 @@ final class HookRunnerTest {
                 .hasMessageContaining("Hook before_run failed")
                 .hasMessageContaining("exit_code=7")
                 .hasMessageContaining("nope");
+    }
+
+    @Test
+    void requiredHookCompletesWithVerboseBuildOutput() throws Exception {
+        // given
+        Files.writeString(tempDir.resolve("build.log"), "Compilation finished for source file.\n".repeat(30_000));
+
+        // when
+        Throwable thrown =
+                catchThrowable(() -> hooks.runRequired("before_run", "exec cat build.log", tempDir, hooksConfig(5000)));
+
+        // then
+        assertThat(thrown).isNull();
+    }
+
+    @Test
+    void requiredVerboseHookFailurePreservesExitCodeAndBoundedUtf8Prefix() throws Exception {
+        // given
+        String prefix = "编".repeat(4096);
+        Files.writeString(tempDir.resolve("build.log"), prefix + "Compilation output.\n".repeat(60_000));
+
+        // when
+        Throwable thrown = catchThrowable(
+                () -> hooks.runRequired("before_run", "cat build.log; exit 7", tempDir, hooksConfig(5000)));
+
+        // then
+        assertThat(thrown)
+                .isInstanceOf(WorkspaceException.class)
+                .hasMessage("Hook before_run failed: exit_code=7 output=%s...", prefix);
+    }
+
+    @Test
+    void requiredHookTimeoutIncludesOutputAndStopsAttachedChild() throws Exception {
+        // given
+        String script = """
+                sleep 30 &
+                child=$!
+                trap 'wait "$child" || true; exit' TERM
+                printf '%s\n' "$child" > child.pid
+                printf '%s\n' 'build started'
+                wait "$child"
+                """;
+
+        // when
+        Throwable thrown = catchThrowable(() -> hooks.runRequired("before_run", script, tempDir, hooksConfig(2000)));
+
+        // then
+        assertThat(thrown)
+                .isInstanceOf(WorkspaceException.class)
+                .hasMessageContaining("timeout after 2000 ms")
+                .hasMessageContaining("build started");
+        long childPid =
+                Long.parseLong(Files.readString(tempDir.resolve("child.pid")).strip());
+        assertThat(ProcessHandle.of(childPid)).isEmpty();
     }
 
     @Test
@@ -89,8 +144,12 @@ final class HookRunnerTest {
     }
 
     private EffectiveConfig hooksConfig() {
+        return hooksConfig(2000);
+    }
+
+    private EffectiveConfig hooksConfig(int timeoutMillis) {
         return new ConfigResolver()
                 .resolve(new WorkflowDefinition(
-                        tempDir.resolve("WORKFLOW.md"), Map.of("hooks", Map.of("timeout_ms", 2000)), ""));
+                        tempDir.resolve("WORKFLOW.md"), Map.of("hooks", Map.of("timeout_ms", timeoutMillis)), ""));
     }
 }

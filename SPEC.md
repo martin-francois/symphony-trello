@@ -2352,6 +2352,8 @@ Execution contract:
   make hook behavior depend on host-specific shell initialization.
 - Hook timeout uses `hooks.timeout_ms`; default: `60000 ms`.
 - Log hook start, failures, and timeouts.
+- Java implementation: drain hook output during execution, retain a bounded diagnostic prefix for
+  failures and timeouts, and do not wait for output EOF after foreground process exit.
 
 Failure semantics:
 
@@ -4338,6 +4340,8 @@ that a second formatting pass leaves the source unchanged.
 - `before_run` hook runs before each attempt and failure/timeouts abort the current attempt
 - `after_run` hook runs after each attempt and failure/timeouts are logged and ignored
 - `before_remove` hook runs on cleanup and failures/timeouts are ignored
+- `HookRunnerTest` covers verbose successful and failing foreground hooks, bounded UTF-8 output,
+  timeout diagnostics, and attached-child cleanup.
 - Hook processes, `before_remove` included, do not receive the credential variables of a board that was
   connected after the worker started, and an unresolvable connected board does not block cleanup
 - Workspace path sanitization and root containment invariants are enforced before agent launch

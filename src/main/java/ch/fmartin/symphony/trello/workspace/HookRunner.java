@@ -6,9 +6,12 @@ import ch.fmartin.symphony.trello.process.RuntimeProcessShutdown;
 import ch.fmartin.symphony.trello.setup.ConnectedWorkflowResolver;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.function.UnaryOperator;
 import org.jboss.logging.Logger;
@@ -18,6 +21,11 @@ import org.jspecify.annotations.Nullable;
 public class HookRunner {
     private static final Logger LOG = Logger.getLogger(HookRunner.class);
     private static final int LOG_OUTPUT_LIMIT = 4_096;
+    // Three UTF-8 bytes per UTF-16 code unit suffice to detect character-level truncation,
+    // including one extra code unit beyond the preserved prefix.
+    private static final int CAPTURE_BYTE_LIMIT = 3 * (LOG_OUTPUT_LIMIT + 1);
+    private static final int READ_BUFFER_SIZE = 8_192;
+    private static final Duration OUTPUT_POLL_INTERVAL = Duration.ofMillis(5);
 
     private final UnaryOperator<EffectiveConfig> credentialProtection;
 
@@ -68,25 +76,73 @@ public class HookRunner {
         } catch (IOException e) {
             return HookResult.failure("start_failed: " + e.getMessage());
         }
-        try {
-            boolean finished = process.waitFor(config.hooks().timeout());
-            if (!finished) {
-                return HookResult.failure(
-                        "timeout after " + config.hooks().timeout().toMillis() + " ms");
+        try (InputStream input = process.getInputStream()) {
+            try {
+                var captured = new ByteArrayOutputStream(CAPTURE_BYTE_LIMIT);
+                boolean finished =
+                        waitForAndCapture(process, input, config.hooks().timeout(), captured);
+                String output = truncate(captured.toString(StandardCharsets.UTF_8));
+                if (!finished) {
+                    return HookResult.failure(
+                            "timeout after " + config.hooks().timeout().toMillis() + " ms output=" + output);
+                }
+                if (process.exitValue() == 0) {
+                    LOG.infof("hook=%s cwd=%s outcome=completed", name, cwd);
+                    return HookResult.success(output);
+                }
+                return HookResult.failure("exit_code=" + process.exitValue() + " output=" + output);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return HookResult.failure("interrupted");
+            } finally {
+                // Confirm process shutdown before closing its output pipe.
+                RuntimeProcessShutdown.stop(process);
             }
-            String output = truncate(new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
-            if (process.exitValue() == 0) {
-                LOG.infof("hook=%s cwd=%s outcome=completed", name, cwd);
-                return HookResult.success(output);
-            }
-            return HookResult.failure("exit_code=" + process.exitValue() + " output=" + output);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return HookResult.failure("interrupted");
         } catch (IOException e) {
             return HookResult.failure("output_read_failed: " + e.getMessage());
-        } finally {
-            RuntimeProcessShutdown.stop(process);
+        }
+    }
+
+    private static boolean waitForAndCapture(
+            Process process, InputStream input, Duration timeout, ByteArrayOutputStream captured)
+            throws IOException, InterruptedException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        byte[] buffer = new byte[READ_BUFFER_SIZE];
+        while (true) {
+            if (Thread.interrupted()) {
+                throw new InterruptedException();
+            }
+            boolean exited = !process.isAlive();
+            long remaining = deadline - System.nanoTime();
+            // Drain a snapshot of available bytes without waiting for EOF. A descendant can
+            // still hold the pipe open, so an unbounded read after exit would defeat the deadline.
+            int available = input.available();
+            if (available > 0) {
+                drainAvailable(input, buffer, captured, available);
+            }
+            if (exited) {
+                return true;
+            }
+            if (remaining <= 0) {
+                return false;
+            }
+            if (available == 0) {
+                process.waitFor(Duration.ofNanos(Math.min(remaining, OUTPUT_POLL_INTERVAL.toNanos())));
+            }
+        }
+    }
+
+    private static void drainAvailable(InputStream input, byte[] buffer, ByteArrayOutputStream captured, int available)
+            throws IOException {
+        int remaining = available;
+        while (remaining > 0) {
+            int count = input.read(buffer, 0, Math.min(buffer.length, remaining));
+            if (count <= 0) {
+                return;
+            }
+            int retained = Math.min(count, CAPTURE_BYTE_LIMIT - captured.size());
+            captured.write(buffer, 0, retained);
+            remaining -= count;
         }
     }
 
