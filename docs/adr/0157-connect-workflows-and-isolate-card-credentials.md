@@ -355,6 +355,14 @@ sessions from installing unrelated executables into that directory. Hooks and cu
 code; dependencies outside the installation require operator protection. An external agent needs
 an equivalent operator-configured profile; a child CLI cannot confine its parent.
 
+These rules make a session slower to start. With a denied path, Codex 0.180.0 checks files in about
+46 short sandboxed processes before it answers `thread/start`. On a busy machine that took 4 to 5
+seconds instead of 0.1, so sessions ran into the default `codex.read_timeout_ms` of 5 seconds, and
+several attempts in a row failed the same way. That request therefore waits at least 60 seconds in a
+sandboxed session. Raising the default was rejected: setup writes the value into every workflow, so
+existing workflows would keep 5 seconds, and the other requests would report a hanging app-server
+later. Reconsider the minimum when Codex checks protected paths without starting processes.
+
 A protected path can be a link, be below one, or lead through several. On Linux both profiles write
 deny and read-only rules only for the real path. Codex 0.180.0 cannot start its sandbox with a deny
 rule whose path contains a link, and it does not need that rule: the kernel resolves every spelling to

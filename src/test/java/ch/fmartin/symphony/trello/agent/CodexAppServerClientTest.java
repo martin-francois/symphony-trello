@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -108,6 +109,19 @@ final class CodexAppServerClientTest {
         // then
         assertThat(result).isEqualTo(AgentRunResult.ok());
         assertThat(shellOutput).content(StandardCharsets.UTF_8).isEqualTo("non-login");
+    }
+
+    @CsvSource({"workspace-write, 5000, 60000", "workspace-write, 90000, 90000", "danger-full-access, 5000, 5000"})
+    @ParameterizedTest
+    void sandboxedThreadStartHasTimeForTheFileChecksOfCodex(String sandbox, int readTimeout, int expected) {
+        // given
+        EffectiveConfig config = config(Map.of("thread_sandbox", sandbox, "read_timeout_ms", readTimeout));
+
+        // when
+        Duration timeout = CodexAppServerClient.threadStartTimeout(config.codex());
+
+        // then
+        assertThat(timeout).isEqualTo(Duration.ofMillis(expected));
     }
 
     /// A fake app server that runs one probe command, then completes a single turn.
