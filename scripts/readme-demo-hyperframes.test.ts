@@ -133,8 +133,9 @@ test("no file other than the canonical pin names a HyperFrames version", () => {
       // Tracked files only, so an uncommitted local note cannot fail the suite.
       "grep", "-I", "-n", "-i", "-E",
       ...versionMentions.flatMap((pattern) => ["-e", pattern]),
-      // The manifest records the version the media were rendered with (ADR 0149).
-      "--", ".", `:!${HYPERFRAMES_VERSION_PATH}`, `:!${MANIFEST_RELATIVE_PATH}`,
+      // The manifest records the version the media were rendered with (ADR 0149). The changelog
+      // lists the titles of Renovate's updates.
+      "--", ".", `:!${HYPERFRAMES_VERSION_PATH}`, `:!${MANIFEST_RELATIVE_PATH}`, ":!CHANGELOG.md",
     ],
     {cwd: repoRoot, encoding: "utf8"},
   );
