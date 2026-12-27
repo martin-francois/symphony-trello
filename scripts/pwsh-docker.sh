@@ -90,7 +90,7 @@ if account_home="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)" && [ -n 
 fi
 
 exec "$container_runtime" run --rm --security-opt label=disable \
-  "${container_user_namespace[@]}" \
+  ${container_user_namespace[@]+"${container_user_namespace[@]}"} \
   "${container_terminal[@]}" \
   --user "$(id -u):$(id -g)" \
   "${docker_environment[@]}" \
