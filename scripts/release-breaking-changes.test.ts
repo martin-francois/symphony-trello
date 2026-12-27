@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdtempSync, readFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 import test from "node:test";
 
 import {parse} from "yaml";
@@ -10,10 +10,13 @@ import {parse} from "yaml";
 import {
   type BreakingChange,
   breakingChanges,
+  breakingChangesSince,
   commitMessages,
+  CORRECTED_TEXTS_FILE,
   MAX_PULL_REQUEST_BODY_LENGTH,
   OVERFLOW_MESSAGE,
   fetchReleaseBranch,
+  parseCorrectedTexts,
   previousReleaseTag,
   type ReleaseGitHub,
   renderBreakingChange,
@@ -23,6 +26,7 @@ import {
   updateReleasePullRequest,
   verifyRelease,
   withBreakingChanges,
+  withCorrectedTexts,
 } from "./release-breaking-changes.ts";
 
 const commitUrl = (sha: string) => `https://github.com/owner/project/commit/${sha}`;
@@ -195,6 +199,64 @@ test("mentions of breaking changes outside a footer are not breaking changes", (
 
   // then
   assert.deepEqual(changes, []);
+});
+
+test("a corrected text replaces the footer of its commit and leaves the others", () => {
+  // given
+  const texts = parseCorrectedTexts(`# note\n"${INSTALLER_SHA}": |\n  Repair Java,\n  then retry.\n`);
+
+  // when
+  const changes = withCorrectedTexts([INSTALLER, WORKFLOW], texts, () => false);
+
+  // then
+  assert.deepEqual(changes, [{...INSTALLER, text: "Repair Java,\nthen retry."}, WORKFLOW]);
+});
+
+test("a corrected text must name one breaking change or a released commit", () => {
+  // given
+  const texts = parseCorrectedTexts(`"${INSTALLER_SHA}": Repair Java.`);
+  const second = {...INSTALLER, text: "another footer of the same commit"};
+
+  // then
+  assert.throws(() => withCorrectedTexts([WORKFLOW], texts, () => false), /is not a breaking change on this branch/);
+  assert.throws(() => withCorrectedTexts([INSTALLER, second], texts, () => false), /has 2 breaking changes/);
+  assert.deepEqual(withCorrectedTexts([WORKFLOW], texts, () => true), [WORKFLOW]);
+});
+
+test("corrected texts need a full commit SHA and a text", () => {
+  assert.throws(() => parseCorrectedTexts('"e2a3433d": Repair Java.'), /"e2a3433d" is not a full commit SHA/);
+  assert.throws(() => parseCorrectedTexts(`"${INSTALLER_SHA}": " "`), /needs a text/);
+  assert.equal(parseCorrectedTexts("# no entries\n").size, 0);
+});
+
+test("the repository's corrected texts are valid", () => {
+  assert.doesNotThrow(() => parseCorrectedTexts(readFileSync(CORRECTED_TEXTS_FILE, "utf8")));
+});
+
+test("corrected texts come from the release commit, not from the checkout", () => {
+  // given
+  const directory = mkdtempSync(join(tmpdir(), "release-breaking-changes-texts-"));
+  const inDirectory = gitIn(directory);
+  const writeTexts = (content: string) => {
+    mkdirSync(dirname(join(directory, CORRECTED_TEXTS_FILE)), {recursive: true});
+    writeFileSync(join(directory, CORRECTED_TEXTS_FILE), content);
+  };
+  inDirectory("init", "--quiet", "--initial-branch=main");
+  inDirectory("commit", "--quiet", "--allow-empty", "-m", "feat!: first\n\nBREAKING CHANGE: released in 1.0.0");
+  const released = inDirectory("rev-parse", "HEAD").trim();
+  inDirectory("tag", "v1.0.0");
+  inDirectory("commit", "--quiet", "--allow-empty", "-m", INSTALLER_MESSAGE);
+  const breaking = inDirectory("rev-parse", "HEAD").trim();
+  writeTexts(`"${released}": Kept after its release.\n"${breaking}": Repair Java.\n`);
+  inDirectory("add", CORRECTED_TEXTS_FILE);
+  inDirectory("commit", "--quiet", "-m", "docs: correct a breaking change");
+  writeTexts("");
+
+  // when
+  const changes = breakingChangesSince("v1.0.0", "main", directory);
+
+  // then
+  assert.deepEqual(changes, [{sha: breaking, scope: "installer", text: "Repair Java."}]);
 });
 
 test("an entry joins wrapped footer lines, keeps lists, and escapes tags outside code", () => {

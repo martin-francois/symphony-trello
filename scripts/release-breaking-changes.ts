@@ -3,11 +3,13 @@ import {readFileSync} from "node:fs";
 import {isEntryPoint} from "./entry-point.ts";
 
 import {CommitParser} from "conventional-commits-parser";
+import {parse} from "yaml";
 
 // Release Please's `github` changelog type builds notes from GitHub's pull request list and never
 // reads commit footers. `pull-request` adds every `BREAKING CHANGE:` footer since the last release to
 // the release pull request body and to the changelog on its branch, then checks both. `release`
-// checks that a draft release lists every footer before it is published. ADR 0135.
+// checks that a draft release lists every footer before it is published. A text in
+// release-breaking-change-texts.yml replaces the footer of a merged commit. ADR 0135.
 
 export interface BreakingChange {
   readonly sha: string;
@@ -19,6 +21,9 @@ export interface CommitMessage {
   readonly sha: string;
   readonly message: string;
 }
+
+/** Release-note texts by full commit SHA that replace the footers of merged commits. */
+export type CorrectedTexts = ReadonlyMap<string, string>;
 
 export interface RepositoryFile {
   readonly content: string;
@@ -49,6 +54,7 @@ export const MAX_PULL_REQUEST_BODY_LENGTH = 65536;
 export const OVERFLOW_MESSAGE =
   "This release is too large to preview in the pull request body. View the full release notes here:";
 const RELEASE_NOTES_FILE = "release-notes.md";
+export const CORRECTED_TEXTS_FILE = "scripts/release-breaking-change-texts.yml";
 // Release tags are `v<version>` because release-please-config.json sets include-v-in-tag and turns
 // off include-component-in-tag.
 const RELEASE_TAG_PATTERN = "v[0-9]*";
@@ -73,6 +79,39 @@ export function breakingChanges(commits: readonly CommitMessage[]): BreakingChan
     const commit = commitParser.parse(message);
     return commit.notes.map((note) => ({sha, scope: commit.scope ?? undefined, text: note.text.trim()}));
   });
+}
+
+export function parseCorrectedTexts(yaml: string): CorrectedTexts {
+  const entries = Object.entries((parse(yaml) ?? {}) as Record<string, unknown>);
+  return new Map(
+    entries.map(([sha, text]) => {
+      if (!/^[0-9a-f]{40}$/.test(sha)) {
+        throw new Error(`${CORRECTED_TEXTS_FILE}: "${sha}" is not a full commit SHA`);
+      }
+      if (typeof text !== "string" || text.trim() === "") {
+        throw new Error(`${CORRECTED_TEXTS_FILE}: ${sha} needs a text`);
+      }
+      return [sha, text.trim()];
+    }),
+  );
+}
+
+/** Replaces footers with their corrected texts. `isReleased` tells whether an earlier release has the commit. */
+export function withCorrectedTexts(
+  changes: readonly BreakingChange[],
+  texts: CorrectedTexts,
+  isReleased: (sha: string) => boolean,
+): BreakingChange[] {
+  for (const sha of texts.keys()) {
+    const count = changes.filter((change) => change.sha === sha).length;
+    if (count > 1) {
+      throw new Error(`${CORRECTED_TEXTS_FILE}: ${sha} has ${count} breaking changes, so one text cannot replace them`);
+    }
+    if (count === 0 && !isReleased(sha)) {
+      throw new Error(`${CORRECTED_TEXTS_FILE}: ${sha} is not a breaking change on this branch`);
+    }
+  }
+  return changes.map((change) => ({...change, text: texts.get(change.sha) ?? change.text}));
 }
 
 function escapeHtml(text: string): string {
@@ -281,6 +320,16 @@ export function previousReleaseTag(ref: string, cwd = process.cwd()): string {
   return git(cwd, "describe", "--tags", "--abbrev=0", "--match", RELEASE_TAG_PATTERN, ref).trim();
 }
 
+/** Reads the breaking changes that `ref` adds to the release `previousTag`, with their corrected texts. */
+export function breakingChangesSince(previousTag: string, ref: string, cwd = process.cwd()): BreakingChange[] {
+  const released = new Set(git(cwd, "rev-list", previousTag).split("\n"));
+  return withCorrectedTexts(
+    breakingChanges(commitMessages(`${previousTag}..${ref}`, cwd)),
+    parseCorrectedTexts(git(cwd, "show", `${ref}:${CORRECTED_TEXTS_FILE}`)),
+    (sha) => released.has(sha),
+  );
+}
+
 function gh(args: readonly string[], input?: unknown) {
   return spawnSync("gh", ["api", ...args, ...(input === undefined ? [] : ["--input", "-"])], {
     encoding: "utf8",
@@ -367,9 +416,9 @@ if (isEntryPoint(import.meta.url)) {
   const serverUrl = process.env.GITHUB_SERVER_URL ?? "https://github.com";
   const github = ghReleaseGitHub(repository);
   const commitUrl = (sha: string) => `${serverUrl}/${repository}/commit/${sha}`;
-  const changesIn = (range: string) => {
-    const changes = breakingChanges(commitMessages(range));
-    console.log(`Found ${changes.length} breaking change(s) in ${range}.`);
+  const changesSince = (previousTag: string, ref: string) => {
+    const changes = breakingChangesSince(previousTag, ref);
+    console.log(`Found ${changes.length} breaking change(s) in ${previousTag}..${ref}.`);
     return changes;
   };
   if (mode === "pull-request") {
@@ -383,13 +432,13 @@ if (isEntryPoint(import.meta.url)) {
       github,
       pullRequest,
       changelogPath: config.packages["."]?.["changelog-path"] ?? "CHANGELOG.md",
-      changes: changesIn(`${previousReleaseTag(head)}..${head}`),
+      changes: changesSince(previousReleaseTag(head), head),
       commitUrl,
     });
   } else if (mode === "release") {
     const tag = requiredEnvironment("RELEASE_TAG");
     git(process.cwd(), "fetch", "--quiet", "--tags", "origin");
-    verifyRelease({github, tag, changes: changesIn(`${previousReleaseTag(`${tag}^`)}..${tag}`), commitUrl});
+    verifyRelease({github, tag, changes: changesSince(previousReleaseTag(`${tag}^`), tag), commitUrl});
   } else {
     throw new Error("usage: release-breaking-changes.ts pull-request|release");
   }
