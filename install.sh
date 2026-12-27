@@ -2787,7 +2787,7 @@ refuse_foreign_legacy_workers() {
         exit 2
       fi
       if ! pid_runs_selected_workflow "$pid"; then
-        echo "cannot migrate managed worker state: a live worker runs a workflow outside the selected configuration's connected boards; stop it through the configuration that started it before retrying" >&2
+        echo "cannot migrate managed worker state: a live worker (process $pid) runs a workflow outside the selected configuration's connected boards; stop it with symphony-trello stop --workflow, with the same path and --config-dir that started it, before retrying" >&2
         exit 2
       fi
     done < <(managed_pid_files "$state_root")

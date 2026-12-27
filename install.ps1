@@ -1369,7 +1369,7 @@ function Get-PidOwnership([int]$ManagedPid) {
       }
     }
   }
-  throw "cannot migrate managed worker state: a live worker is outside the selected configuration; stop it through its own configuration before retrying"
+  throw "cannot migrate managed worker state: a live worker (process $ManagedPid) runs a workflow outside the selected configuration's connected boards; stop it with symphony-trello stop --workflow, with the same path and --config-dir that started it, before retrying"
 }
 
 function Test-LegacyPidOwnership([string]$PidPath) {

@@ -10706,7 +10706,12 @@ final class InstallerScriptTest {
             // then
             assertThat(update.exitCode()).as(update.output()).isNotZero();
             assertThat(update.output())
-                    .contains("cannot migrate managed worker state", "outside the selected configuration");
+                    .contains(
+                            "cannot migrate managed worker state",
+                            "a live worker (process "
+                                    + state.otherWorker().orElseThrow().pid() + ")",
+                            "outside the selected configuration",
+                            "symphony-trello stop --workflow");
             assertThat(state.bin().resolve("symphony-trello.stop"))
                     .as("the refusal must come before any worker is stopped")
                     .doesNotExist();
