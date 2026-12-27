@@ -478,7 +478,9 @@ final class InstallerInterruptedUpdateTest {
         assertThat(Files.exists(installed.restartRecord())).isEqualTo(owed);
         assertThat(temporaryDirectory.resolve("user/Library/LaunchAgents/ch.fmartin.symphony-trello.plist"))
                 .content()
-                .contains("<string>start</string>", "<string>--all</string>");
+                .contains("<string>start</string>", "<string>--all</string>")
+                // Without this key, launchd ends the workers and the card helper with the start command.
+                .containsIgnoringWhitespaces("<key>AbandonProcessGroup</key><true/>");
     }
 
     @EnumSource(Installer.class)
