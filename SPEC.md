@@ -5633,8 +5633,9 @@ When this profile is used:
   starts connected boards with `start --all` on login or reboot when the host allows user lingering.
   The service MUST accept exit status 3, so that a failed card helper does not stop running workers
 - on macOS hosts, setup SHOULD register an installer-managed per-user LaunchAgent that starts
-  connected boards with `start --all` when the user session loads. Install and update MUST start
-  workers directly through the installed wrapper and check its result before reporting success;
+  connected boards with `start --all` when the user session loads. The workers and the card helper
+  MUST keep running after that command exits. Install and update MUST start workers directly through
+  the installed wrapper and check its result before reporting success;
   `launchctl` returns before the workers have started and does not confirm startup
 - on native Windows hosts, setup SHOULD register an installer-managed per-user Scheduled Task that
   starts connected boards with `start --all` at user logon, and MAY fall back to a per-user

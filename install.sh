@@ -3187,6 +3187,8 @@ enable_user_systemd_service() {
   return 1
 }
 
+# AbandonProcessGroup: launchd otherwise ends the workers and the card helper when the start command
+# that launched them exits.
 write_launch_agent() {
   write_autostart_environment_file
   run mkdir -p "$LAUNCH_AGENT_DIR"
@@ -3217,6 +3219,8 @@ $(xml_autostart_environment_entries)
   <true/>
   <key>KeepAlive</key>
   <false/>
+  <key>AbandonProcessGroup</key>
+  <true/>
   <key>WorkingDirectory</key>
   <string>$(xml_escape "$HOME")</string>
   <key>StandardOutPath</key>
