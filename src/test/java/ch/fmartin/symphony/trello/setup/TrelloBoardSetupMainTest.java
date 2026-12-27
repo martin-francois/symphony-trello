@@ -3988,6 +3988,7 @@ final class TrelloBoardSetupMainTest {
         Path config = Files.createDirectory(tempDir.resolve("config"));
         Path source = (siblingSource ? config : tempDir).resolve("source.md");
         Path managed = config.resolve("WORKFLOW.old.md");
+        Path stateHome = tempDir.resolve("state");
         Path env = config.resolve(".env");
         Path manifestPath = config.resolve(ConnectedBoardManifest.FILE_NAME);
         int previousPort = 18080;
@@ -4041,6 +4042,8 @@ final class TrelloBoardSetupMainTest {
                 manifestPath.toString(),
                 "--env",
                 env.toString(),
+                "--state-home",
+                stateHome.toString(),
                 "--server-port",
                 Integer.toString(requestedPort),
                 "--force");
@@ -6157,6 +6160,8 @@ final class TrelloBoardSetupMainTest {
                 workflow.toString(),
                 "--manifest",
                 manifest.toString(),
+                "--state-home",
+                stateHome.toString(),
                 "--no-github",
                 "--force");
 
@@ -6231,6 +6236,7 @@ final class TrelloBoardSetupMainTest {
         // given
         Path workflow = tempDir.resolve("duplicate-list-selector.WORKFLOW.md");
         Path manifest = workflow.getParent().resolve(ConnectedBoardManifest.FILE_NAME);
+        Path stateHome = tempDir.resolve("state");
 
         // when
         CliRunResult result = runCli(
