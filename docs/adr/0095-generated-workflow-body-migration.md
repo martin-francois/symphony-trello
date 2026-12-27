@@ -115,7 +115,12 @@ there is no terminal or `--no-onboard` was passed. A nonzero exit stops the inst
 restarts workers: a rejected major downgrade must not run, and a failed write needs the operator to
 read the backup message first. A newer-major record stops the whole selected batch before any
 write, even when its workflow is unreadable. `--mark-migrated` only records an acknowledgement;
-it never enters the replacement flow. The command checks console availability itself so redirected
+it never enters the replacement flow. Since 2.0.0 the worker runs a managed copy of a workflow outside
+the config directory, so the manual steps first tell the operator to apply the edited file with
+`start --workflow`. Marking the external source is refused while the copy has another body, because
+the record would hide from every later check that the worker still runs the old prompt. Copying the
+source automatically was rejected: `--mark-migrated` promises to change no workflow, and an import
+replaces a running worker. The command checks console availability itself so redirected
 execution stays unattended even without the flag. Recovery commands retain the selected config
 directory. The writer reports separate outcomes for an untouched original, a successful restore,
 and a failed restore, so a backup path alone never implies successful rollback.

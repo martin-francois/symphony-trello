@@ -235,6 +235,7 @@ final class SetupDiagnosticReporter {
             "setup_trello_board_limit",
             "setup_tutorial_card_missing",
             "setup_workflow_invalid",
+            "setup_workflow_not_applied",
             "setup_workflow_board_mismatch",
             "setup_worker_board_already_managed",
             "setup_worker_board_ambiguous",

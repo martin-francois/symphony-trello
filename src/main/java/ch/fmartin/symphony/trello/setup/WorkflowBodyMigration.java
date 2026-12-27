@@ -57,7 +57,7 @@ final class WorkflowBodyMigration {
         if (rejectsMajorDowngrade(from, running, report)) {
             return CliExitCodes.SETUP_FAILURE;
         }
-        List<MigrationTarget> targets = targets(request);
+        List<MigrationTarget> targets = targets(request, report);
         if (targets.isEmpty()) {
             report.noConnectedWorkflows();
             return 0;
@@ -97,21 +97,53 @@ final class WorkflowBodyMigration {
         return newerMajor.isPresent();
     }
 
-    private static List<MigrationTarget> targets(WorkflowMigrationRequest request) throws IOException {
+    private static List<MigrationTarget> targets(WorkflowMigrationRequest request, WorkflowMigrationReporter report)
+            throws IOException {
         ConnectedBoardManifest manifest = new ConnectedBoardRepository(
                         request.configDir().resolve(ConnectedBoardManifest.FILE_NAME))
                 .loadForLifecycle();
         return request.board()
                 .map(selector -> List.of(MigrationTarget.of(manifest.selectBoard(selector))))
-                .or(() -> request.workflow().map(workflow -> List.of(explicitTarget(manifest, workflow))))
+                .or(() -> request.workflow()
+                        .map(workflow -> List.of(explicitTarget(manifest, workflow, request.markMigrated(), report))))
                 .orElseGet(() ->
                         manifest.boards().stream().map(MigrationTarget::of).toList());
     }
 
-    private static MigrationTarget explicitTarget(ConnectedBoardManifest manifest, Path workflow) {
-        return manifest.selectWorkflow(workflow)
-                .map(MigrationTarget::of)
+    private static MigrationTarget explicitTarget(
+            ConnectedBoardManifest manifest, Path workflow, boolean markMigrated, WorkflowMigrationReporter report) {
+        Optional<ConnectedBoard> board = manifest.selectWorkflow(workflow);
+        if (markMigrated) {
+            board.map(ConnectedBoard::workflowPath).ifPresent(managed -> requireApplied(workflow, managed, report));
+        }
+        return board.map(MigrationTarget::of)
                 .orElseGet(() -> new MigrationTarget(PathNames.fileName(workflow), workflow, Optional.empty()));
+    }
+
+    /// Marking the source of an import records the managed copy. While the copy has another body, the
+    /// record would hide from every later check that the worker still runs the old one.
+    private static void requireApplied(Path source, Path managed, WorkflowMigrationReporter report) {
+        if (PathsEqual.samePath(source, managed) || !Files.isRegularFile(source) || sameBody(source, managed)) {
+            return;
+        }
+        throw new TrelloBoardSetupException(
+                "setup_workflow_not_applied",
+                "cannot record the migration: " + source + " differs from the copy that Symphony runs, " + managed
+                        + ". To apply your file, run " + report.startCommand(source)
+                        + ", then record the migration again. If you edited the copy instead, record it with the path"
+                        + " of the copy.");
+    }
+
+    private static boolean sameBody(Path source, Path managed) {
+        try {
+            Optional<String> body =
+                    WorkflowFileText.parse(Files.readString(source)).map(WorkflowFileText::normalizedBody);
+            return body.isPresent()
+                    && body.equals(
+                            WorkflowFileText.parse(Files.readString(managed)).map(WorkflowFileText::normalizedBody));
+        } catch (IOException ignored) {
+            return false;
+        }
     }
 
     private static List<GeneratedWorkflowRecord> records(

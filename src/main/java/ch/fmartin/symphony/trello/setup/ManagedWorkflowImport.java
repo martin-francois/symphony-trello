@@ -133,6 +133,15 @@ final class ManagedWorkflowImport {
                 replacedWorkflow.ifPresent(
                         kept -> out.println("Replaced the workflow of " + DisplayNames.quotedName(info.boardName())
                                 + " with " + original + ". The previous workflow is kept in " + kept));
+                if (connected.sourceWorkflowPath() != null
+                        && manifest.selectWorkflow(original)
+                                .map(ConnectedBoard::sourceWorkflowPath)
+                                .isEmpty()) {
+                    out.println("Copied the workflow for " + DisplayNames.quotedName(info.boardName()) + " to "
+                            + destination + ". Symphony runs this copy.");
+                    out.println("After you edit " + original + ", apply the change with:");
+                    out.println("  " + startCommand(paths, original));
+                }
                 manifest.register(connected)
                         .count(
                                 TelemetryInstallations.service(paths, paths.manifestPath(), env, environment),
@@ -142,6 +151,13 @@ final class ManagedWorkflowImport {
                 AtomicFiles.deleteQuietly(snapshot);
             }
         }
+    }
+
+    private static String startCommand(LocalWorkerPaths paths, Path workflow) {
+        String shell = SetupSystemProperties.get(ShellCommandRenderer.SHELL_PROPERTY);
+        return ShellCommandRenderer.executable(ShellCommandRenderer.installedCliCommand(), shell) + " start"
+                + ShellCommandRenderer.configAndStateArguments(paths.configDir(), Optional.of(paths.stateHome()), shell)
+                + " --workflow " + ShellCommandRenderer.argument(workflow.toString(), shell);
     }
 
     /// An update that stopped this board still owes it a restart, and after the publication the

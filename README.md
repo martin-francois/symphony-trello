@@ -1167,6 +1167,14 @@ compare against the new prompt:
 symphony-trello migrate-workflows --workflow /path/to/WORKFLOW.my-board.md --mark-migrated
 ```
 
+If you keep the workflow outside the config directory, Symphony runs its own copy. Apply your changes
+before you record them, otherwise `--mark-migrated` stops with `setup_workflow_not_applied`:
+
+```bash
+symphony-trello start --workflow /path/to/project/WORKFLOW.md
+symphony-trello migrate-workflows --workflow /path/to/project/WORKFLOW.md --mark-migrated
+```
+
 Workflows created before this check existed have no recorded prompt. Symphony recognizes them only
 when they already contain the current prompt; otherwise they show `MANUAL`.
 

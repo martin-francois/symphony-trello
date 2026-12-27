@@ -62,6 +62,39 @@ final class ManagedWorkflowImportTest {
                         state -> assertThat(state.state().boardImportsTotal()).isOne());
     }
 
+    @Test
+    void onlyTheFirstImportExplainsHowToApplyLaterEditsOfTheSource() throws Exception {
+        // given
+        Fixture fixture = fixture();
+        var firstOutput = new ByteArrayOutputStream();
+        var secondOutput = new ByteArrayOutputStream();
+
+        // when
+        ConnectedBoard connected = connect(fixture, firstOutput);
+        Files.writeString(fixture.source(), WORKFLOW.replace("Initial", "Edited"));
+        connect(fixture, secondOutput);
+
+        // then
+        assertThat(firstOutput.toString(StandardCharsets.UTF_8))
+                .contains(
+                        "Copied the workflow for \"Queue\" to " + connected.workflowPath(),
+                        "After you edit " + fixture.source() + ", apply the change with:",
+                        " start --config-dir '" + fixture.paths().configDir() + "' --state-home '"
+                                + fixture.paths().stateHome() + "' --workflow '" + fixture.source() + "'");
+        assertThat(secondOutput.toString(StandardCharsets.UTF_8)).isEmpty();
+        assertThat(connected.workflowPath()).content().contains("Edited instructions");
+    }
+
+    private static ConnectedBoard connect(Fixture fixture, OutputStream output) throws Exception {
+        return fixture.importer()
+                .connect(
+                        fixture.paths(),
+                        fixture.source(),
+                        Optional.empty(),
+                        ignored -> {},
+                        new PrintStream(output, true, StandardCharsets.UTF_8));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void reimportCountsOnlyANewBoardIdentity(boolean retarget) throws Exception {

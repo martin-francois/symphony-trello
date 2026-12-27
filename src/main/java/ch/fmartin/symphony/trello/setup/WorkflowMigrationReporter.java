@@ -18,6 +18,8 @@ final class WorkflowMigrationReporter {
     private final String runningVersionText;
     private final String baseCommand;
     private final String selectedCommand;
+    private final String startCommand;
+    private final Path configDir;
     private final UnaryOperator<String> shellArgument;
     private final PrintStream out;
 
@@ -36,6 +38,9 @@ final class WorkflowMigrationReporter {
                         .orElseGet(() -> request.workflow()
                                 .map(workflow -> " --workflow " + shellArgument.apply(workflow.toString()))
                                 .orElse(""));
+        this.startCommand = command + " start --config-dir "
+                + shellArgument.apply(request.configDir().toString());
+        this.configDir = request.configDir();
         this.shellArgument = shellArgument;
         this.out = out;
     }
@@ -121,13 +126,26 @@ final class WorkflowMigrationReporter {
         }
         out.println("    2. Compare the text after that line with the generated body, copy the generated text you"
                 + " want, and keep your own additions.");
-        out.println("    3. Then record the migration with this command:");
-        out.println("      " + baseCommand + " --workflow "
-                + shellArgument.apply(item.workflowPath().toString()) + " --mark-migrated");
+        String workflowOption =
+                " --workflow " + shellArgument.apply(item.workflowPath().toString());
+        int recordStep = 3;
+        if (!ManagedWorkflowImport.managed(item.workflowPath(), configDir)) {
+            out.println("    3. Symphony runs its own copy of a workflow outside its config directory. Apply your"
+                    + " changes with this command, now and whenever you edit this file:");
+            out.println("      " + startCommand(item.workflowPath()));
+            recordStep++;
+        }
+        out.println("    " + recordStep + ". Then record the migration with this command:");
+        out.println("      " + baseCommand + workflowOption + " --mark-migrated");
         guideLink().ifPresent(link -> out.println("    Guide: " + link));
         if (item.downgrade()) {
             out.println("    " + downgradeWarning(item));
         }
+    }
+
+    /// Keeps the selected config directory, because without it the import would change another installation.
+    String startCommand(Path workflow) {
+        return startCommand + " --workflow " + shellArgument.apply(workflow.toString());
     }
 
     void replacementsStarted() {
