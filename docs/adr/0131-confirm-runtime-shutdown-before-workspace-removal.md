@@ -78,6 +78,12 @@ was rejected because it does not establish that Windows released those handles. 
 wait adds at most two seconds of process waiting and ten seconds for PowerShell startup; failures
 retain the workspace. Interruptions remain deferred until confirmation finishes.
 
+Hooks drain available output while waiting for foreground process exit within the existing hook
+timeout. The wait retains only a bounded prefix, preserves output on timeout, and does not wait
+for end-of-stream after foreground exit. This keeps the normal shutdown boundary without adding
+a reader thread that could remain blocked on an inherited pipe or a temporary output file that
+could grow without limit. `HookRunnerTest` exercises the diagnostic and cleanup behavior.
+
 The owned process set is a shutdown-time snapshot, not an operating-system containment boundary.
 Configured commands and hooks must remain foreground processes, keep their children attached and
 not spawn replacements during shutdown. Detached or reparented processes and hostile fork loops
