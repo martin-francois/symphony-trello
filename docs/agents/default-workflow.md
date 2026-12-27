@@ -80,12 +80,12 @@ commit and open pull requests. Topic-specific rules live in the pages linked und
   local repetition.
 - When the user or a review comment identifies a concrete mistake or maintainability pattern, check
   for similar occurrences before finishing. Fix matching cases that are in the current branch scope
-  or directly touched by the change. For matching cases outside scope, create or suggest a focused
+  or directly touched by the change. For matching cases outside scope, create a focused
   follow-up issue instead of silently leaving them for rediscovery. In the final response, state the
   related files or pattern set you checked, what you changed, and whether a follow-up issue was
-  created or intentionally not created. This is required even when the direct fix is small.
+  created or why none was needed. This is required even when the direct fix is small.
 - When you notice a potential improvement that is outside the current task scope, keep the current
-  work focused and create or suggest a GitHub issue instead of adding "future improvement",
+  work focused and create a GitHub issue instead of adding "future improvement",
   "convenience gap", or similar sections to user-facing documentation.
 - When a user raises a concrete task, follow-up, or correction that remains actionable but the
   conversation is redirected before it is finished, record it immediately in a durable place instead
@@ -93,7 +93,7 @@ commit and open pull requests. Topic-specific rules live in the pages linked und
   the user explicitly asks for one, or a short workpad/PR note for active branch work. Do this before
   switching to the new task, and mention where it was recorded.
 - When you investigate a real improvement but decide not to implement it because no option satisfies
-  the current constraints, create or suggest a GitHub issue before finishing. The issue must state
+  the current constraints, create a GitHub issue before finishing. The issue must state
   the desired outcome, the options checked, why each option is not good enough right now, what a
   future acceptable solution would need to provide, and any ADR or PR that records the current
   decision. Use the `idea` label only together with `not ready` when the work is exploratory rather
@@ -122,6 +122,31 @@ commit and open pull requests. Topic-specific rules live in the pages linked und
   following it. Do not query the same issue on every individual code use inside one turn.
   Discovering after the fact that an override was missed is itself a durable-instructions failure;
   strengthen or move the relevant override guidance before finishing the task.
+
+## Reporting discovered problems
+
+- For a suspected vulnerability or a leaked credential, follow [SECURITY.md](../../SECURITY.md)
+  instead of this section and tell the user privately. Never disclose it in an issue, comment,
+  commit, or pull request.
+- Create a GitHub issue for every other problem you discover during any task and do not fix in that
+  task. Do it before you finish, without waiting for the user to ask. This covers bugs, failing or
+  flaky tests, misleading messages, and wrong documentation, also when the problem is small, rare,
+  older than your change, or outside the task.
+- First search the open and closed issues. If an open issue covers the problem, add only new evidence
+  there. If a closed issue covers it, create a new issue that links it only when new evidence shows
+  that the problem is back or was not fixed; do not reopen a decision to leave it as it is.
+- Check the problem against the current `main`, and reproduce it when that is safe. If you could not
+  reproduce it, say so in the issue.
+- Use one issue per problem and follow [Issue forms](github-issue-triage.md#issue-forms) and
+  [Triage labels](github-issue-triage.md#triage-labels).
+- Give the user the finished issue text instead of posting it when you cannot create issues, when the
+  user told you not to, or when the workflow allows only drafts, such as the live bug bash. An agent
+  that works for an outside contributor needs that contributor's explicit approval before it creates
+  an issue or comments on one.
+- In the final response, list each discovered problem with its issue link, or with the exception above
+  that applies, and say whether you reproduced it. A pull request lists the problems found while
+  working on it the same way. No automation can tell whether a problem is missing, so the user's
+  review of that list and pull-request review are the checks.
 
 ## Compatibility Discipline
 
