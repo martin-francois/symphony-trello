@@ -612,7 +612,7 @@ normalize_path() {
   path="$(absolutize_path "$path")"
   path="${path#/}"
   IFS=/ read -r -a parts <<<"$path"
-  for part in "${parts[@]}"; do
+  for part in ${parts[@]+"${parts[@]}"}; do
     case "$part" in
     "" | .) ;;
     ..)
@@ -1154,7 +1154,7 @@ path_has_symlink_component() {
   path="$(absolutize_path "$path")"
   path="${path#/}"
   IFS=/ read -r -a parts <<<"$path"
-  for part in "${parts[@]}"; do
+  for part in ${parts[@]+"${parts[@]}"}; do
     case "$part" in
     "" | .) continue ;;
     ..)
@@ -1241,10 +1241,23 @@ validate_app_path_option_values() {
 }
 
 is_broad_system_path() {
-  case "$1" in
+  local path="$1" directory
+  # A path below / that was joined from its parent starts with two slashes.
+  while [[ "$path" == //* ]]; do path="${path#/}"; done
+  case "$path" in
   / | /bin | /boot | /dev | /etc | /home | /lib | /lib64 | /opt | /proc | /root | /run | /sbin | /sys | /tmp | /usr | /usr/bin | /usr/lib | /usr/lib64 | /usr/sbin | /var) return 0 ;;
-  *) return 1 ;;
   esac
+  [[ "${SYMPHONY_TRELLO_TEST_OS:-$(uname -s)}" == Darwin ]] || return 1
+  # macOS reaches these directories by several names: it ignores case, links /etc, /tmp and /var into
+  # /private, and shows the data volume at /. Therefore compare the directories, not only the names.
+  for directory in / /Applications /Library /System /System/Volumes /System/Volumes/Data /Users /Volumes \
+    /bin /dev /etc /home /opt /private /private/etc /private/tmp /private/var /sbin /tmp /usr /usr/bin \
+    /usr/lib /usr/sbin /var; do
+    if [[ "$path" == "$directory" || "$path" -ef "$directory" ]]; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 validate_app_paths() {
