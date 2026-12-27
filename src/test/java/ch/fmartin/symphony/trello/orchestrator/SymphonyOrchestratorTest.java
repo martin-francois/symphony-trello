@@ -1949,11 +1949,17 @@ final class SymphonyOrchestratorTest {
             return AgentRunResult.ok();
         });
         SymphonyOrchestrator orchestrator = orchestrator(workflow, tracker, runner);
+        // The continuation retry of TRELLO-first is due after one second. Keep it pending, so that it
+        // cannot start another run or drop its entry before the assertions.
+        orchestrator.retryTimerWaitingHookForTests = () -> {
+            throw new IllegalStateException("the retry stays pending in this test");
+        };
 
         // when
         orchestrator.start();
         waitUntil(() -> runs.get() == 1 && orchestrator.snapshot().counts().retrying() == 1);
-        int fetchesBeforeUnsafeReload = tracker.candidateFetches.get();
+        // Only the tick after installing the second candidate should observe the invalid workflow.
+        orchestrator.stopWorkflowWatcherForTests();
         Files.writeString(workflow, """
                 ---
                 tracker: []
@@ -1980,12 +1986,16 @@ final class SymphonyOrchestratorTest {
                 workflow,
                 FileTime.fromMillis(Files.getLastModifiedTime(workflow).toMillis() + 2_000));
         tracker.setCandidates(List.of(TestCards.card("card-2", "TRELLO-second", "Other")));
-        orchestrator.requestRefresh();
-        waitUntil(() -> tracker.candidateFetches.get() > fetchesBeforeUnsafeReload);
+        int fetchesBeforeRefresh = tracker.candidateFetches.get();
+        orchestrator.tickNowForTests();
+        int fetchesAfterRefresh = tracker.candidateFetches.get();
         RuntimeSnapshot snapshot = orchestrator.snapshot();
         orchestrator.stop();
 
         // then
+        assertThat(fetchesAfterRefresh)
+                .as("candidate fetches after installing TRELLO-second")
+                .isGreaterThan(fetchesBeforeRefresh);
         assertThat(runs).hasValue(1);
         assertThat(snapshot.retrying())
                 .singleElement()
