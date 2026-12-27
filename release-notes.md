@@ -4,6 +4,58 @@
 
 ## 2.0.0 (2026-12-27)
 
+## Breaking Changes
+
+* **workflow:** The Trello label `No PR`, in any upper or lower case, now has a meaning on boards that work with GitHub: for a card with this label, Codex pushes a branch but opens no pull request, unless a newer comment on the card asks for one. This applies as soon as you create the workflow file again or bring it up to date with `symphony-trello migrate-workflows`. Check these points when you update: ([7ec1cf0](https://github.com/martin-francois/symphony-trello/commit/7ec1cf05810bdeae1768e192dc52ec58eeb04d26))
+
+  - Your board already uses a label named `No PR` for something else: rename the label in Trello. Or set `no_pr_label` in the `github` section of the workflow file to another name, or to `""` to turn this off.
+  - Your workflow file already has its own `github` entry at the top level, which earlier versions ignored: Symphony now reads it. It must be a section with settings, and `pull_request_mode` and `no_pr_label` in it must have valid values, or the workflow no longer loads. Remove or rename your entry.
+* **installer:** This affects you only if you installed Symphony from source code, for example with `--from-source` or `-FromSource`. The installer now stops if you changed files of Symphony itself in its application directory, so that an update never mixes your changes with the new version. Copy the whole application directory to another place as a backup. Then undo your changes with `git restore --staged --worktree .` in the application directory, and run the installer again with the same options as before. Without them, it installs the released version, which replaces the whole directory. ([3dc25b7](https://github.com/martin-francois/symphony-trello/commit/3dc25b73f658f159dc22a067c55b287ff522a149))
+* **installer:** The installer now stops and leaves the installed Symphony as it is if it cannot update safely. Fix the cause that it names, then run it again: ([e2a3433](https://github.com/martin-francois/symphony-trello/commit/e2a3433d373f0c0a89783ae84bf9102960e87a33))
+
+  - It cannot read which version is installed. Make sure that Java works and that `symphony-trello --version` prints a version.
+  - Only if you installed from source code: your own files are in places that the build reads, for example a `.env` file or extra files below `src/` in Symphony's application directory. Files that Git ignores count too. Move them out of the application directory.
+  - Only if you installed from source code: you changed upper or lower case in the name of a source file, but did not record it in Git. Restore the original name.
+
+  An installation from source code also no longer reads a `.env` file or a `config` directory from the directory in which you run the installer.
+* **installer:** This affects you only if you installed Symphony from source code and told Git to hide changes in Symphony's application directory. The installer now stops if a file there is marked `assume-unchanged` or `skip-worktree`, or if you use a sparse checkout, because it could miss your changes. First copy the whole application directory to another place as a backup. Then run these commands in the application directory: ([3999abd](https://github.com/martin-francois/symphony-trello/commit/3999abdfb8b59489cb9e0c8c6bea67566746713d))
+
+  - `git ls-files -v` lists the marked files: their line starts with a lower-case letter or with `S`.
+  - `git update-index --no-assume-unchanged -- FILE` and `git update-index --no-skip-worktree -- FILE` remove the marks from a file.
+  - `git sparse-checkout disable` turns off a sparse checkout.
+
+  If `git status` now shows changed files, undo those changes with `git restore --staged --worktree .` before you run the installer again.
+* **workflow:** Codex now reviews its own changes before it hands over a card, usually in up to 3 rounds. This also applies to the workflow files you already have. Cards that change a repository therefore take longer and use more tokens. To keep the earlier behavior, set `codex_review_max_rounds: 0` in the `repository` section of each workflow file. ([2831f14](https://github.com/martin-francois/symphony-trello/commit/2831f14732343da45c950425aee6337b10ca2dba))
+* **cli:** Symphony now sends a Trello key and token from a `.env` file or from the shell only to the address they belong to, so that a changed workflow file cannot send them elsewhere. Without further settings, that address is `https://api.trello.com/1`. If you use Trello directly, you have nothing to do unless `TRELLO_API_ENDPOINT` is already set for another tool. Check these points when you update: ([01a61d7](https://github.com/martin-francois/symphony-trello/commit/01a61d7673fb1ec71db1d241d83e6b5e98f76424))
+
+  - You use another address, set with `endpoint` in the `tracker` section of a workflow file or with `--endpoint`: Symphony now stops and prints the line that is missing. Add `TRELLO_API_ENDPOINT=ADDRESS` to the `.env` file with your key and token. If you export them in the shell instead, export `TRELLO_API_ENDPOINT` there too.
+  - Your `.env` file also has other values: setup does not add that line for you. Check that every key and token in the file belongs to this address, then add the line yourself, or use a separate `.env` file.
+  - You use several addresses: use a separate `.env` file for each one and select it with `--env`. Do not export the key and token in the shell as well, because exported values take precedence.
+  - `TRELLO_API_ENDPOINT` is already set for another tool, to an address other than Trello's: remove it from the `.env` file or shell in which you run Symphony.
+* **workflow:** Symphony used to ignore or misread some settings at the top of a workflow file without telling you. Now the file no longer loads in these cases, and the error `workflow_parse_error` names the place: ([d1a04ed](https://github.com/martin-francois/symphony-trello/commit/d1a04ed1d2e1bf84458774c97bf5b5aac52a1e9c))
+
+  - The same setting is there twice in one section. Only the last one had an effect. Keep that one and remove the other.
+  - You use `<<` to include other settings, as in `<<: *name`. They had no effect. Write the settings out.
+  - You use `*name`, but no earlier `&name` marks a value. Write the value instead. The same applies inside the value that `&name` marks, and if such references copy more than 10,000 entries or 1,000,000 characters.
+
+  A `*name` with an earlier `&name` now stands for the marked value. Before, Symphony used the text `name` instead. Check that you want the marked value.
+* **workflow:** The settings at the top of a workflow file must now be a single block. If a line such as `--- # more settings` starts another block, or settings follow a line with `...`, the file no longer loads and Symphony reports `workflow_parse_error`. Earlier versions ignored everything after such a line without telling you. Remove that line, and keep only those of the later settings that you want to take effect. A final `...` with nothing but comments after it can stay. ([d6885bd](https://github.com/martin-francois/symphony-trello/commit/d6885bdbb581519c6a8951adf0d076288da67229))
+* **setup:** This affects you only if you used `--manifest` to store the list of connected boards in a file named `generated-workflows.json`, in any upper or lower case, or in a link to such a file. Symphony now needs this name for a file of its own, so setup stops with an error. Stop the workers of these boards and back up the file. Then rename the file itself, for example to `connected-boards.json` if that name is still free, and use the new path with `--manifest`. ([91515e4](https://github.com/martin-francois/symphony-trello/commit/91515e4516818022bb2948068e9d1a2cee7025fe))
+* **deps:** Symphony now reads two rare spellings in the settings at the top of a workflow file differently: ([40c91fa](https://github.com/martin-francois/symphony-trello/commit/40c91fab3c2b303e16fc703394fb63a6c997fa14))
+
+  - Invisible Unicode line separators (U+0085, U+2028 or U+2029), which can get into the file when you paste text from a web page or a document, no longer start a new line. The file can fail to load, or Symphony ignores the setting after such a character. Replace them with normal line breaks.
+  - A single dash as an entry of a list in square brackets, as in `[-]`, no longer loads. Put it in quotes, as in `["-"]`.
+* **setup:** To keep agents away from your Trello key and token, Symphony now runs only connected workflows and limits where Codex can write. Check these points when you update: ([bd04580](https://github.com/martin-francois/symphony-trello/commit/bd04580b1eb7d7ff2d61d372577b49ac61a8557a))
+
+  - A workflow that is not connected to a board: stop its worker before you update, because symphony-trello stop no longer finds it afterwards. After the update, run symphony-trello start --workflow PATH once, which connects it. symphony-trello start without that path ignores it. If its board already has another workflow, this one replaces it. If their contents differ, Symphony keeps a copy of the old file and prints where.
+  - A workflow file outside Symphony's config directory: Symphony now runs its own copy. After you edit your file, run symphony-trello start --workflow PATH again, or the change has no effect.
+  - A connected board that Symphony cannot load, for example because its workflow file is missing: it now keeps every other board from starting work, and the error names it. Repair that board, or run symphony-trello disconnect --board NAME if you no longer need it.
+  - A folder for Codex inside Symphony's config or application directory, set in workspace.root, codex.additional_writable_roots or SYMPHONY_CODEX_ADDITIONAL_WRITABLE_ROOTS, such as ./workspaces in some source installations: Codex can no longer work there. Stop the worker, move the folder elsewhere and change the setting before you start the worker again.
+  - An old Codex version: if a card fails with "install a Codex version that acknowledges the requested permission profile", update Codex.
+  - A codex command that only your login shell finds: Symphony no longer reads your login profile. In codex.command of the workflow file, use the absolute path of codex.
+* **workflow:** A workflow file with a malformed YAML tag in its settings no longer loads and reports workflow_parse_error. A YAML tag is a word that starts with !, and it is malformed when a % in it is not followed by two hex digits, as in !%zz, or when it has the form !&lt;...&gt; without a valid name inside. These tags never had an effect, so remove the tag. Your settings stay the same. ([8a6f0d3](https://github.com/martin-francois/symphony-trello/commit/8a6f0d31f893b4a68823e3f57e43624ffb5555a1))
+* **setup:** An empty --key or --token is now an error in every command, so that a script notices a variable that is not set. Before, setup-local asked for the value, and some commands ignored the empty option. Leave the option out or give it a value. If your script checks the error code of an empty option, expect setup_invalid_arguments instead of setup_missing_api_key, setup_missing_api_token or setup_missing_trello_credentials. ([9878e13](https://github.com/martin-francois/symphony-trello/commit/9878e139aeac36118bb8faf6250e4150c55bb9f1))
+
 ## What's Changed
 * test(concurrency): audit production guards by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/583
 * test(orchestrator): synchronize command request publication by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/595
