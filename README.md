@@ -1103,9 +1103,10 @@ Use `setup-local repair-port --board "My Board Name"` when `setup-local check` r
 local HTTP port is already used by another process, or after intentionally changing `server.port` as
 described in [Find And Edit Workflow Files](#find-and-edit-workflow-files).
 
-Uninstall removes only the installer-managed command and app checkout by default. It preserves local
-`.env` files, workflows, connected-board metadata, workspaces, logs/state, Codex auth, GitHub auth,
-Trello boards, and any PATH entry you accepted during install.
+Uninstall removes the installer-managed command and app checkout by default. On Linux and macOS,
+`uninstall.sh` also removes the `PATH` block that the installer added to your shell profiles. On
+Windows, the user `PATH` entry stays. Uninstall preserves local `.env` files, workflows,
+connected-board metadata, workspaces, logs/state, Codex auth, GitHub auth, and Trello boards.
 
 ```bash
 curl -fsSL https://symphony-trello.fmartin.ch/uninstall.sh | bash
