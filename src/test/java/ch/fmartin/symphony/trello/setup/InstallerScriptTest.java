@@ -2450,6 +2450,25 @@ final class InstallerScriptTest {
                         "state override", "broad-state", "SYMPHONY_TRELLO_STATE_HOME", "--remove-state"));
     }
 
+    /// The macOS system bash is 3.2. It expands quotes inside a replacement differently from later versions.
+    @ParameterizedTest
+    @ValueSource(strings = {"install.sh", "uninstall.sh"})
+    void posixScriptsQuoteAnApostropheForTheShell(String script) throws Exception {
+        // given
+        assumeTrue(Files.isExecutable(Path.of("/bin/bash")));
+        String path = "/home/o'brien/a & b\\c";
+
+        // when
+        ProcessResult result = run(Map.of(), "/bin/bash", "-c", """
+                eval "$(sed -n '/^shell_literal()/,/^}/p' "$1")"
+                eval "printf '%s' $(shell_literal "$2")"
+                """, "shell-literal", script, path);
+
+        // then
+        assertThat(result.exitCode()).as(result.output()).isZero();
+        assertThat(result.output()).isEqualTo(path);
+    }
+
     private record BroadLocalDataRootOverrideScenario(
             String name, String slug, String environmentVariable, String removeFlag) {
         @Override
