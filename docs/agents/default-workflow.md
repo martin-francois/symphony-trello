@@ -175,6 +175,10 @@ commit and open pull requests. Topic-specific rules live in the pages linked und
   that no release contains yet cannot break. Say who is affected, what they notice, and what to do,
   with the exact command or setting. Give the reason in one short clause. Leave out class names,
   internal terms, and how the change was built. Use a list when it covers several cases.
+- To correct the footer of a commit that is already on `main`, add its full SHA and the new text to
+  `scripts/release-breaking-change-texts.yml`. Never edit the release pull request: the next push to
+  `main` overwrites it. Check each statement against the latest release tag, not only against the
+  old footer, because an interim state of `main` may never have reached a user.
 - Breaking changes must use both Conventional Commit markers in the message that reaches `main`: `!`
   before the colon in the type or scope, and a `BREAKING CHANGE:` footer. The `!` makes the break
   visible in commit-title-only views, and the footer lets release automation include the reason and

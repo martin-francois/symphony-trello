@@ -91,8 +91,9 @@ another run's Release Please step is rewriting.
 ### Consequences
 
 * Good, because each release lists its migration steps next to GitHub's credited pull request list.
-* Good, because the `BREAKING CHANGE:` footer stays the single source of the migration text, and
-  contributors keep writing it as `CONTRIBUTING.md` already asks.
+* Good, because the `BREAKING CHANGE:` footer is the source of the migration text, and contributors
+  keep writing it as `CONTRIBUTING.md` already asks. Only a corrected text for a merged commit
+  replaces it.
 * Good, because the script and commitlint read footers with the same parser library. The versions
   are pinned separately: `package.json` for the script, `scripts/commitlint-versions` for commitlint.
 * Bad, because the repository owns code that edits a pull request and a branch Release Please
@@ -123,6 +124,20 @@ from the stored notes.
 
 After a push to `main`, the release pull request body and its `CHANGELOG.md` show a
 `Breaking Changes` section with one entry for each `BREAKING CHANGE:` footer since the last release.
+
+### Corrected texts for merged commits
+
+A footer that reached `main` cannot change without rewriting the default branch. An edit in the
+release pull request is lost at the next push to `main`, and the release check rejects a draft whose
+text differs from the footers. `scripts/release-breaking-change-texts.yml` therefore maps a full
+commit SHA to the text that replaces its footer. The script reads the file from the same commit as
+the footers, so both checks compare with the corrected text.
+
+* Good, because a correction goes through pull-request review and survives every Release Please run.
+* Good, because the script fails when an entry matches neither a breaking change since the last
+  release nor an already released commit, so a mistyped SHA cannot go unnoticed.
+* Bad, because the commit message and the release notes then differ. The release-note entry still
+  links the commit.
 
 ## Pros and Cons of the Options
 

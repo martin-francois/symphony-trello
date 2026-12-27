@@ -450,6 +450,8 @@ Release Please builds the GitHub release from that body when the pull request me
 draft release is published, the workflow checks its notes for the same footers. If one is missing,
 the run fails and the draft stays unpublished with its assets. Add the missing entries to the draft
 release notes, then publish the draft from the release page.
+To correct the text of a commit that is already on `main`, add its full SHA and the new text to
+`scripts/release-breaking-change-texts.yml`. The script then uses that text instead of the footer.
 [ADR 0135](docs/adr/0135-add-breaking-change-footers-to-github-release-notes.md) explains the
 choice.
 
