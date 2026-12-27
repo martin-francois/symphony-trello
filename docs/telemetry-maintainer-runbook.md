@@ -176,7 +176,6 @@ in the maintainer's shell only; the key needs `person:read`, `person:write`, and
    FROM events
    WHERE event = 'installation_heartbeat'
      AND (distinct_id = '<installation uuid>' OR distinct_id LIKE '<installation uuid>.%')
-     AND timestamp >= now() - interval 400 day
    ```
 
    The query finds only periods with retained events. Always include the analytics ID the user
@@ -234,15 +233,14 @@ in the maintainer's shell only; the key needs `person:read`, `person:write`, and
    3's response reported `persons_queued_for_deletion` 1; if it did, wait and query again, and if
    the row never appears, treat the case as unresolved below.
 6. Verify the events independently of the status row. Run this in the project (SQL insight, or the
-   query API with `"refresh": "force_blocking"` so a cached answer cannot mislead) over the full
-   retained window and expect zero:
+   query API with `"refresh": "force_blocking"` so a cached answer cannot mislead) over all events
+   retained by the project and expect zero:
 
    ```sql
    SELECT count() AS remaining_events
    FROM events
    WHERE event = 'installation_heartbeat'
      AND distinct_id = '<analytics id>'
-     AND timestamp >= now() - interval 400 day
    ```
 
    Do not filter by person: after step 4 the events still exist for days, still carry the deleted
@@ -253,7 +251,7 @@ in the maintainer's shell only; the key needs `person:read`, `person:write`, and
 
    > The PostHog person profiles for analytics IDs `<analytics ids>` and every
    > `installation_heartbeat` event stored under them were deleted. PostHog verified the event
-   > deletion on `<delete_verified_at>`, and a query over the full retained window returns no
+   > deletion on `<delete_verified_at>`, and a query over all retained events returns no
    > event for those IDs as of `<date>`. This covers the analytics data the maintainer controls;
    > PostHog's own backups and infrastructure logs expire on PostHog's schedules, which the
    > maintainer cannot shorten. Reporting on your installation stays off until you run
