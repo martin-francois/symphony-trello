@@ -107,8 +107,9 @@ requirements.
 - Replace the README's uploaded demo video only when the `readme-demo-render` check, or a manual
   render's `README video:` line, says `re-upload the README video attachment`. The workflow then
   labels the pull request `needs-maintainer-review`, and the steps live in one place,
-  [What needs a person](../demo/README.md#updating-hyperframes). The upload happens in GitHub's
-  web editor, so only the maintainer can finish that update, and an agent asks instead of merging.
+  [What needs a person](../demo/README.md#updating-hyperframes). An agent can upload the video with
+  `gh pr edit --attach`, but README readers will see the difference, so an agent asks the maintainer
+  instead of merging.
   When a version-only CI render says `keep the existing README video attachment`, it commits no
   generated media. Eligible Renovate updates merge with the existing attachment; major updates
   still require manual merge. A manual render with that verdict needs no upload, but composition

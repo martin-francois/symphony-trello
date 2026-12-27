@@ -46,7 +46,7 @@ wrapper on each pull request, including Renovate image updates. It fails if no s
 
 HyperFrames, the README demo renderer, changes what a render produces. The `readme-demo-render`
 check of the `HyperFrames Renovate automation` workflow renders the demo with the proposed version
-on the pull request and fails when the result differs visibly from the README video attachment; the README
-demo freshness script test keeps the committed media bound to every other render input, with the
-rendering version recorded in the manifest
+on the pull request and fails when the result looks or sounds different from the README video
+attachment; the README demo freshness script test keeps the committed media bound to every other
+render input, with the rendering version recorded in the manifest
 ([ADR 0149](../adr/0149-check-hyperframes-updates-by-rendering-in-ci.md)).

@@ -12,10 +12,10 @@
 # must be the committed video byte for byte; that attachment is then the baseline.
 #
 # - Pull request media equal to main's (the usual Renovate update): compare the render with the
-#   attachment. No visible change passes; a visible change fails and points to the guide.
+#   attachment. The same picture and sound pass; a difference fails and points to the guide.
 # - Pull request media that differ from main's (a person committed a render): the CI render must
-#   reproduce the committed video, and the committed video must look the same as the attachment,
-#   so a visible change passes only once the person uploaded the committed video.
+#   reproduce the committed video, and that video must look and sound the same as the attachment,
+#   so a difference passes only once the person uploaded the committed video.
 #
 # Any other missing part fails the check and is named. Nothing is committed either way; the
 # manifest records the version the committed media were rendered with, so a newer version alone
@@ -151,7 +151,7 @@ if [[ "$commits_render" == false && "$visual" == "re-upload" ]]; then
   fi
   echo "verdict=re-upload" >>"$GITHUB_OUTPUT"
   cat >&2 <<MESSAGE
-HyperFrames $version renders the README demo with a visible change against the README attachment
+HyperFrames $version renders a README demo that looks or sounds different from the README attachment
 at $baseline_url, the video README readers see:
 $visual_line$also
 
@@ -160,12 +160,12 @@ MESSAGE
   exit 1
 fi
 if [[ "$visual" == "re-upload" && "$head_embed" == "$main_embed" ]]; then
-  missing+=("README.md's demo embed still holds main's attachment URL, but the committed video differs visibly from that attachment ($visual_line)")
+  missing+=("README.md's demo embed still holds main's attachment URL, but the committed video looks or sounds different from that attachment ($visual_line)")
 fi
 
 if ((${#missing[@]} == 0)); then
   echo "verdict=keep" >>"$GITHUB_OUTPUT"
-  echo "HyperFrames $version: the demo looks the same as the README attachment at $baseline_url, and the README embed is in order."
+  echo "HyperFrames $version: the demo looks and sounds the same as the README attachment at $baseline_url, and the README embed is in order."
   exit 0
 fi
 detail="$(printf '%s; ' "${missing[@]}")"

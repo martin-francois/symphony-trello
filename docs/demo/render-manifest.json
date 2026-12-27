@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceSha256": "07a453f795b521d5cbdc52b35090c1b7891c29cefa19bb7f9ebe55030a06617a",
+  "sourceSha256": "2e29c00d3bd074ca54e48131ecd526dca1bcae5125c49bda2acc03a2dbabea9b",
   "sourceFiles": [
     ".gitattributes",
     "docs/demo/assets/captures/github-pr-merged.jpg",
@@ -24,10 +24,14 @@
     "docs/demo/assets/fonts/inter/inter-latin-600-normal.woff2",
     "docs/demo/assets/fonts/inter/inter-latin-700-normal.woff2",
     "docs/demo/assets/fonts/jetbrains-mono/jetbrains-mono-latin-400-normal.woff2",
+    "docs/demo/assets/soundtrack.m4a",
     "docs/demo/hyperframes.json",
     "docs/demo/index.html",
     "docs/demo/index.motion.json",
     "docs/demo/meta.json",
+    "docs/demo/soundtrack/cues.json",
+    "docs/demo/soundtrack/extra-cues.json",
+    "docs/demo/soundtrack/soundtrack.py",
     "scripts/readme-demo-docker/docker",
     "scripts/readme-demo-hyperframes.ts",
     "scripts/readme-demo-manifest.ts",
@@ -35,7 +39,7 @@
     "scripts/readme-demo-timing.ts",
     "scripts/render-readme-demo.ts"
   ],
-  "hyperframesVersion": "0.10.51",
-  "videoSha256": "c6d0bdc15e816b5f8b00e333c6db53ea7df4a8bb4e1e5985a8bdb639c6c198c7",
-  "posterSha256": "be6096466e1206223b36ef44b5a9de1d3c42db76ae05a5b46b0df0059e613351"
+  "hyperframesVersion": "0.10.52",
+  "videoSha256": "43937812754f7a714ac985f6c4d1fff8f145e9c9f626380313b2679152c43550",
+  "posterSha256": "3636b7cccde34af7558137522c21c6d8195553ba10d105b23f041bb40050d77f"
 }

@@ -16,7 +16,11 @@ informed: [Future maintainers, Contributors]
 HyperFrames Renovate check: that check compares with the README attachment it downloads, the
 "Compare with the downloaded attachment" option below, because the attachment had fallen behind
 the video on `main`. The tile SSIM, its threshold and the render's comparison with a commit still
-stand.
+stand. [ADR 0176](0176-show-each-handoff-in-the-readme-demo-with-color.md) adds sound to the video, so
+a changed soundtrack also needs an upload. Since GitHub CLI 2.99.0, the upload no longer needs
+GitHub's web editor: `gh pr edit --attach` uploads the MP4, as
+[docs/demo/README.md](../demo/README.md#updating-the-inline-readme-video) describes. The decision
+still stands, because an upload that shows nothing new only adds work.
 
 ## Context and Problem Statement
 

@@ -1,8 +1,8 @@
 name: HyperFrames Renovate automation
 
 # Renders the README demo with the HyperFrames version a Renovate pull request proposes and
-# compares it with the README video attachment, the video README readers see. No visible change:
-# the check passes and nothing is committed. A visible change: the check fails, and the report job
+# compares it with the README video attachment, the video README readers see. Same picture and sound:
+# the check passes and nothing is committed. A difference: the check fails, and the report job
 # labels and comments what the owner has to do. See docs/adr/0149-check-hyperframes-updates-by-rendering-in-ci.md.
 
 on:

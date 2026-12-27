@@ -4,9 +4,10 @@
 # Records the outcome of one render on the pull request: the needs-maintainer-review label while
 # the owner has to act, and one comment that is edited in place instead of repeated. The check
 # itself is the readme-demo-render job. OUTCOME is one of:
-#   keep        the demo looks the same as the README attachment and the embed is in order; the
-#               label comes off only if this script added it
-#   re-upload   the render differs visibly from the README attachment; the owner follows the guide
+#   keep        the demo looks and sounds the same as the README attachment and the embed is in
+#               order; the label comes off only if this script added it
+#   re-upload   the render looks or sounds different from the README attachment; the owner follows
+#               the guide
 #   incomplete  DETAIL names what is still missing, such as an upload or a broken embed
 #   failed      the render or one of its checks failed; the run log says why
 # SOURCE_HEAD_SHA is the pull request head the render ran for. When a newer push has moved the
@@ -84,13 +85,13 @@ comment_body() {
   [[ -n "$label_marker" ]] && echo "$label_marker"
   case "$OUTCOME" in
   keep)
-    echo "The README demo check passed with HyperFrames $version: the demo shows no visible change against the README video attachment, and the README embed is in order."
+    echo "The README demo check passed with HyperFrames $version: the demo looks and sounds the same as the README video attachment, and the README embed is in order."
     ;;
   re-upload)
-    echo "The README demo rendered with HyperFrames $version differs visibly from the README video attachment, the video README readers see. The \`readme-demo-render\` check fails until a person finishes this update: follow [What needs a person]($GUIDE) in the README demo guide. The run log at $RUN_URL names the frame and tile with the lowest score."
+    echo "The README demo rendered with HyperFrames $version looks or sounds different from the README video attachment, the video README readers see. The \`readme-demo-render\` check fails until a person finishes this update: follow [What needs a person]($GUIDE) in the README demo guide. The run log at $RUN_URL names what differs."
     ;;
   incomplete)
-    echo "The \`readme-demo-render\` check still fails: ${DETAIL:-see the run log}. Follow [What needs a person]($GUIDE) in the README demo guide for the remaining step; a committed video that looks the same as the README attachment needs no new upload."
+    echo "The \`readme-demo-render\` check still fails: ${DETAIL:-see the run log}. Follow [What needs a person]($GUIDE) in the README demo guide for the remaining step; a committed video that looks and sounds the same as the README attachment needs no new upload."
     ;;
   failed)
     echo "The README demo render with HyperFrames $version failed, so the \`readme-demo-render\` check blocks this pull request. Read the run log at $RUN_URL, then follow [What needs a person]($GUIDE) in the README demo guide."

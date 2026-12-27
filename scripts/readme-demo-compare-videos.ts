@@ -1,12 +1,12 @@
 /**
- * Compares two README demo video files with the tile SSIM of ADR 0133 and prints the same
- * `README video:` line the render prints: `keep` when they look the same, `re-upload` when they
- * differ visibly. No render runs.
+ * Compares the picture of two README demo video files with the tile SSIM of ADR 0133, and their
+ * sound, and prints the same `README video:` line the render prints: `keep` when they look and sound
+ * the same, `re-upload` otherwise. No render runs.
  *
  * Usage: node scripts/readme-demo-compare-videos.ts <baseline-video> <video>
  *
  * The HyperFrames Renovate automation passes the README attachment it downloaded as
- * <baseline-video>, so the verdict says whether a viewer of the README would see a difference.
+ * <baseline-video>, so the verdict says whether a viewer of the README would see or hear a difference.
  * Requires FFmpeg with ffprobe.
  */
 

@@ -18,8 +18,12 @@ informed: [Future maintainers, Contributors]
 How the HyperFrames version is pinned and updated is amended by
 [ADR 0093](0093-renovate-updates-hyperframes.md). The version lives in one Renovate-managed file,
 `scripts/readme-demo-hyperframes.ts`, which is hashed with its version literal normalized
-([ADR 0149](0149-check-hyperframes-updates-by-rendering-in-ci.md)). The rest of this decision is
-unchanged.
+([ADR 0149](0149-check-hyperframes-updates-by-rendering-in-ci.md)).
+
+[ADR 0176](0176-show-each-handoff-in-the-readme-demo-with-color.md) replaces the visual design, the
+board drawn over captures, the reading hold before each action, and the encoding settings (30 frames
+per second, a single encode by HyperFrames, and the 6 MiB lower bound). The choice of HyperFrames,
+the real captures, and the freshness manifest are unchanged. The video is no longer silent.
 
 ## Context and Problem Statement
 
