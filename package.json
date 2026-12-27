@@ -10,7 +10,7 @@
   },
   "devDependencies": {
     "@types/node": "26.6.12",
-    "conventional-commits-parser": "7.1.5",
+    "conventional-commits-parser": "7.1.6",
     "jsonata": "2.3.3",
     "typescript": "7.1.2",
     "yaml": "2.9.1"
