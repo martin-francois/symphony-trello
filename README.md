@@ -1682,7 +1682,10 @@ instead of list name.
 `tracker.in_progress_state` is the visible pickup list. When it is configured, Symphony moves a card
 there after it decides to run the card and before Codex starts. If the card is waiting for retry or a
 concurrency slot, Symphony moves it back to the queue list when it can so `In Progress` represents
-work that is actually running.
+work that is actually running. If multiple open lists match the pickup name, configure exactly one of
+those list IDs in `tracker.active_list_ids` or rename the duplicates. Otherwise a card that has to
+move there does not start, and Symphony reports the ambiguous pickup name. Closed lists with the same
+name do not count.
 
 `tracker.blocker_enforced_states` names active Trello lists where dependency blockers prevent
 dispatch. The default covers `Todo` and `Ready for Codex`. Leave review, blocked, and terminal lists

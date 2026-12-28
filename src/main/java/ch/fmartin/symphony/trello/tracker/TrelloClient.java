@@ -231,17 +231,13 @@ public class TrelloClient implements TrackerClient {
             return card;
         }
 
-        BoardContext context = boardContext(config);
-        Optional<BoardList> target = context.lists().values().stream()
-                .filter(list -> !list.closed())
-                .filter(list -> StateNames.normalize(list.name()).equals(StateNames.normalize(inProgressState)))
-                .findAny();
-        BoardList targetList = target.orElseThrow(() -> new TrelloException(
-                "trello_in_progress_list_not_found", "Configured in-progress list was not found on the Trello board"));
-        if (!shouldMoveBeforeDispatch(config, card, targetList)) {
+        List<BoardList> matches = openInProgressLists(boardContext(config), inProgressState);
+        // Duplicate names matter only for a card that has to move.
+        if (matches.stream().noneMatch(list -> shouldMoveBeforeDispatch(config, card, list))) {
             return card;
         }
 
+        BoardList targetList = pickupTarget(config, matches, inProgressState);
         moveCardToList(config, card.id(), targetList.id());
         CardLookupResult refreshed =
                 fetchCardStatesForPromptByIds(config, List.of(card.id())).get(card.id());
@@ -1174,6 +1170,36 @@ public class TrelloClient implements TrackerClient {
             case 1 -> matches.getFirst();
             default -> throw new TrelloException(duplicateCode, duplicateMessage);
         };
+    }
+
+    private static List<BoardList> openInProgressLists(BoardContext context, String inProgressState) {
+        String normalizedName = StateNames.normalize(inProgressState);
+        List<BoardList> matches = context.lists().values().stream()
+                .filter(list -> !list.closed())
+                .filter(list -> StateNames.normalize(list.name()).equals(normalizedName))
+                .toList();
+        if (matches.isEmpty()) {
+            throw new TrelloException(
+                    "trello_in_progress_list_not_found",
+                    "Configured in-progress list was not found on the Trello board");
+        }
+        return matches;
+    }
+
+    private static BoardList pickupTarget(EffectiveConfig config, List<BoardList> matches, String inProgressState) {
+        if (matches.size() == 1) {
+            return matches.getFirst();
+        }
+        List<BoardList> activeMatches = matches.stream()
+                .filter(list -> config.tracker().activeListIds().contains(list.id()))
+                .toList();
+        if (activeMatches.size() == 1) {
+            return activeMatches.getFirst();
+        }
+        throw new TrelloException(
+                "trello_in_progress_list_ambiguous",
+                "Configured in-progress list '" + inProgressState
+                        + "' matches multiple open Trello lists. Rename the duplicate lists or configure exactly one matching ID in tracker.active_list_ids.");
     }
 
     private static boolean shouldMoveBeforeDispatch(EffectiveConfig config, Card card, BoardList target) {
