@@ -2242,6 +2242,8 @@ Termination policies:
   claim and original workspace configuration. Reconciliation MUST NOT block waiting for runner
   return. A runner that does not return leaves a reported retained workspace. Retained normalized workspace
   paths MUST NOT be dispatched to another card or tracker target while shutdown remains unresolved.
+  The same applies to the workspace path of a running worker, which keeps running after a reload
+  selects another tracker target.
   Every canceled worker MUST retain this ownership while its shutdown remains unresolved, including
   nonterminal cancellation and handoff expiry that do not request deletion. Pending retries MUST
   preserve their attempt metadata but MUST NOT dispatch or remove the directory before confirmation.
@@ -2333,6 +2335,12 @@ Failure handling:
   prepared directory.
 - Reused workspaces SHOULD NOT be destructively reset on population failure unless that policy is
   explicitly chosen and documented.
+- Java implementation: on an ordinary `after_create` failure or timeout, remove the workspace
+  created by that call after confirmed hook shutdown, running `before_remove` first. If rollback
+  fails, refuse reuse of the incomplete path for the lifetime of the service until it is removed.
+  Unconfirmed hook shutdown retains the workspace under the existing process ownership rules.
+  If service execution ends during setup, the partially created directory can remain; operators
+  must confirm its processes have exited and remove the incomplete workspace before resuming.
 
 ### 9.4 Workspace Hooks
 
@@ -4337,9 +4345,14 @@ that a second formatting pass leaves the source unchanged.
   implementation policy
 - OPTIONAL workspace population/synchronization errors are surfaced
 - `after_create` hook runs only on new workspace creation
+- `WorkspaceManagerTest` covers fresh retry after ordinary setup failure, confirmed timeout,
+  preservation of reused workspaces and unconfirmed shutdown, and a failed rollback that blocks
+  reuse until cleanup. `LocalAgentRunnerTest` verifies the retry prepares the workspace before
+  invoking the worker.
 - `before_run` hook runs before each attempt and failure/timeouts abort the current attempt
 - `after_run` hook runs after each attempt and failure/timeouts are logged and ignored
-- `before_remove` hook runs on cleanup and failures/timeouts are ignored
+- `before_remove` hook runs on cleanup, rollback of a failed `after_create` included, and
+  failures/timeouts are ignored
 - `HookRunnerTest` covers verbose successful and failing foreground hooks, bounded UTF-8 output,
   timeout diagnostics, and attached-child cleanup.
 - Hook processes, `before_remove` included, do not receive the credential variables of a board that was

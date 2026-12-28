@@ -2029,11 +2029,7 @@ final class SymphonyOrchestratorTest {
                             boardId.equals("board-a") ? "a/running" : "b/running",
                             boardId.equals("board-a") ? "from A" : "from B"));
             if (boardId.equals("board-a")) {
-                workerAStarted.countDown();
-                assertThat(releaseWorkerA.await(5, TimeUnit.SECONDS))
-                        .as("the test should release target A's worker within 5 seconds")
-                        .isTrue();
-                return AgentRunResult.fail("old target failed after reload");
+                return failBoardARun(workerAStarted, releaseWorkerA);
             }
             return finishBoardBRun(tracker, endpoint, workerBStarted, releaseWorkerB, request);
         });
@@ -2083,6 +2079,58 @@ final class SymphonyOrchestratorTest {
         assertThat(afterBothExit.retrying()).isEmpty();
         assertThat(requests).hasSize(2);
         verify(runner, never()).cancel(anyString());
+    }
+
+    @Test
+    void reloadedTargetWaitsForWorkspaceOfStillRunningOldTargetWorker() throws Exception {
+        // given
+        Path workflow = tempDir.resolve("WORKFLOW.md");
+        String endpoint = "https://api.example.test/1";
+        writeWorkflowWithTarget(workflow, endpoint, "board-a", "token-a", "same-command", "work", 60_000, 2);
+        var tracker = new ScopedTracker();
+        tracker.setCandidates(
+                endpoint, "board-a", List.of(cardOnBoard("shared-card", "TRELLO-shared", "Todo", "board-a")));
+        tracker.setCandidates(
+                endpoint, "board-b", List.of(cardOnBoard("shared-card", "TRELLO-shared", "Todo", "board-b")));
+        var workerAStarted = new CountDownLatch(1);
+        var workerBStarted = new CountDownLatch(1);
+        var releaseWorkerA = new CountDownLatch(1);
+        var releaseWorkerB = new CountDownLatch(1);
+        AgentRunner runner = mock();
+        when(runner.run(any())).thenAnswer(invocation -> {
+            AgentRunner.AgentRunRequest request = invocation.getArgument(0);
+            if (request.config().tracker().resolvedBoardId().equals("board-a")) {
+                return failBoardARun(workerAStarted, releaseWorkerA);
+            }
+            return finishBoardBRun(tracker, endpoint, workerBStarted, releaseWorkerB, request);
+        });
+        SymphonyOrchestrator orchestrator = orchestrator(
+                workflow, tracker, runner, Clock.fixed(COMMENT_TIME, ZoneOffset.UTC), successfulWorkpadHandler());
+
+        // when
+        orchestrator.start();
+        assertThat(workerAStarted.await(5, TimeUnit.SECONDS))
+                .as("target A's worker should start within 5 seconds")
+                .isTrue();
+        orchestrator.stopWorkflowWatcherForTests();
+        rewriteWorkflowWithTarget(workflow, endpoint, "board-b", "token-b", "same-command", "work", 60_000, 2);
+        orchestrator.tickNowForTests();
+        RuntimeSnapshot whileOldTargetRuns = orchestrator.snapshot();
+        releaseWorkerA.countDown();
+        waitUntil(() -> orchestrator.snapshot().counts().running() == 0);
+        orchestrator.tickNowForTests();
+        boolean targetBStarted = workerBStarted.await(5, TimeUnit.SECONDS);
+        releaseWorkerB.countDown();
+        waitUntil(() -> orchestrator.snapshot().counts().running() == 0);
+        orchestrator.stop();
+
+        // then
+        assertThat(whileOldTargetRuns.running())
+                .as("only target A's worker may use the shared workspace")
+                .hasSize(1);
+        assertThat(targetBStarted)
+                .as("target B's worker should start within 5 seconds after target A's worker returned")
+                .isTrue();
     }
 
     @Test

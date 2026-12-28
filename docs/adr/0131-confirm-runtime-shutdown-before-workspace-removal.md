@@ -84,6 +84,21 @@ for end-of-stream after foreground exit. This keeps the normal shutdown boundary
 a reader thread that could remain blocked on an inherited pipe or a temporary output file that
 could grow without limit. `HookRunnerTest` exercises the diagnostic and cleanup behavior.
 
+A new workspace whose `after_create` reports an ordinary failure is rolled back after confirmed
+hook shutdown. A retry needs a fresh directory rather than a second `after_create` over partial
+setup. Rollback runs `before_remove` like every other removal: a failed setup can already have
+registered something outside the directory, such as a Git worktree, that would make the retry fail.
+The hook can therefore meet a partly prepared workspace; its failure is ignored. Rollback runs inside
+the worker task, so it uses its own thread to keep a cancellation from stopping that hook halfway.
+Reused workspaces and unconfirmed shutdown are excluded. Because rollback deletes the directory, the
+path of a running worker also blocks another card or tracker target from using it: a reload to
+another target leaves that worker running. `SymphonyOrchestratorTest` covers this. If deletion fails, a process-local set
+prevents a later attempt from treating the incomplete directory as prepared, until that directory
+is removed. Persisting setup markers would require a new workspace-state contract; instead,
+recovery after the service stops mid-setup remains an operator action. Operators must confirm
+process exit and remove any incomplete workspace before resuming. `WorkspaceManagerTest` covers
+each in-process outcome.
+
 The owned process set is a shutdown-time snapshot, not an operating-system containment boundary.
 Configured commands and hooks must remain foreground processes, keep their children attached and
 not spawn replacements during shutdown. Detached or reparented processes and hostile fork loops

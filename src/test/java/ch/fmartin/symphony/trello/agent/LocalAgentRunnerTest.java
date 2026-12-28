@@ -1116,6 +1116,39 @@ final class LocalAgentRunnerTest {
     }
 
     @Test
+    void retriesFailedWorkspaceSetupBeforeRunningCodex() {
+        // given
+        CodexAppServerClient codex = mock();
+        when(codex.runSession(any(), any(), any(), any(), any(), any(), any())).thenReturn(AgentRunResult.ok());
+        var runner = runner(codex, CardLookupResult.Found::new);
+        EffectiveConfig config = config(Map.of(
+                "after_create",
+                "if mkdir ../first-attempt 2>/dev/null; then exit 7; fi; printf ready > prepared.txt",
+                "before_run",
+                "test -f prepared.txt && printf before > before.txt"));
+        Card card = TestCards.card("card-1", "TRELLO-setup-retry", "Ready for Codex");
+        var request = new AgentRunner.AgentRunRequest(card, null, "Task", config, "worker-setup-retry", event -> {});
+        Path workspace = config.workspace().root().resolve(card.identifier());
+
+        // when
+        AgentRunResult failed = runner.run(request);
+
+        // then
+        assertThat(failed).isEqualTo(AgentRunResult.fail("Hook after_create failed: exit_code=7 output="));
+        assertThat(workspace).doesNotExist();
+        verifyNoInteractions(codex);
+
+        // when
+        AgentRunResult retried = runner.run(request);
+
+        // then
+        assertThat(retried).isEqualTo(AgentRunResult.ok());
+        assertThat(workspace.resolve("prepared.txt")).hasContent("ready");
+        assertThat(workspace.resolve("before.txt")).hasContent("before");
+        verify(codex).runSession(any(), any(), eq(workspace), any(), any(), any(), any());
+    }
+
+    @Test
     void returnsFailureWhenRequiredHookFailsAndStillRemovesWorkerFromActiveSet() throws Exception {
         // given
         CodexAppServerClient codex = mock();

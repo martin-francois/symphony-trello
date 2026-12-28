@@ -1793,11 +1793,21 @@ Workspace hooks let operators prepare or clean up the per-card workspace with sh
 - `hooks.before_run`: runs before each Codex attempt. Use it for lightweight sync or validation that
   must happen before Codex starts.
 - `hooks.after_run`: runs after each Codex attempt. Use it for best-effort cleanup or log capture.
-- `hooks.before_remove`: runs before Symphony removes a workspace for terminal cleanup.
+- `hooks.before_remove`: runs before Symphony removes a workspace for terminal cleanup or after a
+  failed `after_create`, so it can meet a partly prepared workspace.
 - `hooks.timeout_ms`: limits each hook run.
 
 `after_create` and `before_run` failures abort the current attempt. `after_run` and `before_remove`
 failures are logged and cleanup continues where possible.
+
+If `after_create` fails or times out and hook shutdown is confirmed, Symphony removes only the
+workspace it just created so the retry runs setup again. As before every removal, it runs
+`before_remove` first. A successful setup still runs once per workspace. If rollback cannot finish,
+Symphony refuses to reuse that incomplete workspace while the service is running. If Symphony
+itself stops during setup, the incomplete directory may remain and be mistaken for a previously
+prepared workspace on restart. Confirm all hook processes have exited, then inspect and remove
+the incomplete workspace before restarting or resuming the card. Unconfirmed shutdown retains
+the workspace and its claim; do not remove it until process exit is confirmed.
 
 Example:
 
