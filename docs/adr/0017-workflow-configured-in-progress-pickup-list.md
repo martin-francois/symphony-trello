@@ -49,6 +49,15 @@ to the previous configured active list when that target can be resolved. Existin
 detects a list named `In Progress` or accepts `--in-progress`. If no in-progress list is configured,
 the generated workflow leaves the card in the active list while Codex works.
 
+When resolving a pickup move, Symphony considers only matching open lists. If more than one open
+list has the configured normalized name, the move uses the sole matching ID in
+`tracker.active_list_ids`. With no matching ID or several matching IDs, the move is refused with a
+diagnostic naming the pickup list. Choosing the first name match would make board list order decide
+the destination instead of the workflow's configured intent. The existing active-list ordering rule
+decides first whether the card has to move at all, so duplicate names do not stop a card that is
+already past the pickup list, or whose workflow sets `tracker.active_list_ids` without any of the
+matching IDs.
+
 ### Consequences
 
 * Good, because the Trello board shows when a queued card was picked up.
@@ -64,7 +73,8 @@ the generated workflow leaves the card in the active list while Codex works.
 
 Run `./mvnw -q spotless:check verify`. Review generated workflows from `new-board` and
 `import-board`. Live deployment checks should cover both a workflow with an in-progress list and a
-workflow without one.
+workflow without one. `TrelloClientTest` covers ambiguous open pickup names, disambiguation by one
+active list ID, and closed duplicates.
 
 ## Pros and Cons of the Options
 

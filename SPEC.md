@@ -624,6 +624,11 @@ Fields:
     full, it SHOULD move the card back to the previous configured active list when that target can be
     resolved.
   - When `active_list_ids` is empty, this value MUST also appear in `active_states`.
+  - When resolving the pickup move destination, only open lists whose normalized names match this
+    value are considered. If several open lists match and the card has to move, exactly one matching
+    list ID in `active_list_ids` MUST identify the destination. Otherwise, dispatch preparation MUST
+    fail with an operator-visible ambiguity error naming the configured list, without moving the
+    card. Duplicate names MUST NOT stop a card that needs no pickup move.
   - The move is workflow-configured tracker behavior for Trello's visible board state; it does not
     change the coding agent's responsibility for later handoff comments and state transitions.
 - `blocked_state` (string)
@@ -4401,6 +4406,10 @@ that a second formatting pass leaves the source unchanged.
   a card's complete comment activity is unchanged, except after a status write attempt or a lookup
   with incomplete activity. Missing or blank last-activity timestamps prevent lookup reuse, and a
   failed status write, including HTTP 429, requires a fresh lookup on the next poll
+- Pickup move destination resolution rejects ambiguous open-list names without a tracker write,
+  selects the sole matching configured active list ID, and ignores closed duplicates, as covered by
+  `TrelloClientTest`. A unique open match retains the existing active-list ordering behavior, and
+  duplicates do not affect a card that needs no pickup move.
 - Card state refresh by ID returns minimal normalized cards or typed per-card missing results
 - Selected-card reference context retains each reference's source line across titles, descriptions,
   comments, checklist items, and attachments. Parser and client tests cover logical line separators,

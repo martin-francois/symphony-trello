@@ -1072,13 +1072,17 @@ final class TrelloClientTest {
         assertThat(retryAfter).hasValue(RateLimitPressure.MAX_WAIT);
     }
 
-    @Test
-    void prepareForDispatchMovesQueueCardToConfiguredInProgressListAndReturnsRefreshedCard() {
+    @MethodSource("pickupListScenarios")
+    @ParameterizedTest(name = "{0}")
+    void prepareForDispatchMovesQueueCardToConfiguredInProgressListAndReturnsRefreshedCard(
+            String scenario, boolean duplicate, boolean duplicateClosed, List<String> activeListIds) {
         // given
+        if (duplicate) {
+            configurePickupBoardWithDuplicate(duplicateClosed);
+        }
         var client = new TrelloClient(new JsonMapper());
-        var config = config(
-                "input", Map.of("active_states", List.of("Todo", "In Progress"), "in_progress_state", "In Progress"));
-        Card queueCard = card("000000000000000000000107", "TRELLO-pickup", "Todo", "list-todo", null, BigDecimal.ONE);
+        var config = pickupConfig(activeListIds);
+        Card queueCard = pickupQueueCard();
 
         // when
         Card prepared = client.prepareForDispatch(config, queueCard);
@@ -1089,6 +1093,111 @@ final class TrelloClientTest {
         assertThat(writeRequests).containsExactly("PUT /1/cards/000000000000000000000107/idList?value=list-progress");
         assertThat(readRequests)
                 .anySatisfy(request -> assertThat(request).startsWith("GET /1/cards/000000000000000000000107?"));
+    }
+
+    private static Arguments[] pickupListScenarios() {
+        return new Arguments[] {
+            Arguments.of("unique open match by name", false, false, List.of()),
+            Arguments.of("closed duplicate ignored", true, true, List.of()),
+            Arguments.of("unique open match by ID", false, false, List.of("list-todo", "list-progress")),
+            Arguments.of(
+                    "only one open duplicate matches an active ID", true, false, List.of("list-todo", "list-progress")),
+            Arguments.of(
+                    "closed duplicate ID ignored",
+                    true,
+                    true,
+                    List.of("list-todo", "list-progress-copy", "list-progress"))
+        };
+    }
+
+    @MethodSource("ambiguousPickupListScenarios")
+    @ParameterizedTest(name = "{0}")
+    void prepareForDispatchRejectsAmbiguousInProgressListWithoutMovingCard(
+            String scenario, List<String> activeListIds) {
+        // given
+        configurePickupBoardWithDuplicate(false);
+        var client = new TrelloClient(new JsonMapper());
+        var config = pickupConfig(activeListIds);
+        Card queueCard = pickupQueueCard();
+
+        // when
+        Throwable failure = catchThrowable(() -> client.prepareForDispatch(config, queueCard));
+
+        // then
+        assertThat(writeRequests).isEmpty();
+        assertThat(failure)
+                .isInstanceOfSatisfying(
+                        TrelloException.class,
+                        exception -> assertThat(exception)
+                                .returns("trello_in_progress_list_ambiguous", TrelloException::code)
+                                .hasMessageContaining("In Progress")
+                                .hasMessageContaining("multiple open Trello lists"));
+    }
+
+    private static Arguments[] ambiguousPickupListScenarios() {
+        return new Arguments[] {
+            Arguments.of("no active list IDs", List.of()),
+            Arguments.of("both matching IDs active", List.of("list-todo", "list-progress-copy", "list-progress"))
+        };
+    }
+
+    @MethodSource("cardsWithoutPickupMove")
+    @ParameterizedTest(name = "{0}")
+    void prepareForDispatchLeavesCardThatNeedsNoPickupMove(
+            String scenario, boolean duplicate, Card card, List<String> activeListIds) {
+        // given
+        if (duplicate) {
+            configurePickupBoardWithDuplicate(false);
+        }
+        var client = new TrelloClient(new JsonMapper());
+
+        // when
+        Card prepared = client.prepareForDispatch(pickupConfig(activeListIds), card);
+
+        // then
+        assertThat(prepared).isSameAs(card);
+        assertThat(writeRequests).isEmpty();
+    }
+
+    private static Arguments[] cardsWithoutPickupMove() {
+        Card laterCard =
+                card("000000000000000000000108", "TRELLO-later", "Merging", "list-merging", null, BigDecimal.ONE);
+        return new Arguments[] {
+            Arguments.of("unique list not active by ID", false, pickupQueueCard(), List.of("list-todo")),
+            Arguments.of("neither duplicate active by ID", true, pickupQueueCard(), List.of("list-todo")),
+            Arguments.of("card past the duplicates by name", true, laterCard, List.of()),
+            Arguments.of(
+                    "card past the duplicates by ID",
+                    true,
+                    laterCard,
+                    List.of("list-todo", "list-progress-copy", "list-progress", "list-merging"))
+        };
+    }
+
+    private void configurePickupBoardWithDuplicate(boolean duplicateClosed) {
+        replaceRoute(
+                "/1/boards/board-1/lists",
+                200,
+                listsJson(
+                        trelloList("list-todo", "Todo", 1),
+                        trelloList("list-progress-copy", "In Progress", duplicateClosed, 2),
+                        trelloList("list-progress", "In Progress", 3)));
+    }
+
+    private EffectiveConfig pickupConfig(List<String> activeListIds) {
+        return config(
+                "input",
+                Map.of(
+                        "active_states",
+                        List.of("Todo", "In Progress", "Merging"),
+                        "active_list_ids",
+                        activeListIds,
+                        "in_progress_state",
+                        "In Progress"));
+    }
+
+    private static Card pickupQueueCard() {
+        return card("000000000000000000000107", "TRELLO-pickup", "Todo", "list-todo", null, BigDecimal.ONE);
     }
 
     @Test
