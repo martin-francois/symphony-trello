@@ -246,6 +246,15 @@ final class SymphonyOrchestratorTestSupport {
         return runner;
     }
 
+    static AgentRunResult failBoardARun(CountDownLatch workerAStarted, CountDownLatch releaseWorkerA)
+            throws InterruptedException {
+        workerAStarted.countDown();
+        assertThat(releaseWorkerA.await(WAIT_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
+                .as("the board A worker should be released within %d seconds", WAIT_TIMEOUT.toSeconds())
+                .isTrue();
+        return AgentRunResult.fail("old target failed after reload");
+    }
+
     static AgentRunResult finishBoardBRun(
             ScopedTracker tracker,
             String endpoint,

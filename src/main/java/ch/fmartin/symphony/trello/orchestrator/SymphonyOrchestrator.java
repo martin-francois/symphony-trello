@@ -76,6 +76,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 import org.jspecify.annotations.Nullable;
@@ -2441,13 +2442,15 @@ public class SymphonyOrchestrator {
                 && (ignoreClaim || !claimed.contains(cardKey))
                 && !running.containsKey(cardKey)
                 && !retainedWorkspaces.containsKey(cardKey)
-                && !hasRetainedWorkspace(card);
+                && !isWorkspaceInUse(card);
     }
 
-    private boolean hasRetainedWorkspace(Card card) {
+    /// After a reload to another tracker target, workers of the previous target keep running under
+    /// their own card keys, so only the path shows that a workspace is still theirs.
+    private boolean isWorkspaceInUse(Card card) {
         Path candidate = workspacePath(config, card.identifier());
         return isRetainedWorkspacePath(candidate)
-                || pendingWorkspaceRelease.values().stream()
+                || Stream.concat(running.values().stream(), pendingWorkspaceRelease.values().stream())
                         .anyMatch(entry -> candidate.equals(workspacePath(entry.launchConfig, entry.identifier())));
     }
 
