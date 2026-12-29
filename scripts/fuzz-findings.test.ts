@@ -68,19 +68,19 @@ exit 1
   assert.match(readFileSync(log, "utf8"), /AssertionError/);
   assert.doesNotMatch(readFileSync(log, "utf8"), /storage-token/);
   assert.doesNotMatch(readFileSync(calls, "utf8"), /ACTIONS_RUNTIME_TOKEN|artifact-token|github-token/);
-  assert.match(readFileSync(calls, "utf8"), /REPORT_TIMEOUTS=true/);
+  assert.match(readFileSync(calls, "utf8"), /REPORT_TIMEOUTS=true.*REPORT_UNREPRODUCIBLE_CRASHES=true/);
 });
 
 test("fails when ClusterFuzzLite hides a crash or a lost corpus behind exit code 0", () => {
   const {path, root} = sandbox("docker", `[[ "$1" != run ]] || echo "$OUTPUT"\n`);
-  const run = (output: string) =>
+  const run = (output: string, mode = "prune") =>
     spawnSync(join(scripts, "run-clusterfuzzlite"), [join(root, "output.log")], {
       encoding: "utf8",
       env: {
         FUZZ_SECONDS: "60",
         GITHUB_EVENT_PATH: join(root, "event.json"),
         GITHUB_WORKSPACE: root,
-        MODE: "prune",
+        MODE: mode,
         OUTPUT: output,
         PATH: path,
       },
@@ -89,6 +89,8 @@ test("fails when ClusterFuzzLite hides a crash or a lost corpus behind exit code
 
   assert.equal(run("Done uploading corpus."), 0);
   assert.equal(run("Failed to upload corpus for target: Target. Error: details."), 1);
+  assert.equal(run("Not reporting crash in Target because process timed out.", "batch"), 1);
+  assert.equal(run("Not reporting crash in Target because process timed out.", "code-change"), 0);
   writeFileSync(join(root, "out", "artifacts", "Target", "timeout-1"), "input");
   assert.equal(run("Done uploading corpus."), 1);
 });

@@ -14,11 +14,11 @@ runtime="${CONTAINER_RUNTIME:-docker}"
 "$runtime" pull --quiet "$image"
 echo "Fuzzing in $MODE mode for $FUZZ_SECONDS seconds. The output is not shown, because it can describe a vulnerability."
 
-# ClusterFuzzLite ignores inputs that time out unless told otherwise, and Google's action has no input for
-# that: https://github.com/google/clusterfuzzlite/issues/149. A pull request keeps the default, because a
-# slow runner must not block it.
-report_timeouts=false
-[[ "$MODE" != batch ]] || report_timeouts=true
+# Unless told otherwise, ClusterFuzzLite drops inputs that time out, which Google's action cannot change
+# (https://github.com/google/clusterfuzzlite/issues/149), and crashes that do not happen again when it
+# repeats the input. A pull request keeps the default, because a slow runner must not block it.
+report_all=false
+[[ "$MODE" != batch ]] || report_all=true
 
 status=0
 "$runtime" run --rm --security-opt label=disable \
@@ -42,8 +42,8 @@ status=0
   --env MODE \
   --env OUTPUT_SARIF=false \
   --env PARALLEL_FUZZING=false \
-  --env REPORT_TIMEOUTS="$report_timeouts" \
-  --env REPORT_UNREPRODUCIBLE_CRASHES=false \
+  --env REPORT_TIMEOUTS="$report_all" \
+  --env REPORT_UNREPRODUCIBLE_CRASHES="$report_all" \
   --env SANITIZER \
   "$image" >"$log" 2>&1 || status=$?
 
@@ -59,11 +59,14 @@ if ((status == 0)) && [[ -n "$(find "$GITHUB_WORKSPACE/out/artifacts" -type f -p
 elif ((status == 0)) && grep -aq 'Failed to upload corpus' "$log"; then
   echo "::error::ClusterFuzzLite could not store the corpus."
   status=1
+elif ((status == 0)) && [[ "$MODE" == batch ]] && grep -aq 'Not reporting crash in' "$log"; then
+  echo "::error::A fuzzer crashed, but ClusterFuzzLite ran out of time and did not save the input."
+  status=1
 fi
 
 echo "The fuzzers ended with exit code $status. Their counters:"
 grep -aE '^stat::[a-z_]+: +[0-9]+$' "$log" || echo "none"
-if grep -aqE 'Crash is not reproducible|Not reporting crash in' "$log"; then
+if ((status == 0)) && grep -aqE 'Crash is not reproducible|Not reporting crash in' "$log"; then
   echo "::warning::A fuzzer crashed, but ClusterFuzzLite could not reproduce the crash, so it does not count as a finding."
 fi
 exit "$status"

@@ -203,8 +203,10 @@ output hidden nobody would see that, so the script fails in both cases.
 
 The crash files are taken from the runner's disk, where ClusterFuzzLite saves them before it minimizes
 the input. Before, a minimization that ran out of time lost the crash, because ClusterFuzzLite uploads
-only afterwards. The script also turns on reports of inputs that time out in batch runs, which
-ClusterFuzzLite ignores by default (issue 149) and Google's action cannot change.
+only afterwards. In batch runs the script also reports inputs that time out, which ClusterFuzzLite ignores
+by default (issue 149) and Google's action cannot change, and crashes that do not happen again when
+ClusterFuzzLite repeats the input. Such a finding can come from a slow runner, but a crash that depends on
+timing or memory is a real bug too, and dropping it would count the run as clean.
 
 The `report-findings` job is the only one that can write issues, and it runs no fuzzed code. It opens a
 `bug` + `fuzzed` issue for the target, assigned to martinfrancois, unless one is open. The issue names
