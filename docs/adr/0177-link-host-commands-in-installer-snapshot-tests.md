@@ -4,7 +4,7 @@ date: 2026-12-29
 decision-makers: [François Martin]
 consulted:
   - "[GitHub PR #1755](https://github.com/martin-francois/symphony-trello/pull/1755)"
-  - "[ADR 0092](0092-approvaltests-for-terminal-snapshots.md)"
+  - "[ADR 0092](0092-approvaltests-terminal-output-snapshots.md)"
 informed: [Future maintainers, Contributors]
 ---
 
@@ -23,11 +23,11 @@ there. Started by the proxy, the check did not recognize the proxy as itself, so
 again. After 200 rounds it stopped with an error, and three snapshot tests failed although the
 installer was correct.
 
-How does the fixture expose a host command so that a stand-in for it still works?
+How does the fixture expose a host command so that a stand-in for it can recognize its own entry?
 
 ## Decision Drivers
 
-* The tests MUST pass when a host command is a stand-in that looks for the real command on `PATH`.
+* The tests MUST pass when Claude Code's check stands in for `rm`.
 * The tests MUST NOT bypass such a stand-in, because it can be a safety check.
 * The installer MUST see only the chosen commands.
 * The fixture MUST NOT need to know a specific stand-in.
@@ -43,16 +43,23 @@ How does the fixture expose a host command so that a stand-in for it still works
 Chosen option: "Link each host command into the directory", because a stand-in can recognize a link to
 itself, and the fixture needs no rule for a specific stand-in.
 
+The directory has one entry for each command, so a stand-in finds no second one on `PATH`. Claude Code's
+check handles this case: it recognizes the link as itself and then starts `/bin/rm`.
+
 ### Consequences
 
 * Good, because the snapshot tests also pass when Claude Code runs them.
 * Good, because the fixture no longer generates scripts for these commands.
-* Bad, because a stand-in that does not recognize a link to itself would still fail.
+* Bad, because a stand-in still fails if it does not recognize a link to itself, or if it needs a second
+  entry on `PATH` and has no other way to the real command. No such stand-in is known here. Adding the
+  host's other directories to `PATH` would help it, but would show the installer more than the chosen
+  commands.
 
 ### Confirmation
 
 `hostCommandThatLooksForTheRealOneOnPathRecognizesItsOwnEntry` in `InstallerScriptFixtureTest` requires
-that a stand-in is started through its entry in the directory, so that it can recognize that entry.
+that a stand-in is started through its entry in the directory, so that it can recognize that entry. The
+test does not cover how a stand-in then finds the real command.
 `InstallerScriptSnapshotTest` uses the directory for the installer itself.
 
 On 2026-12-29, with Claude Code's check first on `PATH`, three of the four tests in
