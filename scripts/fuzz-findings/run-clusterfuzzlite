@@ -65,10 +65,11 @@ elif ((status == 0)) && [[ "$MODE" == batch ]] && grep -aq 'Not reporting crash 
 fi
 
 echo "The fuzzers ended with exit code $status."
-# After a failure, the counters for memory and time can show what kind of input failed.
+# Counters for memory and time can show that an input is slow or large, and after a failure any counter
+# can hint at what failed.
 if ((status == 0)); then
   echo "Their counters:"
-  grep -aE '^stat::[a-z_]+: +[0-9]+$' "$log" || echo "none"
+  grep -aE '^stat::(number_of_executed_units|average_exec_per_sec|new_units_added): +[0-9]+$' "$log" || echo "none"
 fi
 if ((status == 0)) && grep -aqE 'Crash is not reproducible|Not reporting crash in' "$log"; then
   echo "::warning::A fuzzer crashed, but ClusterFuzzLite could not reproduce the crash, so it does not count as a finding."
