@@ -31,7 +31,7 @@ function openssl(...args: string[]) {
   return result.stdout;
 }
 
-test("shows only counters and the exit code of ClusterFuzzLite, not what it found", () => {
+test("shows only the exit code of a failed ClusterFuzzLite run, not what it found", () => {
   const {calls, path, root} = sandbox(
     "docker",
     `printf '%s\\n' "$*" >>"$CALLS"
@@ -63,8 +63,8 @@ exit 1
   });
 
   assert.equal(result.status, 1);
-  assert.match(result.stdout, /exit code 1[\s\S]*stat::number_of_executed_units: 42/);
-  assert.doesNotMatch(result.stdout + result.stderr, /AssertionError|storage-token/);
+  assert.match(result.stdout, /exit code 1/);
+  assert.doesNotMatch(result.stdout + result.stderr, /AssertionError|storage-token|stat::/);
   assert.match(readFileSync(log, "utf8"), /AssertionError/);
   assert.doesNotMatch(readFileSync(log, "utf8"), /storage-token/);
   assert.doesNotMatch(readFileSync(calls, "utf8"), /ACTIONS_RUNTIME_TOKEN|artifact-token|github-token/);
