@@ -59,22 +59,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Every build turns off ClusterFuzzLite's bad-build-check. It runs each fuzzer on a few inputs and
+  # prints what it finds into the public log. A target that cannot run fails the fuzzing step instead.
   code-change:
     if: github.event_name == 'pull_request'
     permissions:
       actions: read
       contents: read
-      security-events: write
     concurrency:
       group: continuous-fuzzing-code-change-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Check out fuzzing scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build affected fuzzers
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
           language: jvm
+          bad-build-check: false
           sanitizer: address
           github-token: ${{ secrets.GITHUB_TOKEN }}
           storage-repo: https://github.com/martin-francois/symphony-trello-fuzzing-storage.git
@@ -82,31 +88,24 @@ jobs:
           storage-repo-branch-coverage: gh-pages
       - name: Fuzz the code change
         id: fuzz
-        continue-on-error: true
-        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          fuzz-seconds: 300
-          language: jvm
-          minimize-crashes: true
-          mode: code-change
-          output-sarif: true
-          sanitizer: address
-          storage-repo: https://github.com/martin-francois/symphony-trello-fuzzing-storage.git
-          storage-repo-branch: main
-          storage-repo-branch-coverage: gh-pages
-      - name: Upload fuzzing result to code scanning
-        if: >-
-          !cancelled()
-          && steps.fuzz.outcome == 'failure'
-          && github.event.pull_request.head.repo.full_name == github.repository
-          && hashFiles('cifuzz-sarif/results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        with:
-          sarif_file: cifuzz-sarif/results.sarif
-      - name: Fail after publishing the fuzzing result
+        env:
+          FUZZ_SECONDS: 300
+          GIT_STORE_REPO: https://github.com/martin-francois/symphony-trello-fuzzing-storage.git
+          GITHUB_TOKEN: ${{ github.token }}
+          LANGUAGE: jvm
+          MODE: code-change
+          SANITIZER: address
+        run: scripts/fuzz-findings/run-clusterfuzzlite "$RUNNER_TEMP/output.log"
+      - name: Encrypt the finding
         if: ${{ !cancelled() && steps.fuzz.outcome == 'failure' }}
-        run: exit 1
+        run: scripts/fuzz-findings/encrypt "$RUNNER_TEMP/finding.cms" "$RUNNER_TEMP/output.log" out/artifacts
+      - name: Upload the encrypted finding
+        if: ${{ !cancelled() && steps.fuzz.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-finding-code-change
+          path: ${{ runner.temp }}/finding.cms
+          if-no-files-found: error
 
   continuous-build:
     if: >-
@@ -123,6 +122,7 @@ jobs:
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
           language: jvm
+          bad-build-check: false
           sanitizer: address
           github-token: ${{ secrets.GITHUB_TOKEN }}
           upload-build: true
@@ -152,8 +152,7 @@ jobs:
     timeout-minutes: 100
     permissions:
       actions: read
-      issues: write
-      security-events: write
+      contents: read
     steps:
       - name: Check out fuzzing scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -163,6 +162,7 @@ jobs:
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
           language: jvm
+          bad-build-check: false
           sanitizer: address
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Select one fuzz target and its budget
@@ -174,48 +174,30 @@ jobs:
         run: scripts/select-clusterfuzzlite-target "$CFL_TARGET" "$CFL_FULL_SHARE_SECONDS"
       - name: Run batch fuzzing
         id: fuzz
-        continue-on-error: true
-        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          fuzz-seconds: ${{ steps.target.outputs.fuzz_seconds }}
-          language: jvm
-          minimize-crashes: true
-          mode: batch
-          output-sarif: true
-          sanitizer: address
-          storage-repo: https://${{ secrets.CLUSTERFUZZLITE_STORAGE_TOKEN }}@github.com/martin-francois/symphony-trello-fuzzing-storage.git
-          storage-repo-branch: main
-          storage-repo-branch-coverage: gh-pages
+        env:
+          FUZZ_SECONDS: ${{ steps.target.outputs.fuzz_seconds }}
+          GIT_STORE_REPO: https://${{ secrets.CLUSTERFUZZLITE_STORAGE_TOKEN }}@github.com/martin-francois/symphony-trello-fuzzing-storage.git
+          GITHUB_TOKEN: ${{ github.token }}
+          LANGUAGE: jvm
+          MODE: batch
+          SANITIZER: address
+        run: scripts/fuzz-findings/run-clusterfuzzlite "$RUNNER_TEMP/output.log"
       - name: Verify corpus persistence
-        if: ${{ !cancelled() && steps.fuzz.outcome == 'success' }}
         env:
           CFL_STORAGE_REPOSITORY: martin-francois/symphony-trello-fuzzing-storage
           CFL_TARGET: ${{ matrix.target }}
           GH_TOKEN: ${{ secrets.CLUSTERFUZZLITE_STORAGE_TOKEN }}
         run: scripts/verify-clusterfuzzlite-storage corpus "$CFL_TARGET"
-      - name: Upload fuzzing result to code scanning
-        if: >-
-          !cancelled()
-          && steps.fuzz.outcome == 'failure'
-          && hashFiles('cifuzz-sarif/results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        with:
-          category: clusterfuzzlite-${{ matrix.target }}
-          sarif_file: cifuzz-sarif/results.sarif
-      - name: Create or update fuzz failure issue
-        if: >-
-          !cancelled()
-          && steps.fuzz.outcome == 'failure'
-        env:
-          CFL_CRASH_ARTIFACT: crashes-${{ matrix.target }}
-          CFL_SARIF_FILE: cifuzz-sarif/results.sarif
-          CFL_TARGET: ${{ matrix.target }}
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/report-clusterfuzzlite-failure
-      - name: Fail after publishing the fuzzing result
+      - name: Encrypt the finding
         if: ${{ !cancelled() && steps.fuzz.outcome == 'failure' }}
-        run: exit 1
+        run: scripts/fuzz-findings/encrypt "$RUNNER_TEMP/finding.cms" "$RUNNER_TEMP/output.log" out/artifacts
+      - name: Upload the encrypted finding
+        if: ${{ !cancelled() && steps.fuzz.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-finding-${{ matrix.target }}
+          path: ${{ runner.temp }}/finding.cms
+          if-no-files-found: error
 
   prune:
     if: >-
@@ -241,19 +223,19 @@ jobs:
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
           language: jvm
+          bad-build-check: false
           sanitizer: address
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Prune fuzzing corpora
-        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          fuzz-seconds: 600
-          language: jvm
-          mode: prune
-          sanitizer: address
-          storage-repo: https://${{ secrets.CLUSTERFUZZLITE_STORAGE_TOKEN }}@github.com/martin-francois/symphony-trello-fuzzing-storage.git
-          storage-repo-branch: main
-          storage-repo-branch-coverage: gh-pages
+        id: fuzz
+        env:
+          FUZZ_SECONDS: 600
+          GIT_STORE_REPO: https://${{ secrets.CLUSTERFUZZLITE_STORAGE_TOKEN }}@github.com/martin-francois/symphony-trello-fuzzing-storage.git
+          GITHUB_TOKEN: ${{ github.token }}
+          LANGUAGE: jvm
+          MODE: prune
+          SANITIZER: address
+        run: scripts/fuzz-findings/run-clusterfuzzlite "$RUNNER_TEMP/output.log"
       - name: Verify pruned corpus persistence
         env:
           CFL_STORAGE_REPOSITORY: martin-francois/symphony-trello-fuzzing-storage
@@ -266,6 +248,16 @@ jobs:
           TrelloChecklistClassifierFuzzer
           TrelloHandoffToolFuzzer
           WorkflowLoaderFuzzer
+      - name: Encrypt the finding
+        if: ${{ !cancelled() && steps.fuzz.outcome == 'failure' }}
+        run: scripts/fuzz-findings/encrypt "$RUNNER_TEMP/finding.cms" "$RUNNER_TEMP/output.log" out/artifacts
+      - name: Upload the encrypted finding
+        if: ${{ !cancelled() && steps.fuzz.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-finding-prune
+          path: ${{ runner.temp }}/finding.cms
+          if-no-files-found: error
 
   coverage:
     if: >-
@@ -291,6 +283,7 @@ jobs:
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
           language: jvm
+          bad-build-check: false
           sanitizer: coverage
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Set up Java 25 for the coverage wrapper
@@ -301,7 +294,9 @@ jobs:
           # No cache: the next step holds the storage token, so Maven downloads from a clean
           # runner (docs/agents/github-actions-security.md).
       - name: Generate and publish Java 25 fuzzing coverage
+        id: fuzz
         env:
+          CFL_COVERAGE_LOG: ${{ runner.temp }}/output.log
           GIT_STORE_REPO: https://${{ secrets.CLUSTERFUZZLITE_STORAGE_TOKEN }}@github.com/martin-francois/symphony-trello-fuzzing-storage.git
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: scripts/run-clusterfuzzlite-coverage
@@ -310,6 +305,40 @@ jobs:
           CFL_STORAGE_REPOSITORY: martin-francois/symphony-trello-fuzzing-storage
           GH_TOKEN: ${{ secrets.CLUSTERFUZZLITE_STORAGE_TOKEN }}
         run: scripts/verify-clusterfuzzlite-storage coverage
+      - name: Encrypt the finding
+        if: ${{ !cancelled() && steps.fuzz.outcome == 'failure' }}
+        run: scripts/fuzz-findings/encrypt "$RUNNER_TEMP/finding.cms" "$RUNNER_TEMP/output.log" out/artifacts
+      - name: Upload the encrypted finding
+        if: ${{ !cancelled() && steps.fuzz.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-finding-coverage
+          path: ${{ runner.temp }}/finding.cms
+          if-no-files-found: error
+
+  # The only job with write access to issues, so nothing that a fuzzer runs can use that access.
+  report-findings:
+    if: >-
+      always()
+      && github.ref == 'refs/heads/main'
+      && github.event_name == 'workflow_dispatch'
+      && inputs.operation != 'build'
+    needs: [batch, prune, coverage]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Check out fuzzing scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open an issue for each new finding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/fuzz-findings/report
 
   continue-batch:
     if: >-

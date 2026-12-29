@@ -1,0 +1,72 @@
+#!/bin/bash
+# Runs ClusterFuzzLite's fuzzers without showing what they find. Google's run_fuzzers action prints the
+# stack trace and the input into the public log and uploads crashes as readable artifacts. This runs the
+# same image with the output in a file. The container gets no token that could upload an artifact.
+#
+# Usage: run-clusterfuzzlite LOG_FILE
+# The environment holds the inputs of Google's action under the names that its action.yml gives them.
+set -euo pipefail
+
+image=gcr.io/oss-fuzz-base/clusterfuzzlite-run-fuzzers:v1@sha256:ed80eb36f9bd83883399aa3f01f3a88cecb536339ee5a98a8c3171850c667c08
+log="${1:?Usage: run-clusterfuzzlite LOG_FILE}"
+runtime="${CONTAINER_RUNTIME:-docker}"
+
+"$runtime" pull --quiet "$image"
+echo "Fuzzing in $MODE mode for $FUZZ_SECONDS seconds. The output is not shown, because it can describe a vulnerability."
+
+# Unless told otherwise, ClusterFuzzLite drops inputs that time out, which Google's action cannot change
+# (https://github.com/google/clusterfuzzlite/issues/149), and crashes that do not happen again when it
+# repeats the input. A pull request keeps the default, because a slow runner must not block it.
+report_all=false
+[[ "$MODE" != batch ]] || report_all=true
+
+status=0
+"$runtime" run --rm --security-opt label=disable \
+  --volume "$GITHUB_WORKSPACE:/github/workspace" \
+  --volume "$GITHUB_EVENT_PATH:/github/workflow/event.json:ro" \
+  --workdir /github/workspace \
+  --env GITHUB_WORKSPACE=/github/workspace \
+  --env GITHUB_EVENT_PATH=/github/workflow/event.json \
+  --env GITHUB_ACTIONS=true \
+  --env GITHUB_ACTOR --env GITHUB_BASE_REF --env GITHUB_EVENT_NAME --env GITHUB_REPOSITORY \
+  --env GITHUB_RUN_ID --env GITHUB_SERVER_URL --env GITHUB_SHA --env GITHUB_TOKEN \
+  --env CFL_PLATFORM=github \
+  --env DRY_RUN=false \
+  --env FUZZ_SECONDS \
+  --env GIT_STORE_BRANCH=main \
+  --env GIT_STORE_BRANCH_COVERAGE=gh-pages \
+  --env GIT_STORE_REPO="${GIT_STORE_REPO:-}" \
+  --env LANGUAGE \
+  --env LOW_DISK_SPACE=false \
+  --env MINIMIZE_CRASHES=true \
+  --env MODE \
+  --env OUTPUT_SARIF=false \
+  --env PARALLEL_FUZZING=false \
+  --env REPORT_TIMEOUTS="$report_all" \
+  --env REPORT_UNREPRODUCIBLE_CRASHES="$report_all" \
+  --env SANITIZER \
+  "$image" >"$log" 2>&1 || status=$?
+
+# The address of the storage repository can hold a token, and Git prints the address when it fails.
+if [[ "${GIT_STORE_REPO:-}" =~ ^https://([^/@]+)@ ]]; then
+  secret="${BASH_REMATCH[1]}" perl -pi -e 's/\Q$ENV{secret}\E/***/g' "$log"
+fi
+
+# ClusterFuzzLite ends with exit code 0 although pruning saved a crash or the corpus was not stored.
+if ((status == 0)) && [[ -n "$(find "$GITHUB_WORKSPACE/out/artifacts" -type f -print -quit 2>/dev/null)" ]]; then
+  echo "::error::ClusterFuzzLite saved a crash but reported success."
+  status=1
+elif ((status == 0)) && grep -aq 'Failed to upload corpus' "$log"; then
+  echo "::error::ClusterFuzzLite could not store the corpus."
+  status=1
+elif ((status == 0)) && [[ "$MODE" == batch ]] && grep -aq 'Not reporting crash in' "$log"; then
+  echo "::error::A fuzzer crashed, but ClusterFuzzLite ran out of time and did not save the input."
+  status=1
+fi
+
+echo "The fuzzers ended with exit code $status. Their counters:"
+grep -aE '^stat::[a-z_]+: +[0-9]+$' "$log" || echo "none"
+if ((status == 0)) && grep -aqE 'Crash is not reproducible|Not reporting crash in' "$log"; then
+  echo "::warning::A fuzzer crashed, but ClusterFuzzLite could not reproduce the crash, so it does not count as a finding."
+fi
+exit "$status"

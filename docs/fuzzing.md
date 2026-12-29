@@ -44,23 +44,36 @@ or 60 minutes in the maintenance cycle; half shares are 33 or 30 minutes.
 Each matrix job has a 100-minute timeout. Matrix jobs run one at a time because
 ClusterFuzzLite pushes every corpus to the same Git branch; serialization prevents non-fast-forward
 races without changing the aggregate fuzzing budget. The workflow intentionally uses `ubuntu-latest`,
-not a Blacksmith runner. Each runner keeps one fuzzer wrapper before invoking ClusterFuzzLite. This
-works around ClusterFuzzLite's combined-batch SARIF limitation and guarantees that a crash in any
-target has its own report. The jobs carry each target's corpus into later runs through the storage
+not a Blacksmith runner. Each runner keeps one fuzzer wrapper before invoking ClusterFuzzLite, so a
+crash in any target has its own report. The jobs carry each target's corpus into later runs through the storage
 repository, verify that each successful run persisted its corpus, and prune redundant corpus inputs
-after every fourth batch. A reportable batch crash fails its matrix job,
-uploads the reproducer as a crash artifact, publishes a SARIF result to code scanning, and creates or
-updates a deduplicated `bug` + `fuzzed` issue. Jazzer failures without a source-located SARIF result,
-including timeouts and out-of-memory exits, use the matrix target and crash artifact as the fallback
-issue identity instead of skipping issue creation.
+after every fourth batch.
+
+A crash can be a vulnerability that nobody has fixed yet, and everyone can read the logs and artifacts
+of this repository. The workflow therefore shows only that a target failed.
+`scripts/fuzz-findings/run-clusterfuzzlite` runs ClusterFuzzLite's runner image with its output in a
+file, and `scripts/fuzz-findings/encrypt` encrypts that file and the crash inputs for the certificate
+next to it. The job fails and uploads the result as the artifact `fuzz-finding-<target>`. The
+`report-findings` job then opens a `bug` + `fuzzed` issue for the target and assigns it to
+martinfrancois, who has the only private key. An issue that is still open for the target stays as it
+is. To read a finding, download the artifact and run:
+
+```bash
+openssl cms -decrypt -binary -inform DER -in finding.cms -inkey <private key> | tar -xz
+```
+
+`output.log` holds the stack trace, and `out/artifacts/` holds the input that crashed, with its
+minimized version if ClusterFuzzLite finished minimizing it. If the fuzzer itself ran out of time after a
+crash, there is only `output.log`. siusdata-to-postgres-adapter and
+seizurecheck, two other repositories of martinfrancois, use the same files in `scripts/fuzz-findings/`,
+so a change there belongs in all three.
 
 ClusterFuzzLite also runs five-minute code-change fuzzing on pull requests and retains a baseline
 fuzzer build after each push to `main`. The baseline lets code-change mode distinguish crashes
 introduced by a pull request from crashes already present on `main`. Daily coverage generation uses
 the accumulated corpora both to publish HTML coverage and to identify which fuzzers a pull request
-affects. Same-repository pull requests publish crash SARIF to code scanning. Fork pull requests do
-not have the required code-scanning permission, so their failures remain visible through the failed
-check and ClusterFuzzLite crash artifact. These jobs also use `ubuntu-latest`; continuous fuzzing
+affects. A pull request that crashes a fuzzer gets a failed check with an encrypted artifact, because
+the crash can also exist on `main`. Its author can fuzz the target locally, as described above. These jobs also use `ubuntu-latest`; continuous fuzzing
 never consumes a Blacksmith runner.
 
 The `.clusterfuzzlite/` build integration copies the checked-out source into the JVM builder and
@@ -121,7 +134,7 @@ ClusterFuzzLite stores corpora on `main` and coverage on `gh-pages` in the dedic
 [`symphony-trello-fuzzing-storage`](https://github.com/martin-francois/symphony-trello-fuzzing-storage)
 repository. Pull-request jobs read this public data without receiving its write credential. Trusted
 jobs on `main` receive the `CLUSTERFUZZLITE_STORAGE_TOKEN` secret only in storage-write and
-storage-verification steps. Baseline builds and crash reproducers remain GitHub Actions artifacts.
+storage-verification steps. Baseline builds and encrypted findings remain GitHub Actions artifacts.
 Explicit post-run API checks fail the workflow if ClusterFuzzLite logs an upload error but returns
 success.
 After the first coverage run and GitHub Pages activation, the latest report is available at
@@ -168,10 +181,10 @@ fuzzer and shows each one reaching its intended production entry point. If a tar
 visibly shallow reach, add a representative seed or a focused standalone target before accepting
 the hosted setup. Do not use whole-application line coverage as the threshold: these fuzzers cover
 untrusted parsing boundaries, while network and orchestration behavior belongs in deterministic
-tests. During post-merge verification, inspect every target's batch log for timeout or out-of-memory
-exits even when the job is green, and confirm that the storage repository's `gh-pages` branch
-contains and serves the HTML report. These checks cover open ClusterFuzzLite issues
-[#149](https://github.com/google/clusterfuzzlite/issues/149) and
+tests. A target that times out or runs out of memory fails its batch job, although ClusterFuzzLite
+ignores timeouts by default ([#149](https://github.com/google/clusterfuzzlite/issues/149)). During
+post-merge verification, confirm that the storage repository's `gh-pages` branch contains and serves
+the HTML report, because of the open ClusterFuzzLite issue
 [#150](https://github.com/google/clusterfuzzlite/issues/150).
 
 Each coverage review is a file in `docs/fuzzing-reviews/` named after the last day of the period it

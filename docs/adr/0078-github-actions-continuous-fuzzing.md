@@ -9,6 +9,7 @@ consulted:
   - "[ClusterFuzzLite parallel crash-reporting issue](https://github.com/google/clusterfuzzlite/issues/142)"
   - "[ClusterFuzzLite silent batch-failure issue](https://github.com/google/clusterfuzzlite/issues/149)"
   - "[ClusterFuzzLite coverage-output issue](https://github.com/google/clusterfuzzlite/issues/150)"
+  - "[ClusterFuzzLite crash saving and minimization](https://github.com/google/oss-fuzz/blob/master/infra/cifuzz/fuzz_target.py)"
   - "[JaCoCo change history](https://www.jacoco.org/jacoco/trunk/doc/changes.html)"
   - "[GitHub Actions billing and usage](https://docs.github.com/en/actions/concepts/billing-and-usage)"
   - "[GitHub Actions schedule event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)"
@@ -35,7 +36,8 @@ creating a second target-packaging implementation?
 * Avoid using limited Blacksmith runner capacity for long-running fuzzing.
 * Reuse the standalone JVM fuzz targets and packaging logic prepared for OSS-Fuzz.
 * Carry useful corpus inputs into later runs through a dedicated public Git repository.
-* Preserve crash reproducers and publish findings through native GitHub surfaces.
+* Preserve crash reproducers and report findings through GitHub issues.
+* Keep a vulnerability private until it is fixed.
 * Keep repository-specific fuzz orchestration small, versioned, and independently testable.
 * Stay below the GitHub-hosted job execution limit.
 * Continue fuzzing when GitHub delays or drops a scheduled workflow event.
@@ -56,6 +58,9 @@ creating a second target-packaging implementation?
 * Reimplement JVM coverage publication outside ClusterFuzzLite.
 * Depend on cron alone for successive long batches.
 * Self-dispatch successful batches and run a self-queued idle-chain watchdog.
+* Publish findings as readable artifacts and SARIF results.
+* Encrypt findings for the maintainer.
+* Store findings in a private repository.
 * Choose new targets from dated coverage reviews.
 * Give saturated targets more runtime instead of adding targets.
 
@@ -133,13 +138,9 @@ writer beside the active chain. Manual pruning uses the same concurrency group b
 same corpus branch. Manual smoke batches leave continuation disabled by default; maintainers should
 not dispatch a one-off batch while the continuous chain is active.
 
-Each matrix runner removes the other standalone fuzzer wrappers before starting batch mode.
-ClusterFuzzLite continues after a nonfinal batch target crashes but writes SARIF only for the final
-target it ran. Selecting one target per action invocation makes every reportable crash the final
-result for that invocation. It also gives each SARIF upload a target-specific category, so parallel
-uploads do not replace one another in code scanning. A tested repository script performs only the
-wrapper selection; ClusterFuzzLite still owns execution, minimization, corpus persistence, crash
-artifacts, and SARIF generation.
+Each matrix runner removes the other standalone fuzzer wrappers before starting batch mode, so every
+target has its own job result, encrypted finding, and issue. A tested repository script performs only
+the wrapper selection; ClusterFuzzLite still owns execution, minimization, and corpus persistence.
 
 Parallel fuzzing is disabled. ClusterFuzzLite issue 142 documents that libFuzzer workers can find
 crashes and then time out before ClusterFuzzLite reports them. Reliable failure reporting is more
@@ -179,19 +180,45 @@ cycle. Batch, prune, coverage, and baseline-build jobs can be dispatched manuall
 default to five minutes so maintainers can verify the hosted integration without waiting for a long
 batch.
 
-When a fuzzer finds a reportable crash, ClusterFuzzLite minimizes it, uploads the reproducer as a
-GitHub Actions crash artifact, and returns a failing status. The workflow uploads the generated SARIF
-result to GitHub code scanning. Scheduled batch failures also run the repository-owned reporting
-script, which fingerprints the normalized SARIF result and creates or updates a `bug` + `fuzzed`
-issue. If Jazzer fails without a source-located SARIF result, the script fingerprints the matrix
-target and records the exact crash artifact so Java exceptions, timeouts, and out-of-memory exits
-still create or update an issue. Pull-request failures remain checks: same-repository pull requests also publish SARIF, while
-fork pull requests retain the failed check and crash artifact without attempting an unauthorized
-code-scanning upload.
+A crash can be a vulnerability that nobody has fixed yet, and everyone can read the logs and artifacts
+of a public repository. On 2026-12-29 François Martin decided to encrypt findings, in the same way in
+each of his public repositories that fuzz. Until then, the log showed the stack trace and the input,
+and the crash was a readable artifact.
 
-The ClusterFuzzLite actions are pinned to the commit behind the upstream `v1` tag. The action's own
-container image remains selected by its upstream `v1` image tag; that indirection is part of the
-upstream action implementation and cannot be pinned by callers.
+`scripts/fuzz-findings/run-clusterfuzzlite` runs the image behind Google's `run_fuzzers` action, pinned
+by digest, and writes the output to a file. Only counters reach the log. The container gets no token for
+uploading artifacts, so ClusterFuzzLite cannot publish a readable crash either. On a failure,
+`scripts/fuzz-findings/encrypt` packs the output and the crash files and encrypts them with AES-256-GCM
+for a certificate in the repository, so no workflow holds a secret for this. François Martin has the only
+private key. This applies to batch, prune and coverage runs and to pull requests, because a crash in a
+pull request can exist on `main` too.
+
+Two more places would show a finding. ClusterFuzzLite's build runs each fuzzer briefly and prints the
+result into the public log, so every build sets `bad-build-check: false`; a fuzzer that cannot start fails
+its fuzzing step instead. Coverage mode publishes the fuzzers' logs with the HTML report, so the derived
+coverage image writes them next to the crash files, which are encrypted when a job fails.
+
+ClusterFuzzLite ends successfully when pruning saves a crash or when it cannot store the corpus. With the
+output hidden nobody would see that, so the script fails in both cases.
+
+The crash files are taken from the runner's disk, where ClusterFuzzLite saves them before it minimizes
+the input. Before, a minimization that ran out of time lost the crash, because ClusterFuzzLite uploads
+only afterwards. In batch runs the script also reports inputs that time out, which ClusterFuzzLite ignores
+by default (issue 149) and Google's action cannot change, and crashes that do not happen again when
+ClusterFuzzLite repeats the input. Such a finding can come from a slow runner, but a crash that depends on
+timing or memory is a real bug too, and dropping it would count the run as clean.
+
+The `report-findings` job is the only one that can write issues, and it runs no fuzzed code. It opens a
+`bug` + `fuzzed` issue for the target, assigned to martinfrancois, unless one is open. The issue names
+the target, the commit and the run, and nothing about the bug. It has no fingerprint of the stack trace,
+because the code is public and a reader could use one to confirm a guess about where the bug is. A second
+bug in the same target therefore gets its issue only after the first one is closed. SARIF results no
+longer go to code scanning. ClusterFuzzLite found no source location for any Java crash, so code scanning
+never showed one.
+
+The build actions are pinned to the commit behind the upstream `v1` tag. Their container image remains
+selected by its upstream `v1` image tag; that indirection is part of the upstream action implementation
+and cannot be pinned by callers.
 
 The JVM builder copies Java 25 from a versioned, digest-pinned Eclipse Temurin image instead of
 downloading the moving `latest/25/ga` archive. Dockerfile's built-in Renovate manager owns the image
@@ -204,7 +231,7 @@ without receiving its write credential. Trusted batch, prune, and coverage jobs 
 steps. The batch matrix runs one writer at a time because ClusterFuzzLite pushes every target corpus
 to one branch. Repository-owned verification steps check the expected corpus or report path after
 each successful storage operation so an upload error cannot leave the workflow green. Baseline builds
-and crash reproducers use GitHub Actions artifacts.
+and encrypted findings use GitHub Actions artifacts.
 
 This workflow does not replace hosted OSS-Fuzz. Hosted OSS-Fuzz remains the long-term service because
 it provides dedicated infrastructure, triage, and broader continuous operation. ClusterFuzzLite is
@@ -227,16 +254,21 @@ ADR keeps only the rule.
 * Good, because pull requests receive code-change fuzzing backed by baseline builds and coverage
   data.
 * Good, because daily HTML coverage makes fuzz target reach visible without a separate service.
-* Good, because crash reproducers and SARIF findings use native GitHub artifacts and code scanning.
-* Good, because every target gets complete crash reporting despite ClusterFuzzLite's combined-batch
-  SARIF limitation.
+* Good, because nobody but the maintainer can read a finding before it is fixed.
+* Good, because a crash survives a minimization that runs out of time.
+* Good, because a target that times out or runs out of memory fails its batch job.
+* Bad, because everyone can still see that a target failed, and the corpus of the target is public.
+* Bad, because the author of a pull request cannot read why fuzzing failed and has to fuzz locally or ask.
+* Bad, because the log of a failed run shows only counters, so an infrastructure failure needs the
+  private key too.
+* Bad, because old findings become unreadable if the private key is lost.
 * Good, because successful batches start their successors without depending on scheduled-event
   delivery.
 * Good, because the four-cycle state keeps pruning and coverage active when GitHub drops scheduled
   events.
 * Good, because repository-owned shell logic is limited to tested watchdog and batch orchestration,
-  target selection, Java-compatible coverage runner preparation, storage verification, and
-  SARIF-to-issue reporting.
+  target selection, private runner execution, Java-compatible coverage runner preparation, storage
+  verification, and the encryption and reporting of findings.
 * Good, because changes to the continuous-workflow implementation bootstrap the chain without
   depending on scheduled-event delivery.
 * Good, because completion of a marked long run starts or refreshes recovery without waiting for a
@@ -245,24 +277,19 @@ ADR keeps only the rule.
   a pending replacement.
 * Bad, because continuous recovery consumes one lightweight GitHub-hosted runner while it waits
   between checks.
-* Good, because continuous-batch crash findings create or update deduplicated GitHub issues.
-* Neutral, because fork pull requests cannot publish SARIF and rely on their failed check and crash
-  artifact.
+* Good, because each target with a finding gets one GitHub issue.
 * Good, because the separate storage repository retains corpus history and serves the latest
   coverage report through GitHub Pages.
 * Bad, because the external storage write depends on a long-lived cross-repository token. The token
   should be replaced with a repository-scoped credential when GitHub provides one that the upstream
   Docker action can use non-interactively.
-* Neutral, because the action's upstream container image uses the mutable `v1` tag internally.
+* Neutral, because the build action's upstream container image uses the mutable `v1` tag internally.
 * Bad, because the matrix builds the JVM fuzzers once per target in every batch instead of once.
 * Bad, because serializing storage writers increases batch wall time. It prevents lost corpora until
   ClusterFuzzLite provides atomic concurrent corpus updates or the workflow gains an aggregation job.
 * Good, because a hard-cancelled batch is recovered by the independently queued watchdog.
 * Neutral, because failed batches restart at cycle 0 through the watchdog instead of immediately
   dispatching their next cycle. This limits setup-failure loops but resets the maintenance index.
-* Bad, because ClusterFuzzLite issue 149 reports that a batch target can time out or exhaust memory
-  without failing the overall job. Post-merge checks must inspect each target's log instead of
-  treating a green job as sufficient evidence.
 * Bad, because ClusterFuzzLite issue 150 reports regressions where coverage mode does not retain the
   generated HTML. Post-merge checks must confirm that `gh-pages` contains the expected report and
   that GitHub Pages serves it.
@@ -313,8 +340,7 @@ shallow reach into its intended entry point needs better seeds or another target
 setup counts as healthy. Whole-application line coverage is not the target because these fuzzers
 deliberately cover untrusted parsing boundaries, not network and orchestration code.
 
-Inspect the per-target batch logs for timeouts and out-of-memory exits even when the batch job is
-green. Confirm that the storage repository's `gh-pages` branch contains
+Confirm that the storage repository's `gh-pages` branch contains
 `coverage/latest/report/linux/index.html` and that GitHub Pages serves that file.
 
 When a pull request adds or extends a fuzz target, confirm that it links the review in
@@ -328,8 +354,7 @@ cover code an existing fuzzer already reaches.
 Use the official ClusterFuzzLite actions and the repository's standalone OSS-Fuzz targets for
 code-change, continuous-build, batch, prune, and coverage operations.
 
-* Good, because the implementation includes corpus persistence, pruning, crash minimization,
-  artifacts, and SARIF reporting.
+* Good, because the implementation includes corpus persistence, pruning, and crash minimization.
 * Good, because it exercises the same standalone target boundary intended for hosted OSS-Fuzz.
 * Good, because the separate storage repository retains corpora and makes coverage browsable.
 * Bad, because cross-repository writes require a separately managed credential.
@@ -366,16 +391,14 @@ Build every target once and let one ClusterFuzzLite batch invocation divide the 
 them.
 
 * Good, because one build leaves more runner time for fuzzing.
-* Bad, because ClusterFuzzLite writes SARIF only for the final target, so a crash in an earlier target
-  does not reliably reach issue reporting or code scanning.
+* Bad, because one job result covers all targets, so an issue cannot name the target that crashed.
 
 ### One ClusterFuzzLite Batch Matrix Job per Fuzz Target
 
 Build the same output in one GitHub-hosted job per target, keep one target wrapper in each job, and
-run the official batch action once per target.
+run batch mode once per target.
 
-* Good, because every target produces an independent status, crash artifact, and SARIF result.
-* Good, because separate target categories preserve every target's code-scanning analysis.
+* Good, because every target produces an independent status, encrypted finding, and issue.
 * Good, because the jobs can run concurrently without enabling libFuzzer worker parallelism.
 * Bad, because repeated image and Maven builds consume more runner minutes.
 
@@ -441,6 +464,27 @@ files.
 * Bad, because individual file mounts add host-path and Podman labeling differences to the coverage
   runtime.
 * Bad, because the effective image contents are less obvious from an image inspection or build log.
+
+### Publish Findings as Readable Artifacts and SARIF Results
+
+Keep Google's `run_fuzzers` action, which prints the finding and uploads the crash.
+
+* Good, because contributors can diagnose a finding, and the repository owns no wrapper.
+* Bad, because an attacker learns about a vulnerability before its fix.
+
+### Encrypt Findings for the Maintainer
+
+Run the same image with its output in a file, and encrypt the output and the crash files.
+
+* Good, because only a public certificate is in the repository and no workflow needs a secret.
+* Bad, because the workflow must reproduce the official action's container environment.
+
+### Store Findings in a Private Repository
+
+Push the output and the crash files to a private repository.
+
+* Good, because GitHub's own access control protects them.
+* Bad, because each repository that fuzzes needs another long-lived write token.
 
 ### Wait for ClusterFuzzLite to Update Its Runner's JaCoCo Version
 

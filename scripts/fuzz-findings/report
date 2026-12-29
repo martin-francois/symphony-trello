@@ -1,0 +1,37 @@
+#!/bin/bash
+# Opens an issue for each fuzz target that uploaded an encrypted finding in this workflow run, unless
+# one is open already. The issue says nothing about the bug: this code is public, so even a hash of
+# the stack trace would let a reader check a guess about where the bug is.
+#
+# Needs GH_TOKEN with "actions: read" and "issues: write".
+set -euo pipefail
+
+repository="${GITHUB_REPOSITORY:?}"
+run_url="$GITHUB_SERVER_URL/$repository/actions/runs/${GITHUB_RUN_ID:?}"
+prefix=fuzz-finding-
+
+artifacts="$(gh api "repos/$repository/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+  --jq ".artifacts[].name | select(startswith(\"$prefix\"))")"
+if [[ -z "$artifacts" ]]; then
+  echo "This run has no fuzzing finding."
+  exit 0
+fi
+
+gh label create fuzzed --repo "$repository" --force --color c5def5 --description "Found by fuzzing"
+open_titles="$(gh issue list --repo "$repository" --state open --label fuzzed --limit 200 \
+  --json title --jq '.[].title')"
+
+while read -r artifact; do
+  target="${artifact#"$prefix"}"
+  title="Fuzzing failed: $target"
+  if grep -Fxq -- "$title" <<<"$open_titles"; then
+    echo "$target already has an open issue."
+    continue
+  fi
+  gh issue create --repo "$repository" --title "$title" --label bug --label fuzzed \
+    --assignee martinfrancois --body "The fuzz target \`$target\` failed on commit $GITHUB_SHA. This usually means that it found a bug.
+
+The full output and the inputs that the fuzzer saved are in the artifact \`$artifact\` of [this run]($run_url). They are encrypted, because they can describe a vulnerability that is not fixed yet. Only martinfrancois can read them, so please leave this issue to them.
+
+While this issue is open, later findings in the same target do not open another one."
+done < <(sort -u <<<"$artifacts")

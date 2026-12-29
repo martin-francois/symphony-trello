@@ -8,6 +8,8 @@ workspace="${GITHUB_WORKSPACE:-$(pwd)}"
 dockerfile="$workspace/.clusterfuzzlite/coverage-runner.Dockerfile"
 builder_dockerfile="$workspace/.clusterfuzzlite/Dockerfile"
 coverage_verifier="$workspace/scripts/verify-clusterfuzzlite-coverage"
+# Replaying the corpus can print the stack trace of a bug, which must not reach the public log.
+coverage_log="${CFL_COVERAGE_LOG:?CFL_COVERAGE_LOG is required}"
 github_event_path="${GITHUB_EVENT_PATH:?GITHUB_EVENT_PATH is required}"
 
 : "${GITHUB_TOKEN:?GITHUB_TOKEN is required}"
@@ -135,7 +137,7 @@ fi
   --env SANITIZER=coverage \
   --volume "$github_event_path:/github/workflow/event.json:ro" \
   --volume "$workspace:/github/workspace" \
-  "$coverage_image"
+  "$coverage_image" >"$coverage_log" 2>&1
 
 coverage_output="$workspace/cifuzz-coverage"
 "$coverage_verifier" verify-directory "$coverage_output"
