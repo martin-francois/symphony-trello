@@ -43,6 +43,8 @@ import org.snakeyaml.engine.v2.schema.CoreSchema;
 import org.snakeyaml.engine.v2.tokens.DirectiveToken;
 import org.snakeyaml.engine.v2.tokens.Token;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamWriteConstraints;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -73,7 +75,12 @@ public final class WorkflowLoaderInvariants {
     // factor leaves headroom for denser forms. Aliases may add at most the alias limit on top, so
     // nested aliases that grow exponentially still fail the bound.
     private static final int MAX_NODES_PER_INPUT_BYTE = 4;
-    private static final ObjectMapper CANONICAL_JSON = JsonMapper.builder()
+    // Jackson stops writing at 500 levels by default, but the loader accepts deeper configs.
+    private static final ObjectMapper CANONICAL_JSON = JsonMapper.builder(JsonFactory.builder()
+                    .streamWriteConstraints(StreamWriteConstraints.builder()
+                            .maxNestingDepth(WorkflowFrontMatterYaml.MAX_NESTING_DEPTH)
+                            .build())
+                    .build())
             .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
             .build();
 

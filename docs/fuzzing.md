@@ -324,8 +324,8 @@ misses wrong results, so each harness asserts what the parser must produce:
 | `RepositorySourceFuzzer`, `RepositorySourceResolverFuzzTest` | Selected sources, identities, paths, and problems contain no control or line-separator characters. A selected URI has a usable port. | These values become prompt lines and clone targets. Their input generation is changing in [#691](https://github.com/martin-francois/symphony-trello/issues/691), so their properties stay as they are here. |
 
 Byte and text inputs are capped at 8 KiB and 2,048 characters. The YAML parser rejects nesting
-deeper than 1,000 levels, and `WorkflowLoaderFuzzTest` keeps a 4,000-level seed that must fail as
-`workflow_parse_error` instead of overflowing the stack.
+deeper than 1,000 levels. `WorkflowLoaderFuzzTest` keeps a seed at that limit, and a 4,000-level seed
+that must fail as `workflow_parse_error` instead of overflowing the stack.
 
 No target may touch files, the network, or user configuration. `WorkflowLoaderFuzzer` calls
 `WorkflowLoader.parse(Path, byte[])` instead of writing each input to a temporary file.

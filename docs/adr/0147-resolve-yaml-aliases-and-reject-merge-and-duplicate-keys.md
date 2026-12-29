@@ -6,6 +6,7 @@ consulted:
   - "[GitHub issue #1119](https://github.com/martin-francois/symphony-trello/issues/1119)"
   - "[GitHub issue #786](https://github.com/martin-francois/symphony-trello/issues/786)"
   - "[GitHub issue #1193](https://github.com/martin-francois/symphony-trello/issues/1193)"
+  - "[GitHub issue #1744](https://github.com/martin-francois/symphony-trello/issues/1744)"
   - "[GitHub changelog: Actions YAML anchors and non-public workflow templates](https://github.blog/changelog/2025-09-18-actions-yaml-anchors-and-non-public-workflow-templates/)"
   - "[actions/runner issue #1182: merge keys not supported by the new parser](https://github.com/actions/runner/issues/1182#issuecomment-2810242069)"
   - "[YAML 1.2.2 specification](https://yaml.org/spec/1.2.2/)"
@@ -171,7 +172,12 @@ node limit.
   `WORKFLOW.example.md` is 2,231 characters, so a workflow could copy that front matter 448 times
   and stay below the limit. Every character of a copied scalar counts, keys included.
 
-A copy also counts toward Jackson's nesting limit of 1,000 levels. Front matter that nests deeper
+Jackson 3 also stops writing at 500 levels by default. `WorkflowFrontMatterYaml.MAX_NESTING_DEPTH`
+therefore sets the limit for reading front matter, for the settings that setup writes, and for the
+JSON that the fuzz tests compare, so everything that loads can also be written. Lowering the
+reading limit to 500 instead was rejected, because workflows that load today would stop loading.
+
+A copy also counts toward this nesting limit of 1,000 levels. Front matter that nests deeper
 without aliases was already a parse error; a copy that goes past the limit now fails with a message
 that names the alias instead of the generic invalid-YAML message.
 

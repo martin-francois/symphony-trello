@@ -26,6 +26,8 @@ import org.snakeyaml.engine.v2.events.ScalarEvent;
 import org.snakeyaml.engine.v2.events.SequenceStartEvent;
 import org.snakeyaml.engine.v2.exceptions.Mark;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamWriteConstraints;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.dataformat.yaml.YAMLFactory;
@@ -48,12 +50,19 @@ public final class WorkflowFrontMatterEditor {
     /// The anchor and tag before the `|` or `>` can be on lines of their own.
     private static final Pattern BLOCK_SCALAR_HEADER =
             Pattern.compile("(?:[&!]\\S*\\s+)*[|>]\\S*(?<comment>[ \\t]+#.*)");
+    /// A setting that [WorkflowFrontMatterYaml] reads must also be writable. Jackson stops writing at
+    /// 500 levels by default.
+    private static final StreamWriteConstraints WRITE_CONSTRAINTS = StreamWriteConstraints.builder()
+            .maxNestingDepth(WorkflowFrontMatterYaml.MAX_NESTING_DEPTH)
+            .build();
     private static final ObjectMapper BLOCK_YAML = new YAMLMapper(YAMLFactory.builder()
+            .streamWriteConstraints(WRITE_CONSTRAINTS)
             .disable(YAMLWriteFeature.WRITE_DOC_START_MARKER)
             .disable(YAMLWriteFeature.SPLIT_LINES)
             .build());
     /// JSON is valid inside YAML flow collections and as a scalar anywhere.
-    private static final ObjectMapper FLOW_YAML = new JsonMapper();
+    private static final ObjectMapper FLOW_YAML = new JsonMapper(
+            JsonFactory.builder().streamWriteConstraints(WRITE_CONSTRAINTS).build());
 
     private WorkflowFrontMatterEditor() {}
 
@@ -112,9 +121,16 @@ public final class WorkflowFrontMatterEditor {
 
     private static boolean sameValue(@Nullable Object left, @Nullable Object right) {
         if (left instanceof Map<?, ?> leftMap && right instanceof Map<?, ?> rightMap) {
-            return leftMap.keySet().equals(rightMap.keySet())
-                    && leftMap.entrySet().stream()
-                            .allMatch(entry -> sameValue(entry.getValue(), rightMap.get(entry.getKey())));
+            if (!leftMap.keySet().equals(rightMap.keySet())) {
+                return false;
+            }
+            // A stream needs several stack frames per level, which overflows the stack near the nesting limit.
+            for (Map.Entry<?, ?> entry : leftMap.entrySet()) {
+                if (!sameValue(entry.getValue(), rightMap.get(entry.getKey()))) {
+                    return false;
+                }
+            }
+            return true;
         }
         if (left instanceof List<?> leftList && right instanceof List<?> rightList) {
             return leftList.size() == rightList.size() && firstDifference(leftList, rightList) == leftList.size();

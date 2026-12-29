@@ -174,7 +174,7 @@ final class WorkflowLoaderFuzzTest {
     @Test
     void nestingBeyondTheParserDepthLimitIsRejectedAsParseError() {
         // given
-        byte[] candidate = deeplyNestedFrontMatter();
+        byte[] candidate = nestedFrontMatter(DEEP_NESTING_LEVELS);
 
         // when
         LoadResult result = parse(loader, candidate);
@@ -207,7 +207,11 @@ final class WorkflowLoaderFuzzTest {
                 named("CRLF and lone CR line ends", bytes("---\r\ntracker: {}\r---\r\n\r\nBody\rline\r\n")),
                 named("binary scalar", bytes("---\nseed: !!binary aGVsbG8=\n---\nBody\n")),
                 named("alias chain", bytes("---\na: &a [x, x, x]\nb: &b [*a, *a, *a]\nc: [*b, *b, *b]\n---\nBody\n")),
-                named("nesting beyond the parser depth limit", deeplyNestedFrontMatter()),
+                // The root map is the first level.
+                named(
+                        "nesting at the parser depth limit",
+                        nestedFrontMatter(WorkflowFrontMatterYaml.MAX_NESTING_DEPTH - 1)),
+                named("nesting beyond the parser depth limit", nestedFrontMatter(DEEP_NESTING_LEVELS)),
                 named("key with the non-specific tag", bytes("---\na:\n  ! <<: {b: 1}\n---\nBody\n")),
                 named("repeated key with a line break", bytes("---\n\"a\\nb\": 1\n\"a\\nb\": 2\n---\nBody\n")),
                 named(
@@ -216,8 +220,8 @@ final class WorkflowLoaderFuzzTest {
                 named("invalid UTF-8", new byte[] {(byte) 0xC3, 0x28}));
     }
 
-    private static byte[] deeplyNestedFrontMatter() {
-        return bytes("---\nx: " + "[".repeat(DEEP_NESTING_LEVELS) + "]".repeat(DEEP_NESTING_LEVELS) + "\n---\nBody\n");
+    private static byte[] nestedFrontMatter(int lists) {
+        return bytes("---\nx: " + "[".repeat(lists) + "]".repeat(lists) + "\n---\nBody\n");
     }
 
     private static byte[] bytes(String value) {

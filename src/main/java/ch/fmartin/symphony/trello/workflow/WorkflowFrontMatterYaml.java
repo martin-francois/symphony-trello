@@ -62,6 +62,11 @@ public final class WorkflowFrontMatterYaml {
     /// 5.2 and the tests take it from here.
     public static final int MAX_ALIAS_COPIED_CHARACTERS = 1_000_000;
 
+    /// The most levels that maps and sequences in front matter may nest, the root map included. Jackson
+    /// limits reading and writing separately, so every mapper that writes a loaded config needs this
+    /// limit too. ADR 0147 records why this value; `SPEC.md` section 5.2 and the tests take it from here.
+    public static final int MAX_NESTING_DEPTH = 1_000;
+
     private static final TypeReference<LinkedHashMap<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private static final ObjectMapper MAPPER = new ObjectMapper(new Factory());
 
@@ -101,7 +106,7 @@ public final class WorkflowFrontMatterYaml {
             super(new YAMLFactory()
                     .rebuild()
                     .streamReadConstraints(StreamReadConstraints.builder()
-                            .maxNestingDepth(1_000)
+                            .maxNestingDepth(MAX_NESTING_DEPTH)
                             .build())
                     .enable(YAMLReadFeature.EMPTY_DOCUMENT_AS_EMPTY_OBJECT));
         }
