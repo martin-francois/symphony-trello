@@ -19,7 +19,8 @@ if ((${#found[@]} == 0)); then
   exit 1
 fi
 
-trap 'rm -f -- "$output"' ERR
-tar -cz -- "${found[@]}" | openssl cms -encrypt -binary -stream -aes-256-gcm -outform DER \
+trap 'rm -f -- "$output"; echo "::error::The finding could not be encrypted."' ERR
+# The messages of tar name the files, and the name of an input says how it failed.
+tar -cz -- "${found[@]}" 2>/dev/null | openssl cms -encrypt -binary -stream -aes-256-gcm -outform DER \
   -out "$output" -recip "$certificate"
 echo "::error::Fuzzing failed. The details are encrypted, because they can describe a vulnerability. Only martinfrancois can read them."

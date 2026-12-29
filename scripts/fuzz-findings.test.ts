@@ -119,17 +119,23 @@ test("encrypts a finding so that only the private key opens it", () => {
   assert.equal(unpacked.stdout, crash);
 });
 
-test("leaves no file behind when encryption fails or there is nothing to encrypt", () => {
-  const root = mkdtempSync(join(tmpdir(), "fuzz-findings-"));
+test("leaves no file behind and names no input when encryption fails", () => {
+  const {path, root} = sandbox("tar", `echo partial\necho "tar: $3: Cannot open" >&2\nexit 2\n`);
   const encrypted = join(root, "finding.cms");
   copyFileSync(join(scripts, "encrypt"), join(root, "encrypt"));
-  writeFileSync(join(root, "certificate.pem"), "not a certificate");
+  copyFileSync(join(scripts, "certificate.pem"), join(root, "certificate.pem"));
   writeFileSync(join(root, "crash"), crash);
 
-  for (const input of ["crash", "missing"]) {
-    const result = spawnSync(join(root, "encrypt"), [encrypted, input], {cwd: root, encoding: "utf8"});
+  for (const [input, status] of [["crash", 2], ["missing", 1]] as const) {
+    const result = spawnSync(join(root, "encrypt"), [encrypted, input], {
+      cwd: root,
+      encoding: "utf8",
+      env: {PATH: path},
+    });
 
-    assert.notEqual(result.status, 0, input);
+    assert.equal(result.status, status, input);
+    assert.match(result.stdout, /::error::/);
+    assert.doesNotMatch(result.stderr, /Cannot open/);
     assert.equal(existsSync(encrypted), false, input);
   }
 });

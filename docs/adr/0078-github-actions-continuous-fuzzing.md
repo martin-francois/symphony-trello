@@ -186,13 +186,14 @@ each of his public repositories that fuzz. Until then, the log showed the stack 
 and the crash was a readable artifact.
 
 `scripts/fuzz-findings/run-clusterfuzzlite` runs the image behind Google's `run_fuzzers` action, pinned
-by digest, and writes the output to a file. The log shows the counters of a clean run. A failed run
-omits them, because those for memory and time can show what kind of input failed. The container gets no
-token for uploading artifacts, so ClusterFuzzLite cannot publish a readable crash either. On a failure,
-`scripts/fuzz-findings/encrypt` packs the output and the crash files and encrypts them with AES-256-GCM
-for a certificate in the repository, so no workflow holds a secret for this. François Martin has the
-only private key. This applies to batch, prune and coverage runs and to pull requests, because a crash
-in a pull request can exist on `main` too.
+by digest, and writes the output to a file. The log of a clean run shows how many inputs ran, how fast,
+and how many were new. It omits the counters for memory and time, because they can point to a slow or
+large input. A failed run shows no counters. The container gets no token for uploading artifacts, so
+ClusterFuzzLite cannot publish a readable crash either. On a failure, `scripts/fuzz-findings/encrypt`
+packs the output and the crash files and encrypts them with AES-256-GCM for a certificate in the
+repository, so no workflow holds a secret for this. François Martin has the only private key. This
+applies to batch, prune and coverage runs and to pull requests, because a crash in a pull request can
+exist on `main` too.
 
 Two more places would show a finding. ClusterFuzzLite's build runs each fuzzer briefly and prints the
 result into the public log, so every build sets `bad-build-check: false`; a fuzzer that cannot start fails
