@@ -31,7 +31,7 @@ while read -r artifact; do
   gh issue create --repo "$repository" --title "$title" --label bug --label fuzzed \
     --assignee martinfrancois --body "The fuzz target \`$target\` failed on commit $GITHUB_SHA. This usually means that it found a bug.
 
-The input, the stack trace and the full output are in the artifact \`$artifact\` of [this run]($run_url). They are encrypted, because they can describe a vulnerability that is not fixed yet. Only martinfrancois can read them, so please leave this issue to them.
+The full output and the inputs that the fuzzer saved are in the artifact \`$artifact\` of [this run]($run_url). They are encrypted, because they can describe a vulnerability that is not fixed yet. Only martinfrancois can read them, so please leave this issue to them.
 
 While this issue is open, later findings in the same target do not open another one."
 done < <(sort -u <<<"$artifacts")

@@ -63,7 +63,8 @@ openssl cms -decrypt -binary -inform DER -in finding.cms -inkey <private key> | 
 ```
 
 `output.log` holds the stack trace, and `out/artifacts/` holds the input that crashed, with its
-minimized version if ClusterFuzzLite finished minimizing it. siusdata-to-postgres-adapter and
+minimized version if ClusterFuzzLite finished minimizing it. If the fuzzer itself ran out of time after a
+crash, there is only `output.log`. siusdata-to-postgres-adapter and
 seizurecheck, two other repositories of martinfrancois, use the same files in `scripts/fuzz-findings/`,
 so a change there belongs in all three.
 
