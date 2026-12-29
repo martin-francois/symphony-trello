@@ -698,18 +698,26 @@ final class InstallerScriptFixture {
     /// not change with optional tools a host or CI runner happens to have, such as `curl`, `node`,
     /// or `npm`. A missing command fails the test instead of skipping it, so a runner without it
     /// cannot silently drop required coverage.
+    ///
+    /// The commands are links, not proxy scripts. A host command can itself be a stand-in that looks
+    /// for the real one on PATH, such as the check that Claude Code puts in front of `rm`. Started
+    /// through a link, it recognizes its own PATH entry. Started by a proxy, it would find the proxy
+    /// and call itself again.
     static Path hostCommandDirectory(Path directory, List<String> commands) throws IOException {
+        return hostCommandDirectory(directory, commands, System.getenv().getOrDefault("PATH", ""));
+    }
+
+    static Path hostCommandDirectory(Path directory, List<String> commands, String searchPath) throws IOException {
         Files.createDirectories(directory);
         for (String command : commands) {
-            writeCommandProxy(
-                    directory, command, shellQuote(hostExecutable(command).toString()));
+            Files.createSymbolicLink(directory.resolve(command), hostExecutable(command, searchPath));
         }
         return directory;
     }
 
-    private static Path hostExecutable(String command) {
-        for (String directory : searchPathEntries(System.getenv().getOrDefault("PATH", ""))) {
-            Path candidate = Path.of(directory, command);
+    private static Path hostExecutable(String command, String searchPath) {
+        for (String directory : searchPathEntries(searchPath)) {
+            Path candidate = Path.of(directory, command).toAbsolutePath();
             if (Files.isExecutable(candidate)) {
                 return candidate;
             }
