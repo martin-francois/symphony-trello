@@ -186,12 +186,13 @@ each of his public repositories that fuzz. Until then, the log showed the stack 
 and the crash was a readable artifact.
 
 `scripts/fuzz-findings/run-clusterfuzzlite` runs the image behind Google's `run_fuzzers` action, pinned
-by digest, and writes the output to a file. Only counters reach the log. The container gets no token for
-uploading artifacts, so ClusterFuzzLite cannot publish a readable crash either. On a failure,
+by digest, and writes the output to a file. The log shows the counters of a clean run. A failed run
+omits them, because those for memory and time can show what kind of input failed. The container gets no
+token for uploading artifacts, so ClusterFuzzLite cannot publish a readable crash either. On a failure,
 `scripts/fuzz-findings/encrypt` packs the output and the crash files and encrypts them with AES-256-GCM
-for a certificate in the repository, so no workflow holds a secret for this. François Martin has the only
-private key. This applies to batch, prune and coverage runs and to pull requests, because a crash in a
-pull request can exist on `main` too.
+for a certificate in the repository, so no workflow holds a secret for this. François Martin has the
+only private key. This applies to batch, prune and coverage runs and to pull requests, because a crash
+in a pull request can exist on `main` too.
 
 Two more places would show a finding. ClusterFuzzLite's build runs each fuzzer briefly and prints the
 result into the public log, so every build sets `bad-build-check: false`; a fuzzer that cannot start fails
@@ -259,7 +260,7 @@ ADR keeps only the rule.
 * Good, because a target that times out or runs out of memory fails its batch job.
 * Bad, because everyone can still see that a target failed, and the corpus of the target is public.
 * Bad, because the author of a pull request cannot read why fuzzing failed and has to fuzz locally or ask.
-* Bad, because the log of a failed run shows only counters, so an infrastructure failure needs the
+* Bad, because the log of a failed run shows no details, so an infrastructure failure needs the
   private key too.
 * Bad, because old findings become unreadable if the private key is lost.
 * Good, because successful batches start their successors without depending on scheduled-event
