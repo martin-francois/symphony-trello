@@ -566,7 +566,8 @@ bounties for implemented issues or pull requests. [Thank You](#thank-you) covers
 merged pull requests. [Browse Todo issues open to contributors](https://github.com/martin-francois/symphony-trello/issues?q=is%3Aissue%20is%3Aopen%20status%3ATodo%20label%3A%22help%20wanted%22%20no%3Aassignee).
 Choose an issue from that list and comment `/take` on a line of its own. Wait for assignment
 before starting. After 14 days without activity the bot sends a reminder. A reply or pull
-request within the following seven days keeps the claim.
+request within the following seven days keeps the claim. To give the issue back, comment `/untake`
+on a line of its own.
 
 You can hold three issues without an open pull request. Your own open pull requests
 in this repository, including drafts, free up those slots. Link the issue in GitHub
