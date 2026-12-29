@@ -125,7 +125,7 @@ lives in [Testing](testing.md).
 - Keep the soak open long enough to exercise every distinct daily path. Restart or extend the
   relevant evidence window after a repair. For ClusterFuzzLite, live review must cover a successor
   dispatch, all four target jobs, a maintenance cycle, corpus persistence, pruning, coverage Pages,
-  SARIF state, and fuzz-created issues. `ContinuousFuzzingWorkflowTest` enforces the static handoff
+  encrypted findings, and fuzz-created issues. `ContinuousFuzzingWorkflowTest` enforces the static handoff
   and maintenance contract; the pull-request validation record must identify the hosted runs that
   provide live evidence.
 

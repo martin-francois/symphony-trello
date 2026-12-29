@@ -1,0 +1,25 @@
+#!/bin/bash
+# Encrypts what a fuzzer found, because it can describe a vulnerability that nobody has fixed yet and
+# everyone can download the artifacts of a public repository. Only martinfrancois has the private key.
+#
+# Usage: encrypt OUTPUT_FILE PATH...
+# Decrypt: openssl cms -decrypt -binary -inform DER -in FILE -inkey PRIVATE_KEY | tar -xz
+set -euo pipefail
+
+output="${1:?Usage: encrypt OUTPUT_FILE PATH...}"
+shift
+certificate="$(dirname -- "${BASH_SOURCE[0]}")/certificate.pem"
+
+found=()
+for path in "$@"; do
+  [[ ! -e "$path" ]] || found+=("$path")
+done
+if ((${#found[@]} == 0)); then
+  echo "::error::There is nothing to encrypt. None of these exists: $*"
+  exit 1
+fi
+
+trap 'rm -f -- "$output"' ERR
+tar -cz -- "${found[@]}" | openssl cms -encrypt -binary -stream -aes-256-gcm -outform DER \
+  -out "$output" -recip "$certificate"
+echo "::error::Fuzzing failed. The details are encrypted, because they can describe a vulnerability. Only martinfrancois can read them."

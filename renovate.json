@@ -147,10 +147,11 @@
     {
       "customType": "regex",
       "managerFilePatterns": [
-        "/^\\.clusterfuzzlite/coverage-runner\\.Dockerfile$/"
+        "/^\\.clusterfuzzlite/coverage-runner\\.Dockerfile$/",
+        "/^scripts/fuzz-findings/run-clusterfuzzlite$/"
       ],
       "matchStrings": [
-        "FROM (?<depName>gcr\\.io/oss-fuzz-base/clusterfuzzlite-run-fuzzers):(?<currentValue>v1)@(?<currentDigest>sha256:[a-f0-9]{64})"
+        "(?:FROM |image=)(?<depName>gcr\\.io/oss-fuzz-base/clusterfuzzlite-run-fuzzers):(?<currentValue>v1)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "custom.oss-fuzz-clusterfuzzlite-run-fuzzers",
       "versioningTemplate": "docker",

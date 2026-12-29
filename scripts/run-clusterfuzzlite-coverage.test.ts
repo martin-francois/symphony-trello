@@ -75,6 +75,7 @@ if [[ "$1" == image && "$2" == ls ]]; then
   exit 0
 fi
 if [[ "$1" == run ]]; then
+  echo "stack trace of a finding"
   coverage="$FAKE_WORKSPACE/cifuzz-coverage"
   mkdir -p "$coverage/report/linux" "$coverage/fuzzer_stats"
   printf 'report\n' >"$coverage/report/linux/index.html"
@@ -105,6 +106,7 @@ fi
     encoding: "utf8",
     env: {
       ...process.env,
+      CFL_COVERAGE_LOG: join(root, "coverage.log"),
       CFL_MAVEN_WRAPPER: maven,
       FAKE_DOCKER_LOG: dockerLog,
       FAKE_COVERED_LINES: String(coveredLines),
@@ -151,6 +153,7 @@ test("builds the runner from the POM JaCoCo version and runs coverage without ex
   assert.match(dockerLog, new RegExp(`--volume ${eventPath}:/github/workflow/event.json:ro`));
   assert.match(dockerLog, new RegExp(`--volume ${workspace}:/github/workspace`));
   assert.doesNotMatch(dockerLog, /github-secret|storage-secret/);
+  assert.doesNotMatch(result.stdout + result.stderr, /stack trace of a finding/);
 });
 
 test("removes only this JVM build's images on a GitHub-hosted runner", () => {

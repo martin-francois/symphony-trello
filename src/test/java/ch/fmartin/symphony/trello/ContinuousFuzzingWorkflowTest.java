@@ -16,6 +16,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 final class ContinuousFuzzingWorkflowTest {
@@ -60,32 +61,81 @@ final class ContinuousFuzzingWorkflowTest {
                         "CFL_AUTOMATIC_BUDGET: ${{ inputs.automatic_budget }}",
                         "scripts/select-clusterfuzzlite-target \"$CFL_TARGET\" \"$CFL_FULL_SHARE_SECONDS\"",
                         "google/clusterfuzzlite/actions/build_fuzzers@" + CLUSTERFUZZLITE_COMMIT,
-                        "google/clusterfuzzlite/actions/run_fuzzers@" + CLUSTERFUZZLITE_COMMIT,
-                        "fuzz-seconds: ${{ steps.target.outputs.fuzz_seconds }}",
-                        "language: jvm",
-                        "minimize-crashes: true",
-                        "mode: batch",
-                        "output-sarif: true",
-                        "storage-repo: https://${{ secrets.CLUSTERFUZZLITE_STORAGE_TOKEN }}@github.com/"
+                        "FUZZ_SECONDS: ${{ steps.target.outputs.fuzz_seconds }}",
+                        "LANGUAGE: jvm",
+                        "MODE: batch",
+                        "GIT_STORE_REPO: https://${{ secrets.CLUSTERFUZZLITE_STORAGE_TOKEN }}@github.com/"
                                 + "martin-francois/symphony-trello-fuzzing-storage.git",
-                        "github/codeql-action/upload-sarif@",
-                        "category: clusterfuzzlite-${{ matrix.target }}",
-                        "sarif_file: cifuzz-sarif/results.sarif",
-                        "CFL_CRASH_ARTIFACT: crashes-${{ matrix.target }}",
-                        "CFL_TARGET: ${{ matrix.target }}",
-                        "scripts/report-clusterfuzzlite-failure",
-                        "!cancelled()")
-                .doesNotContain("blacksmith-", "parallel-fuzzing: true");
+                        "name: fuzz-finding-${{ matrix.target }}")
+                .doesNotContain("blacksmith-");
         String verifyStep = batchJob.substring(batchJob.indexOf("      - name: Verify corpus persistence"));
-        assertThat(verifyStep.substring(0, verifyStep.indexOf("      - name: Upload fuzzing result")))
+        assertThat(verifyStep.substring(0, verifyStep.indexOf("      - name: Encrypt the finding")))
                 .as("the verifier reads the target through env, never an expression inside run")
                 .contains(
                         "CFL_TARGET: ${{ matrix.target }}",
                         "scripts/verify-clusterfuzzlite-storage corpus \"$CFL_TARGET\"")
                 .doesNotContain("corpus \"${{");
-        String issueStep = batchJob.substring(batchJob.indexOf("      - name: Create or update fuzz failure issue"));
-        assertThat(issueStep.substring(0, issueStep.indexOf("      - name: Fail after publishing")))
-                .doesNotContain("hashFiles('cifuzz-sarif/results.sarif')");
+    }
+
+    @Test
+    void findingsLeaveTheRunnerOnlyEncrypted() throws IOException {
+        // given
+        String source = workflowSource();
+
+        // when
+        List<String> fuzzingJobs = List.of(
+                source.substring(source.indexOf("  code-change:"), source.indexOf("  continuous-build:")),
+                source.substring(source.indexOf("  batch:"), source.indexOf("  prune:")),
+                source.substring(source.indexOf("  prune:"), source.indexOf("  coverage:")),
+                source.substring(source.indexOf("  coverage:"), source.indexOf("  report-findings:")));
+
+        // then
+        assertThat(source)
+                .as("these print the stack trace and the input or publish them in readable form")
+                .doesNotContain("actions/run_fuzzers@", "upload-sarif@", "path: out/artifacts");
+        assertThat(fuzzingJobs)
+                .allSatisfy(job -> assertThat(job)
+                        .containsSubsequence(
+                                "id: fuzz",
+                                "/output.log",
+                                "steps.fuzz.outcome == 'failure'",
+                                "scripts/fuzz-findings/encrypt \"$RUNNER_TEMP/finding.cms\"",
+                                "uses: actions/upload-artifact@",
+                                "name: fuzz-finding-",
+                                "path: ${{ runner.temp }}/finding.cms"));
+    }
+
+    @Test
+    void noBuildRunsTheFuzzersInThePublicLog() throws IOException {
+        // given
+        String source = workflowSource();
+
+        // when
+        List<String> buildSteps = Stream.of(source.split("\n      - "))
+                .filter(step -> step.contains("build_fuzzers@"))
+                .toList();
+
+        // then
+        assertThat(buildSteps).isNotEmpty().allSatisfy(step -> assertThat(step).contains("bad-build-check: false"));
+    }
+
+    @Test
+    void onlyTheReportingJobCanWriteIssues() throws IOException {
+        // given
+        String source = workflowSource();
+
+        // when
+        String reportJob = source.substring(source.indexOf("  report-findings:"), source.indexOf("  continue-batch:"));
+
+        // then
+        assertThat(source).containsOnlyOnce("issues: write").doesNotContain("security-events: write");
+        assertThat(reportJob)
+                .contains(
+                        "always()",
+                        "github.ref == 'refs/heads/main'",
+                        "needs: [batch, prune, coverage]",
+                        "issues: write",
+                        "scripts/fuzz-findings/report");
     }
 
     @Test
@@ -107,8 +157,8 @@ final class ContinuousFuzzingWorkflowTest {
                         "inputs.cycle_index == 3",
                         "always()",
                         "needs: batch",
-                        "fuzz-seconds: 600",
-                        "mode: prune",
+                        "FUZZ_SECONDS: 600",
+                        "MODE: prune",
                         "scripts/verify-clusterfuzzlite-storage corpus")
                 .doesNotContain("github.event_name == 'schedule'", "blacksmith-");
     }
@@ -249,14 +299,11 @@ final class ContinuousFuzzingWorkflowTest {
         assertThat(codeChangeJob)
                 .contains(
                         "github.event_name == 'pull_request'",
-                        "fuzz-seconds: 300",
-                        "mode: code-change",
-                        "minimize-crashes: true",
-                        "output-sarif: true",
+                        "FUZZ_SECONDS: 300",
+                        "MODE: code-change",
                         "storage-repo: https://github.com/martin-francois/symphony-trello-fuzzing-storage.git",
                         "storage-repo-branch: main",
-                        "storage-repo-branch-coverage: gh-pages",
-                        "github.event.pull_request.head.repo.full_name == github.repository")
+                        "storage-repo-branch-coverage: gh-pages")
                 .doesNotContain("CLUSTERFUZZLITE_STORAGE_TOKEN", "parallel-fuzzing: true");
         assertThat(continuousBuildJob).contains("github.event_name == 'push'", "upload-build: true");
         assertThat(continuousBuildJob).doesNotContain("CLUSTERFUZZLITE_STORAGE_TOKEN", "storage-repo:");

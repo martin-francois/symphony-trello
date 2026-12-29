@@ -30,7 +30,7 @@ fi
 run_dir="$(mktemp -d)"
 log="$run_dir/fuzzer.log"
 if ! (cd "$run_dir" && SYMPHONY_TRELLO_FUZZ_UNSAFE_MEMORY_ACCESS=warn "${fuzzers[0]}" -runs=1 >"$log" 2>&1); then
-  cat "$log" >&2
+  # Not the log, because it is public in CI and can show a finding.
   echo "Running ${fuzzers[0]} once failed; cannot check the sun.misc.Unsafe workaround." >&2
   exit 1
 fi
@@ -40,7 +40,6 @@ if grep -qF "$unsafe_warning" "$log"; then
   exit 0
 fi
 
-cat "$log" >&2
 cat >&2 <<'MESSAGE'
 The Jazzer runtime no longer triggers the sun.misc.Unsafe warning. Remove the
 --sun-misc-unsafe-memory-access workaround as described in issue #913.

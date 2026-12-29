@@ -1234,20 +1234,21 @@ test("Renovate offers each OSS-Fuzz base image's newest v1 build past the cooldo
   // that has served the cooldown. Renovate's docker datasource has no push times for gcr.io.
   const cooldown = /^(\d+) days$/u.exec(RENOVATE_CONFIG.minimumReleaseAge ?? "")?.[1];
   assert.ok(cooldown, "renovate.json must state the cooldown as a whole number of days");
-  const ossFuzzPins = [".clusterfuzzlite/", "oss-fuzz/"].flatMap((directory) =>
-    readdirSync(new URL(`../${directory}`, import.meta.url))
-      .filter((name) => name.endsWith("Dockerfile"))
-      .flatMap((name) => {
-        const path = `${directory}${name}`;
-        const source = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-        return (source.match(/^FROM gcr\.io\/oss-fuzz-base\/\S+$/gmu) ?? []).map((line) => ({
-          line,
-          path,
-        }));
-      }),
+  const ossFuzzPins = [".clusterfuzzlite/", "oss-fuzz/", "scripts/fuzz-findings/"].flatMap((directory) =>
+    readdirSync(new URL(`../${directory}`, import.meta.url)).flatMap((name) => {
+      const path = `${directory}${name}`;
+      if (!name.endsWith("Dockerfile") && name !== "run-clusterfuzzlite") {
+        return [];
+      }
+      const source = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+      return (source.match(/^(?:FROM |image=)gcr\.io\/oss-fuzz-base\/\S+$/gmu) ?? []).map((line) => ({
+        line,
+        path,
+      }));
+    }),
   );
 
-  assert.equal(ossFuzzPins.length, 3);
+  assert.equal(ossFuzzPins.length, 4);
   const ossFuzzDatasources = new Set<string>();
   for (const {line, path} of ossFuzzPins) {
     const owners = RENOVATE_CONFIG.customManagers.flatMap((manager) =>
