@@ -9,7 +9,9 @@ import java.util.Objects;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.snakeyaml.engine.v2.common.FlowStyle;
 
 final class WorkflowFrontMatterEditorTest {
     /// Two Java characters but one position for the YAML parser.
@@ -99,6 +101,32 @@ final class WorkflowFrontMatterEditorTest {
 
         // then
         assertThat(edited).hasValue(edit.after());
+    }
+
+    @CsvSource(delimiter = '|', textBlock = """
+                    BLOCK | '['    | ']'
+                    BLOCK | '{k: ' | '}'
+                    FLOW  | '['    | ']'
+                    FLOW  | '{k: ' | '}'
+                    """)
+    @ParameterizedTest
+    void writesOutAnAliasNestedToTheReaderLimit(FlowStyle style, String open, String close) {
+        // given
+        // The root map and the section are the first two levels.
+        int levels = WorkflowFrontMatterYaml.MAX_NESTING_DEPTH - 2;
+        String nested = open.repeat(levels) + close.repeat(levels);
+        String frontMatter =
+                (style == FlowStyle.BLOCK ? "s:\n  a: &x %s\n  b: *x" : "s: {a: &x %s, b: *x}").formatted(nested);
+        Map<String, Object> section =
+                new HashMap<>((Map<String, Object>) settings(frontMatter).get("s"));
+        section.put("a", 1);
+        Map<String, Object> intended = Map.of("s", section);
+
+        // when
+        Optional<String> edited = WorkflowFrontMatterEditor.withSettings(frontMatter, intended);
+
+        // then
+        assertThat(edited).map(WorkflowFrontMatterEditorTest::settings).hasValue(intended);
     }
 
     @Test

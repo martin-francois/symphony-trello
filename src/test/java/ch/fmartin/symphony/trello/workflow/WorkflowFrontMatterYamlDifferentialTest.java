@@ -35,8 +35,10 @@ import org.snakeyaml.engine.v2.events.AliasEvent;
 import org.snakeyaml.engine.v2.events.Event;
 import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
 import org.snakeyaml.engine.v2.nodes.Node;
+import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLFactory;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /// Loads a corpus through Jackson's plain YAML reader with equivalent spellings for legacy scalars
@@ -46,7 +48,13 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 /// structures. Inputs that the section 5.2 rules decide differently live in
 /// [WorkflowFrontMatterYamlRulesTest] instead.
 final class WorkflowFrontMatterYamlDifferentialTest {
-    private static final ObjectMapper JACKSON_PLAIN = new YAMLMapper();
+    // Jackson 3 stops reading at 500 levels by default; the workflow reader keeps the earlier limit.
+    private static final ObjectMapper JACKSON_PLAIN = new YAMLMapper(new YAMLFactory()
+            .rebuild()
+            .streamReadConstraints(StreamReadConstraints.builder()
+                    .maxNestingDepth(WorkflowFrontMatterYaml.MAX_NESTING_DEPTH)
+                    .build())
+            .build());
     private static final TypeReference<LinkedHashMap<String, Object>> MAP_TYPE = new TypeReference<>() {};
     private static final Path REPOSITORY_ROOT = Path.of("");
     private static final List<Path> FRONT_MATTER_FILE_DIRECTORIES =
