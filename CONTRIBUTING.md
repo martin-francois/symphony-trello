@@ -579,6 +579,9 @@ Even at the limit, you can claim an available issue your open pull request cover
 If you close the pull request and the issue stays open, it counts again unless
 another open pull request of yours covers it.
 
+If the bot refuses a claim because of this limit and you have room again within 30 days,
+it tells you once, as long as the issue is still free.
+
 CodeRabbit checks the description against the template, the AI Assistance section, the
 `I confirm I understand what the code does` box in the Review Checklist, and the Compatibility
 Decision. Tick that box on every PR, whether or not AI helped: you're saying you understand what
