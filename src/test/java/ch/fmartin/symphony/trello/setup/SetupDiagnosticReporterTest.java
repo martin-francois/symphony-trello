@@ -599,7 +599,11 @@ final class SetupDiagnosticReporterTest {
                 Optional.of(workflow)));
 
         // then
-        assertThat(report).doesNotContain("><path:").doesNotContain(workflow.toString());
+        assertThat(report)
+                .doesNotContainPattern(">\\\\*<path:")
+                // Only the manifest row has the env file path in the cell after the workflow path.
+                .contains("| \\" + pathToken(diagnosticsKey(configDir), workflow) + " | \\<path:")
+                .doesNotContain(workflow.toString());
     }
 
     @Test
@@ -1145,7 +1149,7 @@ final class SetupDiagnosticReporterTest {
 
         // then
         assertThat(report)
-                .contains("- **board_count:** 2", "unavailable")
+                .contains("- **board_count:** 2", "| unavailable | unavailable |")
                 .doesNotContain("Cannot invoke", "NullPointerException", "Private Board");
     }
 
