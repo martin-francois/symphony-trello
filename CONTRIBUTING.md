@@ -569,18 +569,7 @@ before starting. After 14 days without activity the bot sends a reminder. A repl
 request within the following seven days keeps the claim. To give the issue back, comment `/untake`
 on a line of its own.
 
-You can hold three issues without an open pull request. Your own open pull requests
-in this repository, including drafts, free up those slots. Link the issue in GitHub
-or reference it in the title, description or a commit message. For example, write
-`Part of #123` for partial work. A comment alone does not count.
-
-If six assigned issues each have your open pull request, you can claim three more.
-Even at the limit, you can claim an available issue your open pull request covers.
-If you close the pull request and the issue stays open, it counts again unless
-another open pull request of yours covers it.
-
-If the bot refuses a claim because of this limit and you have room again within 30 days,
-it tells you once, as long as the issue is still free.
+There is no limit on how many open issues you can hold at a time.
 
 CodeRabbit checks the description against the template, the AI Assistance section, the
 `I confirm I understand what the code does` box in the Review Checklist, and the Compatibility

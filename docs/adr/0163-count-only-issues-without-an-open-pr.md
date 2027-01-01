@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by [ADR 0178](0178-remove-issue-claim-limit.md)
 date: 2026-12-13
 decision-makers: [François Martin]
 consulted:
@@ -9,6 +9,8 @@ informed: [Maintainers and contributors]
 ---
 
 # Count only issues without an open pull request
+
+[ADR 0178](0178-remove-issue-claim-limit.md) supersedes this decision by removing the per-contributor claim limit.
 
 ## Context and Problem Statement
 

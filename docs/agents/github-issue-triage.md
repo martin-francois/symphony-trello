@@ -21,11 +21,9 @@ maintainer accounts.
 
 Treat a reporter's checked **Implementation** box or a clear offer in a comment as a request
 for assignment. Never tick the box for someone else. After acceptance, check current
-assignees, earlier offers, blockers, competing pull requests and the claim limit under
-the [claim workflow](../../.github/workflows/claim-issue.yml). Count only assigned open issues
-without an open pull request by the volunteer in this repository. A closing link or a reference
-in the title, description or a commit message counts. An issue their open pull request covers
-remains eligible at the three-issue limit. See [ADR 0163](../adr/0163-count-only-issues-without-an-open-pr.md).
+assignees, earlier offers, blockers and competing pull requests under the
+[claim workflow](../../.github/workflows/claim-issue.yml). There is no limit on how many open
+issues a volunteer can hold at a time. See [ADR 0178](../adr/0178-remove-issue-claim-limit.md).
 Check the timeline for
 withdrawals and expired claims so an old offer never renews an assignment.
 
