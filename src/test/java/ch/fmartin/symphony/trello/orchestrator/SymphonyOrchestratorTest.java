@@ -1629,6 +1629,50 @@ final class SymphonyOrchestratorTest {
     }
 
     @Test
+    void retryLogLineHasTheFailureReasonAndAContinuationHasNone() throws Exception {
+        // given
+        Path workflow = tempDir.resolve("WORKFLOW.md");
+        writeWorkflow(workflow, "60000");
+        var clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+        var tracker = new FakeTracker(List.of(TestCards.card("card-1", "TRELLO-abc", "Todo")));
+        var workers = new CopyOnWriteArrayList<Thread>();
+        AgentRunner runner = mock();
+        when(runner.run(any())).thenAnswer(invocation -> {
+            workers.add(Thread.currentThread());
+            return workers.size() == 1
+                    ? AgentRunResult.fail("Hook before_run failed: exit_code=7 output=")
+                    : AgentRunResult.ok();
+        });
+        SymphonyOrchestrator orchestrator = orchestrator(workflow, tracker, runner, connectedWorkflowResolver(), clock);
+
+        try (var logs = new ThreadLogRecords(SymphonyOrchestrator.class, workers::contains)) {
+
+            // when
+            orchestrator.start();
+            waitUntil(() -> retryLogLines(logs).size() == 1);
+            orchestrator.retryNowForTests("card-1");
+            waitUntil(() -> retryLogLines(logs).size() >= 2);
+
+            // then
+            assertThat(retryLogLines(logs))
+                    .as("the failed attempt logs its reason and the continuation after a success logs none")
+                    .startsWith(
+                            "card_id=card-1 card_identifier=TRELLO-abc outcome=retrying attempt=1 delay_ms=10000"
+                                    + " reason=Hook before_run failed: exit_code=7 output=",
+                            "card_id=card-1 card_identifier=TRELLO-abc outcome=retrying attempt=1 delay_ms=1000");
+        } finally {
+            orchestrator.stop();
+        }
+    }
+
+    private static List<String> retryLogLines(ThreadLogRecords logs) {
+        return logs.records().stream()
+                .map(LogRecord::getMessage)
+                .filter(message -> message.contains("outcome=retrying"))
+                .toList();
+    }
+
+    @Test
     void retryTimerDispatchesAgainWhenCardRemainsEligible() throws Exception {
         // given
         Path workflow = tempDir.resolve("WORKFLOW.md");

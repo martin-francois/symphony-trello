@@ -2107,9 +2107,11 @@ public class SymphonyOrchestrator {
                         codexUsageLimit));
         claimed.add(retryKey);
         publishStatus();
+        // A continuation after a successful run has no error.
+        String reason = error == null ? "" : " reason=" + error;
         LOG.infof(
-                "card_id=%s card_identifier=%s outcome=retrying attempt=%d delay_ms=%d",
-                cardId, identifier, attempt, delayMillis);
+                "card_id=%s card_identifier=%s outcome=retrying attempt=%d delay_ms=%d%s",
+                cardId, identifier, attempt, delayMillis, reason);
     }
 
     private void onRetryTimer(RuntimeCardKey cardKey, long generation) {
