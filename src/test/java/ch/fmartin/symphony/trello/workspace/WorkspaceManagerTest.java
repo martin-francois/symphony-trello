@@ -115,7 +115,11 @@ final class WorkspaceManagerTest {
         assertThat(workspace).doesNotExist();
     }
 
-    @CsvSource({"touch ../cancel; exec sleep 30, touch ../removed", "exit 7, touch ../cancel; sleep 1; touch ../removed"
+    // Keep the pause after the marker so rollback on the interrupted worker cannot finish the hook.
+    @CsvSource({
+        "touch ../cancel; exec sleep 30, touch ../removed",
+        "exit 7, touch ../cancel; for i in $(seq 200); do test -e ../canceled && break; sleep 0.1; done; "
+                + "test -e ../canceled || exit 1; sleep 1; touch ../removed"
     })
     @ParameterizedTest(name = "after_create: {0}, before_remove: {1}")
     void cancellationDuringSetupOrRollbackLetsBeforeRemoveFinish(String afterCreate, String beforeRemove)
@@ -127,6 +131,7 @@ final class WorkspaceManagerTest {
         var canceler = new FutureTask<Void>(() -> {
             BoundedWait.until(Duration.ofSeconds(20), () -> Files.exists(cancel), "the hook to start");
             worker.interrupt();
+            Files.createFile(cancel.resolveSibling("canceled"));
             return null;
         });
         Thread.ofPlatform().start(canceler);
