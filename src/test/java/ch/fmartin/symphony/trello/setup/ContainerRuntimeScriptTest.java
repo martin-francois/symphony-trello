@@ -97,13 +97,26 @@ final class ContainerRuntimeScriptTest {
         assertThat(invocation).doesNotExist();
     }
 
+    @Test
+    void snapshotWrapperUsesPerTestCache() throws Exception {
+        // given
+        Path invocation = installRecordingRuntime("docker");
+        Path cache = tempDir.resolve("cache/symphony-trello/snapshot-tests");
+
+        // when
+        ProcessResult result = runWrapper("snapshot-tests-docker.sh", runtimeEnvironment(null));
+
+        // then
+        result.assertSuccess();
+        assertThat(Files.readAllLines(invocation)).containsSequence("-v", cache + ":/cache");
+    }
+
     @MethodSource("snapshotCiValues")
     @ParameterizedTest
     void snapshotWrapperPreservesWhetherCiIsSet(String ci) throws Exception {
         // given
         Path invocation = installRecordingRuntime("docker");
         var environment = new HashMap<>(runtimeEnvironment(null));
-        environment.put("XDG_CACHE_HOME", tempDir.resolve("cache").toString());
         if (ci != null) {
             environment.put("CI", ci);
         }
@@ -396,6 +409,9 @@ final class ContainerRuntimeScriptTest {
         processBuilder.environment().remove("SYMPHONY_TRELLO_CONTAINER_RUNTIME");
         processBuilder.environment().remove("SYMPHONY_TRELLO_PWSH_DOCKER_IMAGE");
         processBuilder.environment().remove("SYMPHONY_TRELLO_BETTERLEAKS_IMAGE");
+        processBuilder
+                .environment()
+                .put("XDG_CACHE_HOME", tempDir.resolve("cache").toString());
         processBuilder.environment().putAll(environment);
         return run(processBuilder, "", 30);
     }
