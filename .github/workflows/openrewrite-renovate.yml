@@ -20,6 +20,7 @@ env:
 jobs:
   invalidate-derived-source:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -57,6 +58,7 @@ jobs:
         github.event.pull_request.base.ref == 'main'
       }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -80,6 +82,7 @@ jobs:
 
   attest-source:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       statuses: write
@@ -110,6 +113,7 @@ jobs:
 
   resolve:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pull-requests: read
     outputs:
@@ -146,6 +150,7 @@ jobs:
       matrix:
         pull_request_number: ${{ fromJSON(needs.resolve.outputs.pull_request_numbers) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -184,6 +189,7 @@ jobs:
       group: openrewrite-renovate-generate-${{ matrix.pull_request_number }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read
@@ -312,6 +318,7 @@ jobs:
       matrix:
         pull_request_number: ${{ fromJSON(needs.resolve.outputs.pull_request_numbers) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -360,6 +367,7 @@ jobs:
       group: openrewrite-renovate-publish-${{ matrix.pull_request_number }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
