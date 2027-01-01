@@ -232,6 +232,37 @@ final class CodexAppServerClientTest {
     }
 
     @Test
+    void failsATurnWithTheRequestAndTheLimitWhenTheAppServerDoesNotAnswer() throws Exception {
+        // given
+        int readTimeoutMillis = 300;
+        Path appServer = writeExecutableScript("unanswering-app-server.sh", """
+                #!/usr/bin/env bash
+                while IFS= read -r line; do
+                  :
+                done
+                """);
+        EffectiveConfig config = config(
+                Map.of("command", FakeAppServerScripts.command(appServer), "read_timeout_ms", readTimeoutMillis));
+        Path workspace = config.workspace().root().resolve("TRELLO-unanswered");
+        Files.createDirectories(workspace);
+        var client = new CodexAppServerClient(json, new TrelloHandoffToolHandler(json, new TrelloClient(json)));
+
+        // when
+        AgentRunResult result = client.runTurn(
+                config,
+                TestCards.card("card-1", "TRELLO-unanswered", "Ready for Codex"),
+                workspace,
+                "Wait for an answer to initialize.",
+                "worker-unanswered",
+                event -> {});
+
+        // then
+        assertThat(result)
+                .isEqualTo(AgentRunResult.fail(
+                        "response_timeout: no answer to initialize within " + readTimeoutMillis + " ms"));
+    }
+
+    @Test
     void handlesTurnCompletedArrivingBeforeAwaiterIsRegistered() throws Exception {
         // given
         Path appServer = writeExecutableScript("fast-app-server.sh", """

@@ -421,6 +421,11 @@ public class CodexAppServerClient {
                 return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
             } catch (ExecutionException e) {
                 throw unwrapResponseFailure(e);
+            } catch (TimeoutException e) {
+                var unanswered =
+                        new TimeoutException("no answer to " + method + " within " + timeout.toMillis() + " ms");
+                unanswered.initCause(e);
+                throw unanswered;
             } finally {
                 responses.remove(id);
             }
