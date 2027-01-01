@@ -13,6 +13,7 @@ jobs:
   private-context:
     if: ${{ !startsWith(github.head_ref, 'release-please--branches--') }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
       - name: Check out trusted push source
         if: github.event_name == 'push'
@@ -81,6 +82,7 @@ jobs:
   pinned-betterleaks-image:
     if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--branches--') }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:

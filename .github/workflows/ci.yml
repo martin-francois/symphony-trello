@@ -12,6 +12,7 @@ jobs:
   lint:
     if: ${{ !startsWith(github.head_ref, 'release-please--branches--') }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -32,6 +33,7 @@ jobs:
   renovate:
     if: ${{ !startsWith(github.head_ref, 'release-please--branches--') }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -48,6 +50,7 @@ jobs:
   script-tests:
     if: ${{ !startsWith(github.head_ref, 'release-please--branches--') }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -68,6 +71,7 @@ jobs:
     # plan and apply run only from a maintainer's machine; see docs/posthog-infrastructure.md.
     if: ${{ !startsWith(github.head_ref, 'release-please--branches--') }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -88,6 +92,7 @@ jobs:
     # to the runner's vCPU count to minimize normalized Blacksmith cost.
     if: ${{ !startsWith(github.head_ref, 'release-please--branches--') }}
     runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 35
     env:
       ISOLATE_OPENREWRITE: >-
         ${{ github.event_name == 'pull_request'
@@ -127,6 +132,7 @@ jobs:
   windows-powershell:
     if: ${{ !startsWith(github.head_ref, 'release-please--branches--') }}
     runs-on: blacksmith-2vcpu-windows-2025
+    timeout-minutes: 35
     env:
       ISOLATE_OPENREWRITE: >-
         ${{ github.event_name == 'pull_request'
@@ -182,6 +188,7 @@ jobs:
   pinned-powershell-image:
     if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--branches--') }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:

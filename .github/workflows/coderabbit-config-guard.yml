@@ -9,6 +9,7 @@ permissions: {}
 jobs:
   coderabbit-config-guard:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       pull-requests: read
     steps:

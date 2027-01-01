@@ -32,6 +32,7 @@ jobs:
       # GitHub's queue mode preserves bursts of meaningful state transitions for this PR.
       queue: max
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       issues: write
       pull-requests: read
