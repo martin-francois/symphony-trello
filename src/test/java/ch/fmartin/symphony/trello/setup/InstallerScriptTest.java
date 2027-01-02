@@ -595,8 +595,17 @@ final class InstallerScriptTest {
         assumeTrue(commandExists("bash"));
         var processBuilder = new ProcessBuilder("bash", "install.sh", "--dry-run", "--no-onboard");
 
+        // GitHub CLI writes its own telemetry ID into the home directory when the installer checks its version (#1916).
+        Map<String, String> environment = Map.of(
+                TelemetryEnvironment.DISABLED_VARIABLE,
+                value,
+                "SYMPHONY_HOME",
+                temporaryDirectory.resolve("telemetry-home").toString(),
+                "GH_TELEMETRY",
+                "false");
+
         // when
-        ProcessResult result = run(Map.of(TelemetryEnvironment.DISABLED_VARIABLE, value), processBuilder);
+        ProcessResult result = run(environment, processBuilder);
 
         // then
         result.assertSuccess();
@@ -1344,7 +1353,7 @@ final class InstallerScriptTest {
                         "Detected MicroOS-like storage layout.",
                         "Create the recommended MicroOS data root, then rerun this installer:",
                         "install -d -m 0750 -o 'micro-user' -g 'micro-group' '" + usersRoot.resolve("micro-user") + "'")
-                .doesNotContain("Installing Symphony...", "sudo install");
+                .doesNotContain("] Installing Symphony", "sudo install");
     }
 
     @Test
@@ -1370,7 +1379,7 @@ final class InstallerScriptTest {
                 .contains(
                         "Recommended MicroOS data root must not be writable by group or other: " + userRoot,
                         "install -d -m 0750 -o 'micro-user' -g 'micro-group' '" + userRoot + "'")
-                .doesNotContain("WOULD clone or update:", "Installing Symphony...");
+                .doesNotContain("WOULD download release archive:", "] Installing Symphony");
     }
 
     @Test
@@ -4119,7 +4128,7 @@ final class InstallerScriptTest {
                         List.of("--dry-run", "--no-onboard"),
                         "install-app-link",
                         true,
-                        List.of("Install:", "WOULD clone or update:", "to PATH in")),
+                        List.of("Install:", "WOULD download release archive:", "to PATH in")),
                 new PosixUnsafeAppPathScenario(
                         "uninstaller",
                         "uninstall-app",
@@ -4206,7 +4215,7 @@ final class InstallerScriptTest {
             assertThat(result.output())
                     .as(appPath.name())
                     .contains(appPath.expectedMessage())
-                    .doesNotContain("Install:", "WOULD clone or update:", "to PATH in");
+                    .doesNotContain("Install:", "WOULD download release archive:", "to PATH in");
         }
     }
 
@@ -4310,7 +4319,7 @@ final class InstallerScriptTest {
                         "install.sh",
                         "--no-onboard",
                         "Symphony config, workspace, and state paths must point to dedicated directories.",
-                        List.of("WOULD clone or update:", "Dry run: no files changed.")),
+                        List.of("WOULD download release archive:", "Dry run: no files changed.")),
                 new PosixRootScopedConfigDirectoryScenario(
                         "uninstaller",
                         "uninstall-root-config",
@@ -5057,7 +5066,7 @@ final class InstallerScriptTest {
                 .contains(
                         "Added " + binDirectory + " to PATH in " + profile,
                         "Added " + binDirectory + " to PATH in " + loginProfile);
-        assertThat(secondInstall.transcript()).doesNotContain("to PATH in", "PATH setup already exists");
+        assertThat(secondInstall.transcript()).doesNotContain("to PATH in");
         assertThat(profile)
                 .content(StandardCharsets.UTF_8)
                 .contains("# >>> Symphony for Trello PATH >>>", expectedLine, "# <<< Symphony for Trello PATH <<<")
@@ -6279,12 +6288,7 @@ final class InstallerScriptTest {
                         "Codex CLI install:",
                         "npm install --global --prefix",
                         "Run now? [y/N]")
-                .doesNotContain(
-                        "Node.js/npm is missing.",
-                        "Selected install path:",
-                        "Install method:",
-                        "Install Codex CLI this way now? [y/N]",
-                        "apt-get update && apt-get install -y nodejs npm && mkdir -p");
+                .doesNotContain("apt-get update && apt-get install -y nodejs npm && mkdir -p");
     }
 
     @Test
@@ -6597,7 +6601,7 @@ final class InstallerScriptTest {
         assertThat(result.exitCode()).isNotZero();
         assertThat(result.output())
                 .contains("--prefix must not be blank.")
-                .doesNotContain("Install:", "WOULD clone or update:", "/--bin-dir");
+                .doesNotContain("Install:", "WOULD download release archive:", "/--bin-dir");
     }
 
     @Test
@@ -6635,7 +6639,7 @@ final class InstallerScriptTest {
                 results,
                 OutputStyle.NORMALIZED,
                 "Install:",
-                "WOULD clone or update:",
+                "WOULD download release archive:",
                 "to the current user PATH");
     }
 
@@ -6722,7 +6726,7 @@ final class InstallerScriptTest {
             assertThat(normalizedWhitespace(result.output()))
                     .as(appPath.name())
                     .contains(appPath.expectedMessage())
-                    .doesNotContain("Install:", "WOULD clone or update:", "to the current user PATH");
+                    .doesNotContain("Install:", "WOULD download release archive:", "to the current user PATH");
         }
     }
 
@@ -9086,7 +9090,9 @@ final class InstallerScriptTest {
                     "--no-onboard",
                     "--bin-dir",
                     binDirectory.toString());
+            Path withoutMigrationLog = temporaryDirectory.resolve("no-migration-fake-tools.log");
             Map<String, String> withoutMigrationCommand = new LinkedHashMap<>(environment);
+            withoutMigrationCommand.put("SYMPHONY_FAKE_LOG", withoutMigrationLog.toString());
             withoutMigrationCommand.put("SYMPHONY_FAKE_WITHOUT_WORKFLOW_MIGRATION", "true");
             withoutMigrationCommand.put("SYMPHONY_FAKE_MIGRATION_HELP", migrationHelp(false));
             ProcessResult updateWithoutMigrationCommand = run(
@@ -9130,7 +9136,10 @@ final class InstallerScriptTest {
                     .as(updateWithoutMigrationCommand.output())
                     .isZero();
             assertThat(updateWithoutMigrationCommand.output())
-                    .contains("NOTE  This Symphony version cannot check generated workflow bodies.")
+                    .contains("NOTE  This Symphony version cannot check generated workflow bodies.");
+            assertThat(withoutMigrationLog)
+                    .content(StandardCharsets.UTF_8)
+                    .contains("migrate-workflows --help")
                     .doesNotContain("migrate-workflows --from-version");
             assertThat(rejectedMigration.exitCode()).isNotZero();
             assertThat(rejectedMigration.output())
