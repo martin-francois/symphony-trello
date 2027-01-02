@@ -76,6 +76,11 @@ except ImportError:
     raise SystemExit(1)
 raise SystemExit(0 if yaml.__version__ == sys.argv[1] else 1)
 PY
+  # An interrupted venv creation can leave Python installed without pip. Repair in place
+  # so an explicitly configured environment keeps its existing contents.
+  if ! "$venv/bin/python" -m pip --version >/dev/null 2>&1; then
+    "$python_command" -m venv "$venv"
+  fi
   "$venv/bin/python" -m pip install --disable-pip-version-check --quiet "PyYAML==$pyyaml_version"
 fi
 
