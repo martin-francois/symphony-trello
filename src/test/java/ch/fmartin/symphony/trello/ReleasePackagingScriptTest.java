@@ -646,6 +646,8 @@ final class ReleasePackagingScriptTest {
         Files.writeString(root.resolve("uninstall.sh"), "#!/usr/bin/env bash\necho uninstall\n");
         Files.writeString(root.resolve("uninstall.ps1"), "Write-Output uninstall\n");
         Files.writeString(root.resolve("README.md"), "readme\n");
+        Files.writeString(root.resolve("LICENSE"), "license\n");
+        Files.writeString(root.resolve("NOTICE"), "notice\n");
         Path skill = root.resolve(".codex/skills/symphony-trello-board-cards/SKILL.md");
         Files.createDirectories(skill.getParent());
         Files.writeString(skill, "skill\n");
@@ -665,11 +667,12 @@ final class ReleasePackagingScriptTest {
         Files.writeString(file, replacement.apply(Files.readString(file)));
     }
 
-    private static void assertExpectedAssets(Path destination) throws IOException {
+    private static void assertExpectedAssets(Path destination) throws IOException, InterruptedException {
         assertExpectedAssets(destination, VERSION);
     }
 
-    private static void assertExpectedAssets(Path destination, String version) throws IOException {
+    private static void assertExpectedAssets(Path destination, String version)
+            throws IOException, InterruptedException {
         try (Stream<Path> files = Files.list(destination)) {
             assertThat(files.map(path -> path.getFileName().toString())
                             .filter(name -> !name.equals(".symphony-trello-release-assets"))
@@ -707,9 +710,23 @@ final class ReleasePackagingScriptTest {
                             "symphony-trello-" + version + "/",
                             "symphony-trello-" + version + "/VERSION",
                             "symphony-trello-" + version + "/README.md",
+                            "symphony-trello-" + version + "/LICENSE",
+                            "symphony-trello-" + version + "/NOTICE",
                             "symphony-trello-" + version + "/.codex/skills/symphony-trello-board-cards/SKILL.md",
                             "symphony-trello-" + version + "/target/quarkus-app/application.txt");
         }
+        Process tar = new ProcessBuilder(
+                        "tar",
+                        "-tzf",
+                        destination
+                                .resolve("symphony-trello-" + version + ".tar.gz")
+                                .toString())
+                .redirectErrorStream(true)
+                .start();
+        var entries = new String(tar.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(tar.waitFor()).as(entries).isZero();
+        assertThat(entries.split("\\R"))
+                .contains("symphony-trello-" + version + "/LICENSE", "symphony-trello-" + version + "/NOTICE");
     }
 
     private static void assertNoPublicationAttempt(Path root) throws IOException {
