@@ -15,7 +15,7 @@ import {delimiter} from "node:path";
 import {fileURLToPath} from "node:url";
 import {runRenderStep} from "./readme-demo-process.ts";
 
-export const HYPERFRAMES_VERSION = "0.10.72";
+export const HYPERFRAMES_VERSION = "0.10.75";
 
 export const HYPERFRAMES_PACKAGE = `hyperframes@${HYPERFRAMES_VERSION}`;
 
