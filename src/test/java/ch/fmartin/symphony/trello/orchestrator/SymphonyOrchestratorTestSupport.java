@@ -51,7 +51,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -131,11 +130,6 @@ final class SymphonyOrchestratorTestSupport {
     static final RandomGenerator NO_JITTER = new FixedRandom(bound -> 0);
     static final RandomGenerator MAX_JITTER = new FixedRandom(bound -> bound - 1);
     private static final int PERCENT = 100;
-    /// Starts each task on a new platform thread, for operations that a contention wait must see.
-    /// ThreadMXBean lists only platform threads, and on a two-CPU machine the common pool has one
-    /// worker, so a competitor queued there behind a paused task never starts.
-    static final Executor OWN_PLATFORM_THREAD =
-            task -> Thread.ofPlatform().daemon().start(task);
 
     /// Whether the thread waits for the operation lock inside one of the named orchestrator methods.
     /// ThreadMXBean omits virtual threads, so this reads the thread's own stack.
