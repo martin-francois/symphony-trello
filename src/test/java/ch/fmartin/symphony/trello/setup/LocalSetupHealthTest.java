@@ -215,7 +215,7 @@ final class LocalSetupHealthTest extends LocalSetupFixtureSupport {
         checkResult
                 .assertSuccess()
                 .stdoutContains("\"Env Precedence Queue\" local server: http://127.0.0.1:", "(already running)")
-                .stdoutDoesNotContain("configured port is used by another process");
+                .stdoutDoesNotContain("is in use by another process");
     }
 
     @Test
