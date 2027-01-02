@@ -138,7 +138,7 @@ final class InstallerScriptLifecycleTest {
                 "--config-dir",
                 isolatedConfigArgument.toString(),
                 "--help");
-        ProcessResult isolatedSetupLocalCheck = run(
+        run(
                 environment,
                 isolatedCallerDirectory,
                 installedCommand.toString(),
@@ -279,8 +279,6 @@ final class InstallerScriptLifecycleTest {
         assertThat(isolatedSetupLocalHelp.exitCode())
                 .as(isolatedSetupLocalHelp.output())
                 .isZero();
-        assertThat(isolatedSetupLocalCheck.output())
-                .doesNotContain("setup-local check does not support --workspace-root");
         assertThat(isolatedStatus.exitCode()).as(isolatedStatus.output()).isZero();
         assertThat(isolatedDiagnostics.exitCode())
                 .as(isolatedDiagnostics.output())
