@@ -74,10 +74,36 @@ const commitParser = new CommitParser({
   breakingHeaderPattern: /^(\w*)(?:\((.*)\))?!: (.*)$/,
 });
 
+const BREAKING_FOOTER = /^(?:\*\s+)?BREAKING[ -]CHANGE:\s*(.*)$/i;
+const KNOWN_TRAILER =
+  /^(?:[\w-]+-by:\s+|(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?):?\s+(?:\S*#\d+|https?:\/\/\S+))/i;
+
+// The commit parser treats every unindented "Word: value" as a new footer, including migration
+// instructions. Read the original lines until an actual trailer or the next breaking-change footer.
+function breakingFooterTexts(message: string): string[] {
+  const texts: string[][] = [];
+  let current: string[] | undefined;
+  for (const line of message.trim().split(/\r?\n/).slice(1)) {
+    const match = BREAKING_FOOTER.exec(line);
+    if (match) {
+      current = [match[1] ?? ""];
+      texts.push(current);
+    } else if (KNOWN_TRAILER.test(line)) {
+      current = undefined;
+    } else {
+      current?.push(line);
+    }
+  }
+  return texts.map((lines) => lines.join("\n").trim());
+}
+
 export function breakingChanges(commits: readonly CommitMessage[]): BreakingChange[] {
   return commits.flatMap(({sha, message}) => {
     const commit = commitParser.parse(message);
-    return commit.notes.map((note) => ({sha, scope: commit.scope ?? undefined, text: note.text.trim()}));
+    const footers = breakingFooterTexts(message);
+    // Retain the parser's !-header fallback when the commit has no explicit footer.
+    const texts = footers.length === 0 ? commit.notes.map((note) => note.text.trim()) : footers;
+    return texts.map((text) => ({sha, scope: commit.scope ?? undefined, text}));
   });
 }
 
