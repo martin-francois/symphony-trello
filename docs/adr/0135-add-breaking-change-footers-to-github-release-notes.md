@@ -67,9 +67,11 @@ here never holds back a release created in the same run. The script:
 1. Fetches the release branch and all tags, because Release Please may have created a release tag
    after the checkout. It reads every commit from the last `v*` release tag to the release branch
    head, which is the `main` commit Release Please built the pull request from.
-2. Parses each message with `conventional-commits-parser`, the library commitlint's
-   `@commitlint/parse` uses for the same footers. A `type!:` commit without a footer contributes its
-   subject, as the default changelog type does.
+2. Parses each message's header and scope with `conventional-commits-parser`, the library
+   commitlint's `@commitlint/parse` uses. Reads breaking-change text from the original message up to
+   the next breaking-change footer, known trailer, or end of the message, preserving labelled prose
+   such as `Migration:` and `Note:`. A `type!:` commit without a footer contributes its subject, as
+   the default changelog type does.
 3. Writes a `## Breaking Changes` section, one entry per footer with a link to its commit, between
    the version heading and GitHub's `What's Changed` section. It writes the pull request body and
    `CHANGELOG.md` on the release branch through the GitHub API. When the body would pass GitHub's
@@ -94,7 +96,8 @@ another run's Release Please step is rewriting.
 * Good, because the `BREAKING CHANGE:` footer is the source of the migration text, and contributors
   keep writing it as `CONTRIBUTING.md` already asks. Only a corrected text for a merged commit
   replaces it.
-* Good, because the script and commitlint read footers with the same parser library. The versions
+* Good, because the script and commitlint use the same parser library for headers, while the script
+  preserves the full migration text instead of treating every labelled line as a trailer. The versions
   are pinned separately: `package.json` for the script, `scripts/commitlint-versions` for commitlint.
 * Bad, because the repository owns code that edits a pull request and a branch Release Please
   manages. Each Release Please update rewrites both, and the script writes the section again in the

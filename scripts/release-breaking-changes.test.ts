@@ -183,6 +183,87 @@ test("breaking changes come from BREAKING CHANGE footers and from ! headers with
   ]);
 });
 
+test("breaking change footers retain migration instructions and note-labelled prose", () => {
+  // given
+  const text = "The --list option is gone.\nMigration: run symphony-trello boards instead, then\n"
+    + "update your scripts.\nNote: check the new output format.";
+  const message = `feat(cli)!: remove the --list option
+
+BREAKING CHANGE: ${text}
+
+Refs #1`;
+
+  // when
+  const changes = breakingChanges([{sha: INSTALLER_SHA, message}]);
+
+  // then
+  assert.deepEqual(changes, [{sha: INSTALLER_SHA, scope: "cli", text}]);
+});
+
+test("known trailers end breaking change text without dropping preceding prose", () => {
+  const text = "First line.\nMigration: change your scripts.";
+  for (const trailer of [
+    "Refs #1", "Refs: #1", "Refs: https://github.com/martin-francois/symphony-trello/issues/1134",
+    "Close #1", "Closes: org/repo#1", "Closed #1", "Fix #1",
+    "Fixes: #1", "Fixes: https://github.com/martin-francois/symphony-trello/issues/453", "Fixed #1",
+    "Resolve #1", "Resolves: #1", "Resolved #1",
+    "Co-authored-by: Example Contributor <example@example.invalid>",
+    "Signed-off-by: Example Contributor <example@example.invalid>",
+  ]) {
+    const message = `fix(cli)!: break an option\r\n\r\nBREAKING CHANGE: ${text.replace(/\n/g, "\r\n")}`
+      + `\r\n\r\n${trailer}\r\nTrailing text is not part of the note.`;
+    assert.deepEqual(breakingChanges([{sha: INSTALLER_SHA, message}]), [
+      {sha: INSTALLER_SHA, scope: "cli", text},
+    ], trailer);
+  }
+});
+
+test("each breaking change footer retains its own prose", () => {
+  // given
+  const message = `feat(cli)!: change two options
+
+BREAKING CHANGE: Change the first option.
+Migration: use the replacement.
+
+BREAKING-CHANGE: Change the second option.
+Note: keep the previous configuration.
+
+Fixes: #1`;
+
+  // when
+  const changes = breakingChanges([{sha: INSTALLER_SHA, message}]);
+
+  // then
+  assert.deepEqual(changes, [
+    {sha: INSTALLER_SHA, scope: "cli", text: "Change the first option.\nMigration: use the replacement."},
+    {sha: INSTALLER_SHA, scope: "cli", text: "Change the second option.\nNote: keep the previous configuration."},
+  ]);
+});
+
+test("release verification rejects a note that omits migration instructions", () => {
+  // given
+  const message = `feat(cli)!: remove an option
+
+BREAKING CHANGE: The option is gone.
+Migration: use the replacement.
+
+Refs #1`;
+  const changes = breakingChanges([{sha: INSTALLER_SHA, message}]);
+  const github = releaseBranchGitHub();
+  github.release = withBreakingChanges(RELEASE_NOTES, renderSection([
+    {sha: INSTALLER_SHA, scope: "cli", text: "The option is gone."},
+  ], commitUrl));
+
+  // when / then
+  const verify = () => verifyRelease({github, tag: "v2.0.0", changes, commitUrl});
+  assert.throws(verify, /Draft release v2.0.0 is missing BREAKING CHANGE footers/);
+  update(github, changes);
+  assert.match(github.body, /Migration: use the replacement\./);
+  assert.match(github.content(PULL_REQUEST.headBranchName, "CHANGELOG.md"), /Migration: use the replacement\./);
+  github.release = withBreakingChanges(RELEASE_NOTES, renderSection(changes, commitUrl));
+  assert.doesNotThrow(verify);
+});
+
 test("mentions of breaking changes outside a footer are not breaking changes", () => {
   // given
   const message = `chore(deps): update all dependencies (#622)
