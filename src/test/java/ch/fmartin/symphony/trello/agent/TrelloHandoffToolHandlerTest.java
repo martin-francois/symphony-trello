@@ -9,6 +9,7 @@ import static ch.fmartin.symphony.trello.testsupport.FakeTrelloServer.jsonEscape
 import static ch.fmartin.symphony.trello.testsupport.FakeTrelloServer.listsJson;
 import static ch.fmartin.symphony.trello.testsupport.FakeTrelloServer.respond;
 import static ch.fmartin.symphony.trello.testsupport.FakeTrelloServer.trelloList;
+import static ch.fmartin.symphony.trello.testsupport.OwnPlatformThread.OWN_PLATFORM_THREAD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -21,12 +22,14 @@ import ch.fmartin.symphony.trello.TestCards;
 import ch.fmartin.symphony.trello.config.ConfigResolver;
 import ch.fmartin.symphony.trello.config.EffectiveConfig;
 import ch.fmartin.symphony.trello.domain.Card;
+import ch.fmartin.symphony.trello.testsupport.BoundedWait;
 import ch.fmartin.symphony.trello.testsupport.FakeTrelloServer;
 import ch.fmartin.symphony.trello.tracker.CardLookupResult;
 import ch.fmartin.symphony.trello.tracker.SymphonyCommentFooter;
 import ch.fmartin.symphony.trello.tracker.TrelloClient;
 import ch.fmartin.symphony.trello.workflow.WorkflowDefinition;
 import com.sun.net.httpserver.HttpExchange;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -2396,13 +2399,16 @@ final class TrelloHandoffToolHandlerTest {
         var firstUpdateEntered = new CountDownLatch(1);
         var releaseFirstUpdate = new CountDownLatch(1);
         var firstUpdate = new AtomicBoolean(true);
+        var agentThread = new AtomicReference<Thread>();
+        var usageThread = new AtomicReference<Thread>();
         List<String> writes = new CopyOnWriteArrayList<>();
         when(client.updateComment(any(), eq("action-workpad"), anyString())).thenAnswer(invocation -> {
             String value = invocation.getArgument(2);
             if (firstUpdate.compareAndSet(true, false)) {
+                agentThread.set(Thread.currentThread());
                 firstUpdateEntered.countDown();
-                assertThat(releaseFirstUpdate.await(5, TimeUnit.SECONDS))
-                        .as("the test releases the first workpad update within 5 seconds")
+                assertThat(releaseFirstUpdate.await(30, TimeUnit.SECONDS))
+                        .as("the test releases the first workpad update within 30 seconds")
                         .isTrue();
             }
             writes.add(value);
@@ -2412,21 +2418,36 @@ final class TrelloHandoffToolHandlerTest {
 
         String agentText = "## Codex Workpad\n\nLatest agent body";
         String paused = CodexUsageWorkpadSection.paused("Usage is unavailable.", Instant.parse("2026-07-10T13:00:00Z"));
-        CompletableFuture<JsonNode> agentUpdate = CompletableFuture.supplyAsync(() -> handler.handle(
-                config,
-                TestCards.card("card-1", "TRELLO-abc", "Ready for Codex"),
-                json.createObjectNode()
-                        .put("tool", TrelloHandoffToolHandler.UPSERT_WORKPAD)
-                        .set("arguments", json.createObjectNode().put("text", agentText))));
+        CompletableFuture<JsonNode> agentUpdate = CompletableFuture.supplyAsync(
+                () -> handler.handle(
+                        config,
+                        TestCards.card("card-1", "TRELLO-abc", "Ready for Codex"),
+                        json.createObjectNode()
+                                .put("tool", TrelloHandoffToolHandler.UPSERT_WORKPAD)
+                                .set("arguments", json.createObjectNode().put("text", agentText))),
+                OWN_PLATFORM_THREAD);
         assertThat(firstUpdateEntered.await(5, TimeUnit.SECONDS))
                 .as("the first workpad update reaches the serialized write within 5 seconds")
                 .isTrue();
 
         // when
-        CompletableFuture<Boolean> usageUpdate =
-                CompletableFuture.supplyAsync(() -> handler.updateCodexUsageSection(config, "card-1", paused));
-        boolean secondFetchOvertookFirstWrite = secondFetchEntered.await(250, TimeUnit.MILLISECONDS);
-        releaseFirstUpdate.countDown();
+        CompletableFuture<Boolean> usageUpdate = CompletableFuture.supplyAsync(
+                () -> {
+                    usageThread.set(Thread.currentThread());
+                    return handler.updateCodexUsageSection(config, "card-1", paused);
+                },
+                OWN_PLATFORM_THREAD);
+        boolean secondFetchOvertookFirstWrite;
+        try {
+            BoundedWait.until(
+                    Duration.ofSeconds(5),
+                    () -> secondFetchEntered.getCount() == 0
+                            || waitsForWorkpadLock(usageThread.get(), agentThread.get()),
+                    "second update reads or waits for the first update's lock");
+            secondFetchOvertookFirstWrite = secondFetchEntered.getCount() == 0;
+        } finally {
+            releaseFirstUpdate.countDown();
+        }
 
         // then
         assertThat(agentUpdate)
@@ -2446,6 +2467,14 @@ final class TrelloHandoffToolHandlerTest {
         assertThat(currentCard.get().comments().getFirst().text())
                 .contains("Latest agent body", paused)
                 .containsOnlyOnce(CodexUsageWorkpadSection.START_MARKER);
+    }
+
+    private static boolean waitsForWorkpadLock(Thread waiting, Thread owner) {
+        if (waiting == null) {
+            return false;
+        }
+        var info = ManagementFactory.getThreadMXBean().getThreadInfo(waiting.threadId());
+        return info != null && info.getLockOwnerId() == owner.threadId();
     }
 
     @MethodSource("malformedManagedUsageSections")
