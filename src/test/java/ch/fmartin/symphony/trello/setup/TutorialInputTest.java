@@ -76,6 +76,7 @@ final class TutorialInputTest {
         Answer answer;
         try (var input = new TutorialInput(terminal)) {
             input.poll("First question: ", SHORT_WAIT);
+            terminal.awaitPromptPrinted();
             Optional<Answer> beforeRelease = input.poll(nextPrompt, SHORT_WAIT);
             assertThat(beforeRelease).isEmpty();
             terminal.release();
@@ -143,6 +144,7 @@ final class TutorialInputTest {
     /// typed anything yet.
     private static final class BlockingTerminal implements Terminal {
         private final CountDownLatch released = new CountDownLatch(1);
+        private final CountDownLatch promptPrinted = new CountDownLatch(1);
         private final List<String> prompts = new CopyOnWriteArrayList<>();
         private final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
         private final PrintStream out = new PrintStream(stdout, true, StandardCharsets.UTF_8);
@@ -156,6 +158,7 @@ final class TutorialInputTest {
         public String readLine(String prompt) throws InterruptedIOException {
             prompts.add(prompt);
             out.print(prompt);
+            promptPrinted.countDown();
             try {
                 if (!released.await(LATCH_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
                     throw new AssertionError("The test never released the blocked read");
@@ -167,6 +170,12 @@ final class TutorialInputTest {
                 throw failure;
             }
             return nextLine;
+        }
+
+        private void awaitPromptPrinted() throws InterruptedException {
+            if (!promptPrinted.await(LATCH_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
+                throw new AssertionError("The test never printed the prompt");
+            }
         }
 
         private void release() {

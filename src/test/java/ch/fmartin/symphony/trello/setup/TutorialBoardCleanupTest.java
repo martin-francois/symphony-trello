@@ -1,5 +1,6 @@
 package ch.fmartin.symphony.trello.setup;
 
+import static ch.fmartin.symphony.trello.testsupport.OwnPlatformThread.OWN_PLATFORM_THREAD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -34,7 +35,8 @@ final class TutorialBoardCleanupTest {
                 },
                 LATCH_WAIT);
         cleanup.create(() -> TUTORIAL_BOARD);
-        CompletableFuture<Boolean> tutorialThread = CompletableFuture.supplyAsync(cleanup::archive);
+        CompletableFuture<Boolean> tutorialThread =
+                CompletableFuture.supplyAsync(cleanup::archive, OWN_PLATFORM_THREAD);
         await(archiveStarted);
 
         // when
@@ -100,11 +102,13 @@ final class TutorialBoardCleanupTest {
         var trelloAnswers = new CountDownLatch(1);
         List<Board> archived = new CopyOnWriteArrayList<>();
         var cleanup = new TutorialBoardCleanup(archived::add, LATCH_WAIT);
-        CompletableFuture<Board> tutorialThread = CompletableFuture.supplyAsync(() -> cleanup.create(() -> {
-            boardRequestSent.countDown();
-            await(trelloAnswers);
-            return TUTORIAL_BOARD;
-        }));
+        CompletableFuture<Board> tutorialThread = CompletableFuture.supplyAsync(
+                () -> cleanup.create(() -> {
+                    boardRequestSent.countDown();
+                    await(trelloAnswers);
+                    return TUTORIAL_BOARD;
+                }),
+                OWN_PLATFORM_THREAD);
         await(boardRequestSent);
 
         // when

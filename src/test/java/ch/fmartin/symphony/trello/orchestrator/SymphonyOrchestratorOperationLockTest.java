@@ -1,6 +1,7 @@
 package ch.fmartin.symphony.trello.orchestrator;
 
 import static ch.fmartin.symphony.trello.orchestrator.SymphonyOrchestratorTestSupport.*;
+import static ch.fmartin.symphony.trello.testsupport.OwnPlatformThread.OWN_PLATFORM_THREAD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
