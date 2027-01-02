@@ -2239,13 +2239,13 @@ padded_release_version() {
 github_cli_supports_release_signatures() {
   local version
   need gh || return 1
-  version="$(gh --version 2>/dev/null)" || return 1
+  version="$(GH_TELEMETRY=false gh --version 2>/dev/null)" || return 1
   version="${version#gh version }"
   version="${version%% *}"
   [[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)([-+].*)?$ ]] || return 1
   version="${BASH_REMATCH[1]}"
   [[ "$(padded_release_version "$version")" < "$(padded_release_version 2.65.0)" ]] && return 1
-  gh attestation verify --help >/dev/null 2>&1
+  GH_TELEMETRY=false gh attestation verify --help >/dev/null 2>&1
 }
 
 release_signature_check_mode() {

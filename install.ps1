@@ -2371,7 +2371,9 @@ function Test-GitHubCliAttestationSupport {
   if (-not (Test-Command "gh")) {
     return $false
   }
+  $previousTelemetry = $env:GH_TELEMETRY
   try {
+    $env:GH_TELEMETRY = "false"
     $versionOutput = @(Invoke-NativeCommand { & gh --version 2>$null })
     if ($LASTEXITCODE -ne 0 -or $versionOutput.Count -eq 0 -or $versionOutput[0] -notmatch '^gh version ([0-9]+\.[0-9]+\.[0-9]+)(?:[-+][^ ]*)?(?: |$)') {
       return $false
@@ -2383,6 +2385,8 @@ function Test-GitHubCliAttestationSupport {
     return $LASTEXITCODE -eq 0
   } catch {
     return $false
+  } finally {
+    $env:GH_TELEMETRY = $previousTelemetry
   }
 }
 

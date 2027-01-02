@@ -595,14 +595,11 @@ final class InstallerScriptTest {
         assumeTrue(commandExists("bash"));
         var processBuilder = new ProcessBuilder("bash", "install.sh", "--dry-run", "--no-onboard");
 
-        // GitHub CLI writes its own telemetry ID into the home directory when the installer checks its version (#1916).
         Map<String, String> environment = Map.of(
                 TelemetryEnvironment.DISABLED_VARIABLE,
                 value,
                 "SYMPHONY_HOME",
-                temporaryDirectory.resolve("telemetry-home").toString(),
-                "GH_TELEMETRY",
-                "false");
+                temporaryDirectory.resolve("telemetry-home").toString());
 
         // when
         ProcessResult result = run(environment, processBuilder);
