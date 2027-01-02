@@ -4518,7 +4518,7 @@ final class LocalWorkerManagerTest {
                 .stdoutContains(
                         "Skipped unmanaged stale pid WORKFLOW.vanishing.md pid=42",
                         "The stale managed pid file was already removed.")
-                .stdoutDoesNotContain("Could not remove the stale managed pid file");
+                .stdoutDoesNotContain("cannot remove stale managed process state");
         verify(fixture.platform, never()).stop(anyLong(), any(Duration.class), any(Duration.class));
     }
 

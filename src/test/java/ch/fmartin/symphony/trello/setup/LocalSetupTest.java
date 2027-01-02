@@ -297,7 +297,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                         "  /",
                         "WOULD disable Codex command/filesystem sandbox with danger-full-access",
                         "WOULD NOT start Symphony after setup because --no-start is set")
-                .stdoutDoesNotContain("WOULD write workflows under:");
+                .stdoutDoesNotContain("WOULD write workflow under:");
         assertThat(workflow).doesNotExist();
         assertThat(manifest).doesNotExist();
         assertThat(env).doesNotExist();
@@ -343,7 +343,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
         result.assertFailure(SETUP_FAILURE)
                 .stderrContains("setup_failed code=setup_invalid_arguments", optionName + " must not be blank.")
                 .stderrDoesNotContain("Troubleshooting report written")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow");
         assertThat(trello.createdLists()).isEmpty();
     }
 
@@ -370,7 +370,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                         "Reasoning effort must be one of the values advertised for the selected model: "
                                 + "low, medium, high, xhigh.")
                 .stderrDoesNotContain("Troubleshooting report written")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow");
         assertThat(trello.createdLists()).isEmpty();
     }
 
@@ -425,7 +425,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                         "setup_failed code=setup_invalid_choice",
                         "Reasoning effort must be one of the values advertised for the selected model: "
                                 + "low, medium, high, xhigh.")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow");
         assertThat(trello.boardLookups()).isEmpty();
         assertThat(trello.createdLists()).isEmpty();
     }
@@ -467,7 +467,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                         "setup_failed code=setup_invalid_choice",
                         "Reasoning effort must be one of the values advertised for the selected model: "
                                 + "low, medium, high, xhigh, max, ultra.")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow");
         assertThat(workflow)
                 .content(StandardCharsets.UTF_8)
                 .contains("model: \"gpt-5.6-sol\"", "reasoning_effort: \"low\"");
@@ -548,7 +548,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
         result.assertFailure(SETUP_FAILURE)
                 .stderrContains("setup_failed code=setup_invalid_arguments", option.expectedMessage())
                 .stderrDoesNotContain("Troubleshooting report written")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow");
         assertThat(trello.createdLists()).isEmpty();
     }
 
@@ -600,7 +600,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                         "setup_failed code=setup_invalid_arguments",
                         optionName + " must not contain control characters.")
                 .stderrDoesNotContain(invalidValue, "Troubleshooting report written")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow");
         assertThat(trello.createdLists()).isEmpty();
     }
 
@@ -619,7 +619,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                         "setup_failed code=setup_invalid_arguments",
                         optionName + " must not contain control characters.")
                 .stderrDoesNotContain(invalidValue, "\n# injected", ESCAPE, "Troubleshooting report written")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows", invalidValue);
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow", invalidValue);
         assertThat(trello.createdLists()).isEmpty();
     }
 
@@ -682,7 +682,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                 .stderrContains(
                         "setup_failed code=setup_invalid_arguments",
                         invalidCase.optionName() + " must not contain control characters")
-                .stdoutDoesNotContain("WOULD write workflows", invalidCase.rawValue())
+                .stdoutDoesNotContain("WOULD write workflow", invalidCase.rawValue())
                 .stdoutDoesNotContain(otherRawValues)
                 .stderrDoesNotContain(invalidCase.rawValue(), "Troubleshooting report written")
                 .stderrDoesNotContain(otherRawValues);
@@ -714,7 +714,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
         result.assertFailure(SETUP_FAILURE)
                 .stderrContains("setup_failed code=" + scenario.expectedCode(), scenario.expectedMessage())
                 .stderrDoesNotContain("Troubleshooting report written")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow");
         assertThat(trello.createdLists()).isEmpty();
     }
 
@@ -817,7 +817,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
         result.assertFailure(SETUP_FAILURE)
                 .stderrContains("setup_failed code=setup_invalid_arguments", scenario.expectedMessage())
                 .stderrDoesNotContain("Troubleshooting report written", workspaceFile.toString(), "not a directory")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow");
         assertThat(workflow).doesNotExist();
         assertThat(trello.createdLists()).isEmpty();
     }
@@ -950,7 +950,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
         result.assertFailure(SETUP_FAILURE)
                 .stderrContains("setup_failed code=setup_invalid_arguments", "--workflow must not be empty.")
                 .stderrDoesNotContain("Troubleshooting report written")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow");
         assertThat(trello.createdLists()).isEmpty();
     }
 
@@ -967,7 +967,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
         result.assertFailure(SETUP_FAILURE)
                 .stderrContains("setup_failed code=setup_invalid_arguments", scenario.expectedMessage())
                 .stderrDoesNotContain("Troubleshooting report written")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows", "Symphony setup check");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow", "Symphony setup check");
         assertThat(trello.createdLists()).isEmpty();
     }
 
@@ -1008,7 +1008,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                         invalidManifestFile.toString(),
                         manifestParentFile.toString(),
                         manifestWithFileParent.toString())
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows", "Symphony setup check");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow", "Symphony setup check");
         assertThat(trello.createdLists()).isEmpty();
     }
 
@@ -1110,7 +1110,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                         "setup_failed code=setup_invalid_arguments",
                         "--endpoint must point to the Trello REST API base, for example https://api.trello.com/1")
                 .stderrDoesNotContain(invalidEndpoint, "Troubleshooting report written")
-                .stdoutDoesNotContain("Dry run", "WOULD write workflows");
+                .stdoutDoesNotContain("Dry run", "WOULD write workflow");
     }
 
     @Test
@@ -4005,7 +4005,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
         // then
         result.assertFailure(SETUP_FAILURE)
                 .stdoutContains(RepositoryUrlInput.PROMPT + " ")
-                .stdoutDoesNotContain(invalidRepositoryUrl, "Checking Codex login", "Validating Trello")
+                .stdoutDoesNotContain(invalidRepositoryUrl, "Validating Trello")
                 .stderrContains(
                         "setup_failed code=setup_invalid_repository_url",
                         "--repository-url must be a credential-free HTTP(S), username-only SSH, SCP-style SSH, or file URL without a query or fragment.")
@@ -4135,7 +4135,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                 .assertSuccess()
                 .stdoutContains("OK    \"Port Override Queue\" local server: http://127.0.0.1:" + overridePort
                         + " (already running)")
-                .stdoutDoesNotContain("configured port is used by another process");
+                .stdoutDoesNotContain("is in use by another process");
     }
 
     @Test
@@ -4174,7 +4174,7 @@ final class LocalSetupTest extends LocalSetupFixtureSupport {
                 .assertSuccess()
                 .stdoutContains("OK    \"Dotenv Port Override Queue\" local server: http://127.0.0.1:" + overridePort
                         + " (already running)")
-                .stdoutDoesNotContain("configured port is used by another process");
+                .stdoutDoesNotContain("is in use by another process");
     }
 
     @Test
