@@ -1,5 +1,79 @@
 # Changelog
 
+## 2.0.1 (2027-01-02)
+
+## What's Changed
+* fix(ci): let the changelog name a HyperFrames version by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1729
+* test(orchestrator): capture candidates before publishing the fetch count by @koxka258 in https://github.com/martin-francois/symphony-trello/pull/1620
+* test(setup): keep setup failure reports in the temporary folder by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1731
+* chore(deps): update dependency hyperframes to v0.10.56 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1725
+* test(orchestrator): wait for the second candidate after an invalid workflow reload by @koxka258 in https://github.com/martin-francois/symphony-trello/pull/1735
+* fix(workspace): drain and bound hook output during execution by @koxka258 in https://github.com/martin-francois/symphony-trello/pull/1736
+* docs: correct the uninstall PATH and usage data erasure descriptions by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1737
+* fix(workspace): recover failed after-create setup on retry by @koxka258 in https://github.com/martin-francois/symphony-trello/pull/1742
+* fix(tracker): disambiguate duplicate in-progress pickup lists by @koxka258 in https://github.com/martin-francois/symphony-trello/pull/1743
+* chore(deps): update dependency renovate to v45.45.3 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1745
+* chore(deps): update dependency renovate to v45.47.1 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1746
+* chore(deps): update dependency renovate to v45.47.3 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1747
+* fix(workflow): write settings nested as deeply as the loader reads by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1748
+* chore(deps): update dependency renovate to v45.47.5 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1750
+* ci(fuzzing): encrypt findings for the maintainer by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1751
+* ci(fuzzing): hide the counters of a failed run by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1752
+* chore(deps): update dependency renovate to v45.47.6 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1753
+* ci(fuzzing): keep file names and slow inputs out of the log by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1754
+* ci: let contributors give up an issue with /untake by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1756
+* test: fail when a README anchor linked from setup output is missing by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1758
+* chore(deps): update dependency renovate to v45.48.0 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1759
+* test(installer): link host commands instead of wrapping them by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1755
+* chore(deps): update dependency renovate to v45.48.2 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1760
+* chore(deps): update dependency renovate to v45.49.0 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1761
+* chore(deps): update dependency renovate to v45.49.1 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1762
+* chore(deps): update dependency renovate to v45.49.3 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1763
+* chore(deps): update dependency hyperframes to v0.10.63 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1741
+* chore(deps): update dependency renovate to v45.49.5 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1764
+* chore(deps): update dependency renovate to v45.49.7 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1766
+* chore(deps): update martinfrancois/.github action to v1.7.0 by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1767
+* chore(deps): update dependency renovate to v45.49.8 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1768
+* chore(deps): update dependency renovate to v45.49.12 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1769
+* chore(deps): update dependency renovate to v45.49.13 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1771
+* chore(deps): update martinfrancois/.github action to v1.9.0 by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1770
+* chore(deps): update dependency hyperframes to v0.10.66 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1765
+* chore(deps): update dependency hyperframes to v0.10.67 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1772
+* chore(deps): update dependency renovate to v45.50.1 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1774
+* chore(deps): update dependency renovate to v45.50.2 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1775
+* chore(deps): update dependency renovate to v45.51.0 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1776
+* chore(deps): update dependency maven-wrapper to v3.4.0 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1778
+* chore(deps): update dependency renovate to v45.51.2 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1777
+* chore: remove issue claim limit and update shared workflows to v2.0.0 by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1779
+* chore(deps): update pnpm to v12.31.0 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1780
+* chore(deps): update dependency hyperframes to v0.10.70 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1773
+* chore(deps): update dependency renovate to v45.51.3 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1781
+* chore(deps): update dependency renovate to v45.52.0 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1782
+* chore(deps): update dependency renovate to v45.52.1 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1784
+* chore(deps): update dependency renovate to v45.53.0 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1865
+* chore: update shared claim workflows to v2.0.1 by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1855
+* fix(test): stabilize workspace rollback cancellation test by @koxka258 in https://github.com/martin-francois/symphony-trello/pull/1901
+* ci: end a hanging job before GitHub does after six hours by @martinfrancois in https://github.com/martin-francois/symphony-trello/pull/1904
+* fix(test): isolate container wrapper caches by @koxka258 in https://github.com/martin-francois/symphony-trello/pull/1902
+* test(setup): strengthen diagnostics report assertions by @koxka258 in https://github.com/martin-francois/symphony-trello/pull/1903
+* chore(deps): update dependency hyperframes to v0.10.72 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1783
+* chore(deps): update dependency renovate to v45.54.0 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1909
+* fix(agent): name the request and the limit when Codex does not answer by @ahmadbasharatali in https://github.com/martin-francois/symphony-trello/pull/1906
+* chore(deps): update dependency renovate to v45.54.1 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1911
+* test(tutorial): remove two timing assumptions that can fail on busy CI by @LuanValente in https://github.com/martin-francois/symphony-trello/pull/1910
+* chore(deps): update dependency renovate to v45.54.2 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1912
+* test(agent): make workpad lock contention check deterministic by @koxka258 in https://github.com/martin-francois/symphony-trello/pull/1913
+* test(setup): match negative assertions to current output by @koxka258 in https://github.com/martin-francois/symphony-trello/pull/1915
+* test(installer): check actual dry-run and migration effects by @koxka258 in https://github.com/martin-francois/symphony-trello/pull/1914
+* chore(deps): update dependency renovate to v45.54.4 by @renovate[bot] in https://github.com/martin-francois/symphony-trello/pull/1917
+
+## New Contributors
+* @koxka258 made their first contribution in https://github.com/martin-francois/symphony-trello/pull/1620
+* @ahmadbasharatali made their first contribution in https://github.com/martin-francois/symphony-trello/pull/1906
+* @LuanValente made their first contribution in https://github.com/martin-francois/symphony-trello/pull/1910
+
+**Full Changelog**: https://github.com/martin-francois/symphony-trello/compare/v2.0.0...v2.0.1
+
 ## 2.0.0 (2026-12-27)
 
 ## Breaking Changes
